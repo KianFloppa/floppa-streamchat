@@ -9,6 +9,8 @@ use crate::store::Store;
 use crate::twitch::{api, auth, Twitch};
 use crate::update::UpdateInfo;
 use crate::youtube::YouTube;
+use crate::kick::Kick;
+use crate::tiktok::TikTok;
 use egui::{pos2, vec2, Color32, Key, Modifiers, Rect, Sense, Stroke, Ui};
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -31,6 +33,8 @@ struct SourceDialog {
     target: DialogTarget,
     twitch: String,
     youtube: String,
+    kick: String,
+    tiktok: String,
     focus: bool,
 }
 
@@ -56,7 +60,10 @@ pub struct App {
     store: Arc<Store>,
     images: Arc<Images>,
     twitch: Twitch,
-    youtube: HashMap<Source, YouTube>,
+    /// One reader thread per YouTube / Kick / TikTok chat; dropping it stops the thread.
+    readers: HashMap<Source, Box<dyn std::any::Any>>,
+    /// Euler key the running TikTok readers use; a changed key restarts them.
+    applied_euler_key: String,
     joined: HashSet<String>,
     tx: Sender<Event>,
     rx: Receiver<Event>,
@@ -140,7 +147,8 @@ impl App {
             store,
             images,
             twitch,
-            youtube: HashMap::new(),
+            readers: HashMap::new(),
+            applied_euler_key: settings.euler_api_key.clone(),
             joined: HashSet::new(),
             tx,
             rx,
@@ -251,13 +259,20 @@ impl App {
             self.twitch.part(ch);
         }
         self.joined = tw;
-        self.youtube.retain(|s, _| want.contains(s));
+        self.readers.retain(|s, _| want.contains(s));
         let ctx = self.images_ctx();
-        for s in want.into_iter().filter(|s| s.platform == Platform::YouTube) {
-            if !self.youtube.contains_key(&s) {
-                let yt = YouTube::start(s.clone(), self.store.clone(), self.tx.clone(), ctx.clone());
-                self.youtube.insert(s, yt);
+        for s in want.into_iter().filter(|s| s.platform != Platform::Twitch) {
+            if self.readers.contains_key(&s) {
+                continue;
             }
+            let (store, tx, ctx) = (self.store.clone(), self.tx.clone(), ctx.clone());
+            let reader: Box<dyn std::any::Any> = match s.platform {
+                Platform::YouTube => Box::new(YouTube::start(s.clone(), store, tx, ctx)),
+                Platform::Kick => Box::new(Kick::start(s.clone(), store, tx, ctx)),
+                Platform::TikTok => Box::new(TikTok::start(s.clone(), self.settings.euler_api_key.clone(), store, tx, ctx)),
+                Platform::Twitch => continue,
+            };
+            self.readers.insert(s, reader);
         }
         self.mark_dirty();
     }
@@ -382,7 +397,7 @@ impl App {
                     }
                 }
                 Event::Status { source, text, live } => {
-                    if source.platform == Platform::YouTube && !text.starts_with("Checking") {
+                    if source.platform != Platform::Twitch && !text.starts_with("Checking") {
                         self.live_changed(ctx, &source, live);
                     }
                     self.statuses.insert(source, (text, live));
@@ -475,7 +490,7 @@ impl App {
     fn live_changed(&mut self, ctx: &egui::Context, source: &Source, live: bool) {
         let before = self.was_live.insert(source.clone(), live);
         if before == Some(false) && live && self.settings.notify_live {
-            let platform = if source.platform == Platform::Twitch { "Twitch" } else { "YouTube" };
+            let platform = source.platform.name();
             self.toast(ctx, format!("{} is live on {platform}", source.label()));
             if self.settings.highlight_sound {
                 crate::platform::play_highlight_sound();
@@ -597,14 +612,18 @@ impl App {
     }
 
     fn open_dialog(&mut self, target: DialogTarget) {
-        let (mut tw, mut yt) = (String::new(), String::new());
-        if let DialogTarget::Edit(t, s) = target {
+        let edit = if let DialogTarget::Edit(t, s) = target { Some((t, s)) } else { None };
+        let mut d = SourceDialog { target, twitch: String::new(), youtube: String::new(), kick: String::new(), tiktok: String::new(), focus: true };
+        if let Some((t, s)) = edit {
             if let Some(sp) = self.tabs.get(t).and_then(|t| t.splits.get(s)) {
-                tw = sp.sources.iter().filter(|s| s.platform == Platform::Twitch).map(|s| s.name.clone()).collect::<Vec<_>>().join(", ");
-                yt = sp.sources.iter().filter(|s| s.platform == Platform::YouTube).map(|s| s.name.clone()).collect::<Vec<_>>().join(", ");
+                let list = |p: Platform| sp.sources.iter().filter(|s| s.platform == p).map(|s| s.name.clone()).collect::<Vec<_>>().join(", ");
+                d.twitch = list(Platform::Twitch);
+                d.youtube = list(Platform::YouTube);
+                d.kick = list(Platform::Kick);
+                d.tiktok = list(Platform::TikTok);
             }
         }
-        self.dialog = Some(SourceDialog { target, twitch: tw, youtube: yt, focus: true });
+        self.dialog = Some(d);
     }
 
     fn close_split(&mut self, t: usize, s: usize) {
@@ -1028,7 +1047,7 @@ impl App {
                     ui.label(egui::RichText::new(&name).color(c).size(18.0).strong());
                     let (r, _) = ui.allocate_exact_size(vec2(26.0, 16.0), Sense::hover());
                     ui.painter().rect_filled(r, 2.0, msg.source.platform.color());
-                    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, msg.source.platform.tag(), egui::FontId::new(10.0, egui::FontFamily::Name("bold".into())), Color32::WHITE);
+                    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, msg.source.platform.tag(), egui::FontId::new(10.0, egui::FontFamily::Name("bold".into())), msg.source.platform.tag_text());
                 });
                 if !msg.user_id.is_empty() {
                     ui.label(egui::RichText::new(format!("ID: {}", msg.user_id)).color(THEME.system).size(11.0));
@@ -1039,6 +1058,8 @@ impl App {
                         let url = match msg.source.platform {
                             Platform::Twitch => format!("https://www.twitch.tv/{}", msg.user_login),
                             Platform::YouTube => format!("https://www.youtube.com/channel/{}", msg.user_id),
+                            Platform::Kick => format!("https://kick.com/{}", msg.user_login),
+                            Platform::TikTok => format!("https://www.tiktok.com/@{}", msg.user_login),
                         };
                         let _ = open::that(url);
                     }
@@ -1131,7 +1152,7 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .default_width(360.0)
             .show(ctx, |ui| {
-                ui.label("Show one or both chats in this split. Both are merged into one chat.");
+                ui.label("Fill in any of the chats below. Everything you add is merged into one chat.");
                 ui.add_space(6.0);
                 ui.label(egui::RichText::new("Twitch channel").strong());
                 let r = ui.add(egui::TextEdit::singleline(&mut d.twitch).hint_text("e.g. kianfloppa").desired_width(f32::INFINITY));
@@ -1142,8 +1163,21 @@ impl App {
                 ui.add_space(4.0);
                 ui.label(egui::RichText::new("YouTube channel or live video").strong());
                 ui.add(egui::TextEdit::singleline(&mut d.youtube).hint_text("e.g. @KianFloppa or a video link").desired_width(f32::INFINITY));
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new("Kick channel").strong());
+                ui.add(egui::TextEdit::singleline(&mut d.kick).hint_text("e.g. kianfloppa").desired_width(f32::INFINITY));
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new("TikTok LIVE user").strong());
+                ui.add(egui::TextEdit::singleline(&mut d.tiktok).hint_text("e.g. @kianfloppa").desired_width(f32::INFINITY));
+                if !d.tiktok.trim().is_empty() && self.settings.euler_api_key.trim().is_empty() {
+                    ui.label(
+                        egui::RichText::new("TikTok needs a free Euler Stream key: Settings, Accounts.")
+                            .size(11.0)
+                            .color(Color32::from_rgb(0xFF, 0xB0, 0x40)),
+                    );
+                }
                 ui.label(
-                    egui::RichText::new("A YouTube channel connects automatically whenever it goes live. Separate several channels with commas.")
+                    egui::RichText::new("YouTube and TikTok chats connect by themselves when the stream starts. Separate several channels with commas.")
                         .size(11.0)
                         .color(THEME.system),
                 );
@@ -1163,6 +1197,13 @@ impl App {
             for y in d.youtube.split(',').filter(|s| !s.trim().is_empty()) {
                 sources.push(Source::youtube(y));
             }
+            for k in d.kick.split([',', ' ']).filter(|s| !s.trim().is_empty()) {
+                sources.push(Source::kick(k));
+            }
+            for t in d.tiktok.split([',', ' ']).filter(|s| !s.trim().is_empty()) {
+                sources.push(Source::tiktok(t));
+            }
+            sources.retain(|s| !s.name.is_empty());
             sources.dedup();
             if !sources.is_empty() {
                 match d.target {
@@ -1339,8 +1380,26 @@ impl App {
             });
         }
         ui.add_space(14.0);
-        ui.heading("YouTube");
-        ui.label(egui::RichText::new("YouTube chat is read-only and needs no login. Add a channel like @KianFloppa to a split and it connects whenever the channel is live.").color(THEME.system));
+        ui.heading("YouTube and Kick");
+        ui.label(egui::RichText::new("YouTube and Kick chat are read-only and need no login. Add a channel to a split and it connects whenever the channel is live.").color(THEME.system));
+        ui.add_space(14.0);
+        ui.heading("TikTok LIVE");
+        ui.label(egui::RichText::new(
+            "TikTok has no public chat access, so TikTok chat is read through Euler Stream, a TikTok LIVE service with a free plan. Create a free account, copy your API key and paste it here. The key stays on this PC.",
+        )
+        .color(THEME.system));
+        ui.horizontal(|ui| {
+            ui.label("Euler Stream API key");
+            let r = ui.add(egui::TextEdit::singleline(&mut self.settings.euler_api_key).password(true).desired_width(240.0));
+            if r.lost_focus() && self.settings.euler_api_key != self.applied_euler_key {
+                self.applied_euler_key = self.settings.euler_api_key.clone();
+                self.readers.retain(|s, _| s.platform != Platform::TikTok);
+                self.sync_sources();
+            }
+        });
+        if ui.link("Open eulerstream.com").clicked() {
+            let _ = open::that("https://www.eulerstream.com/");
+        }
     }
 
     fn page_appearance(&mut self, ui: &mut Ui) {

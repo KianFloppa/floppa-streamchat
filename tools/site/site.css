@@ -95,6 +95,8 @@ li.on .switch::after { transform: translateX(18px); }
 .pt { display: inline-block; font: 700 10.5px/1 var(--display); letter-spacing: .4px; color: #fff; padding: 3px 5px 2px; border-radius: 3px; vertical-align: 2px; }
 .pt.tw { background: #9146ff; }
 .pt.yt { background: #e51a1a; }
+.pt.kk { background: #53fc18; color: #101010; }
+.pt.tt { background: #25f4ee; color: #101010; }
 .pt.mod { background: #2f7f4f; }
 .pt.sub { background: #8248d8; }
 .chat-rows { list-style: none; margin: 0; padding: 8px 0; height: 392px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }

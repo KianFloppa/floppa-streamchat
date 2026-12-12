@@ -258,11 +258,12 @@ impl Entry {
             }
             if style.show_platform && msg.kind != Kind::System {
                 let p = msg.source.platform;
-                let g = text(p.tag(), &FontId::new((style.font_size - 4.0).max(8.0), FontFamily::Name("bold".into())), Color32::WHITE);
+                let g = text(p.tag(), &FontId::new((style.font_size - 4.0).max(8.0), FontFamily::Name("bold".into())), p.tag_text());
                 let mut piece = simple(PieceKind::BoxLabel { galley: g, bg: p.color() });
                 piece.tooltip = Some(Arc::from(match p {
-                    Platform::Twitch => format!("Twitch: #{}", msg.source.name),
+                    Platform::Twitch | Platform::Kick => format!("{}: #{}", p.name(), msg.source.name),
                     Platform::YouTube => format!("YouTube: {}", msg.source.name),
+                    Platform::TikTok => format!("TikTok: @{}", msg.source.name),
                 }));
                 pieces.push(piece);
             }

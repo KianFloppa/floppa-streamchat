@@ -34,6 +34,8 @@ pub struct Settings {
     pub selected_tab: usize,
     pub account: Option<Account>,
     pub twitch_client_id: String,
+    /// Free key from eulerstream.com, needed to read TikTok LIVE chat.
+    pub euler_api_key: String,
 
     // Appearance
     pub font_size: f32,
@@ -81,6 +83,7 @@ impl Default for Settings {
             selected_tab: 0,
             account: None,
             twitch_client_id: String::new(),
+            euler_api_key: String::new(),
             font_size: 14.0,
             ui_scale: 1.0,
             show_timestamps: true,

@@ -1,0 +1,389 @@
+//! TikTok LIVE chat reader (read-only) through Euler Stream.
+//!
+//! TikTok has no public chat API and its own feed needs signed requests, so the app uses
+//! Euler Stream's WebSocket service: wss://ws.eulerstream.com?uniqueId=NAME&apiKey=KEY.
+//! It sends JSON frames {"messages":[{"type":"WebcastChatMessage","data":{...}}]} where data is
+//! TikTok's own message decoded to JSON. The user brings their own free Euler key (Settings).
+
+use crate::model::{self, Badge, Elem, Emote, Event, Highlight, Message, Source};
+use crate::net::{self, USER_AGENT};
+use crate::store::Store;
+use egui::Color32;
+use serde_json::Value;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const HOST: &str = "ws.eulerstream.com";
+
+pub struct TikTok {
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for TikTok {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+impl TikTok {
+    pub fn start(source: Source, api_key: String, store: Arc<Store>, events: Sender<Event>, ctx: egui::Context) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let s = stop.clone();
+        std::thread::Builder::new()
+            .name(format!("tiktok-{}", source.name))
+            .spawn(move || run(source, api_key.trim().to_string(), store, events, ctx, s))
+            .expect("spawn tiktok thread");
+        TikTok { stop }
+    }
+}
+
+fn sleep_unless(stop: &AtomicBool, d: Duration) -> bool {
+    let end = Instant::now() + d;
+    while Instant::now() < end {
+        if stop.load(Ordering::Relaxed) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    stop.load(Ordering::Relaxed)
+}
+
+type Ws = tungstenite::WebSocket<net::TlsStream>;
+
+fn connect(user: &str, key: &str) -> Result<Ws, String> {
+    let url = format!("wss://{HOST}/?uniqueId={}&apiKey={}", net::urlenc(user), net::urlenc(key));
+    let tls = net::connect_tls(HOST, 443)?;
+    tls.sock.set_read_timeout(Some(Duration::from_secs(20))).ok();
+    let req = tungstenite::http::Request::builder()
+        .uri(&url)
+        .header("Host", HOST)
+        .header("User-Agent", USER_AGENT)
+        .header("Connection", "Upgrade")
+        .header("Upgrade", "websocket")
+        .header("Sec-WebSocket-Version", "13")
+        .header("Sec-WebSocket-Key", tungstenite::handshake::client::generate_key())
+        .body(())
+        .map_err(|e| e.to_string())?;
+    let (ws, _) = tungstenite::client(req, tls).map_err(|e| match e {
+        tungstenite::HandshakeError::Failure(tungstenite::Error::Http(r)) => format!("HTTP {}", r.status()),
+        e => e.to_string(),
+    })?;
+    ws.get_ref().sock.set_read_timeout(Some(Duration::from_millis(250))).ok();
+    Ok(ws)
+}
+
+/// What a close code from Euler means, and how long to wait before trying again (None = stop).
+fn close_reason(code: u16, reason: &str) -> (String, Option<u64>) {
+    match code {
+        4404 => ("Offline (connects when the stream starts)".into(), Some(60)),
+        4005 => ("Stream ended".into(), Some(60)),
+        4401 => ("Euler Stream key not accepted. Check Settings, Accounts.".into(), None),
+        4403 => ("Your Euler Stream plan does not allow this.".into(), None),
+        4400 => (format!("Euler Stream refused the request: {reason}"), None),
+        4429 => ("Too many TikTok chats open for your Euler Stream plan. Retrying.".into(), Some(120)),
+        4555 => ("Reconnecting...".into(), Some(1)),
+        _ if reason.is_empty() => (format!("Disconnected ({code}). Retrying."), Some(10)),
+        _ => (format!("{reason}. Retrying."), Some(10)),
+    }
+}
+
+fn run(source: Source, key: String, store: Arc<Store>, events: Sender<Event>, ctx: egui::Context, stop: Arc<AtomicBool>) {
+    let status = |text: String, live: bool| {
+        let _ = events.send(Event::Status { source: source.clone(), text, live });
+        ctx.request_repaint();
+    };
+    if key.is_empty() {
+        status("Needs a free Euler Stream key: Settings, Accounts".into(), false);
+        return;
+    }
+    let mut announced = false;
+    let mut backoff = 5u64;
+    while !stop.load(Ordering::Relaxed) {
+        status("Checking if live...".into(), false);
+        let mut ws = match connect(&source.name, &key) {
+            Ok(ws) => ws,
+            Err(e) => {
+                crate::log::log(format!("tiktok {}: connect failed: {e}", source.name));
+                status(format!("Could not reach Euler Stream ({e}). Retrying in {backoff}s."), false);
+                if sleep_unless(&stop, Duration::from_secs(backoff)) {
+                    return;
+                }
+                backoff = (backoff * 2).min(120);
+                continue;
+            }
+        };
+        let mut live = false;
+        let wait;
+        let mut last_ping = Instant::now();
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                let _ = ws.close(None);
+                return;
+            }
+            if last_ping.elapsed() > Duration::from_secs(20) {
+                last_ping = Instant::now();
+                let _ = ws.send(tungstenite::Message::Ping(Vec::new().into()));
+            }
+            let frame = match ws.read() {
+                Ok(tungstenite::Message::Text(t)) => t,
+                Ok(tungstenite::Message::Close(c)) => {
+                    let (code, reason) = c.map(|c| (u16::from(c.code), c.reason.to_string())).unwrap_or((1000, String::new()));
+                    let (text, w) = close_reason(code, &reason);
+                    crate::log::log(format!("tiktok {}: closed {code} {reason}", source.name));
+                    status(text, false);
+                    wait = w;
+                    break;
+                }
+                Ok(_) => continue,
+                Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => continue,
+                Err(e) => {
+                    crate::log::log(format!("tiktok {}: read error {e}", source.name));
+                    status("Connection lost. Reconnecting...".into(), false);
+                    wait = Some(5);
+                    break;
+                }
+            };
+            let Ok(v) = serde_json::from_str::<Value>(frame.as_str()) else { continue };
+            let list: Vec<&Value> = match v.get("messages").and_then(|m| m.as_array()) {
+                Some(a) => a.iter().collect(),
+                None => vec![&v],
+            };
+            for m in list {
+                let kind = m["type"].as_str().unwrap_or("");
+                let data = &m["data"];
+                if !live && (kind.contains("Chat") || kind.contains("Member") || kind.contains("RoomUserSeq") || kind == "tiktok.connect") {
+                    live = true;
+                    backoff = 5;
+                    status("Live".into(), true);
+                    if !announced {
+                        announced = true;
+                        let _ = events.send(Event::Message(Arc::new(Message::system(source.clone(), format!("TikTok chat connected (@{})", source.name)))));
+                    }
+                }
+                handle(kind, data, &source, &store, &events, &status);
+            }
+            crate::images::repaint_on_tick(&ctx);
+        }
+        match wait {
+            Some(w) => {
+                if sleep_unless(&stop, Duration::from_secs(w)) {
+                    return;
+                }
+            }
+            None => return,
+        }
+    }
+}
+
+fn s(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn first_url(img: &Value) -> Option<Arc<str>> {
+    img["urlList"].as_array()?.iter().filter_map(|u| u.as_str()).find(|u| u.contains(".webp") || u.contains(".png")).or_else(|| img["urlList"][0].as_str()).map(Arc::from)
+}
+
+fn user_fields(msg: &mut Message, user: &Value) {
+    msg.user_login = user["displayId"].as_str().or(user["uniqueId"].as_str()).unwrap_or_default().to_string();
+    let nick = user["nickname"].as_str().unwrap_or_default().trim();
+    msg.display_name = if nick.is_empty() { msg.user_login.clone() } else { nick.to_string() };
+    msg.user_id = s(&user["id"]);
+    msg.color = model::default_color(&msg.user_login);
+}
+
+fn badges(user: &Value, identity: &Value) -> Vec<Badge> {
+    let mut out = Vec::new();
+    let flag = |k: &str| identity[k].as_bool().unwrap_or(false);
+    let mut push = |label: &str, color: Color32, tip: &str| out.push(Badge { url: None, label: label.into(), color, tooltip: tip.into() });
+    if flag("isAnchor") {
+        push("HOST", Color32::from_rgb(0xFE, 0x2C, 0x55), "Streamer");
+    }
+    if flag("isModeratorOfAnchor") {
+        push("MOD", Color32::from_rgb(0x2F, 0x9E, 0x44), "Moderator");
+    }
+    if flag("isSubscriberOfAnchor") {
+        push("SUB", Color32::from_rgb(0x6A, 0x4C, 0xC9), "Subscriber");
+    }
+    // Image badges (level, fan club, team) as TikTok shows them.
+    for b in user["badgeList"].as_array().into_iter().flatten().take(3) {
+        if let Some(url) = first_url(&b["image"]["image"]) {
+            let tip = b["text"]["defaultPattern"].as_str().or(b["str"]["str"].as_str()).unwrap_or("Badge").to_string();
+            out.push(Badge { url: Some(url), label: String::new(), color: Color32::TRANSPARENT, tooltip: tip });
+        }
+    }
+    out
+}
+
+fn words(text: &str, out: &mut Vec<Elem>) {
+    for w in text.split(' ').filter(|w| !w.is_empty()) {
+        crate::emoji::push_word(w, out, model::text_elems);
+    }
+}
+
+fn chat(source: &Source, store: &Store, d: &Value) -> Message {
+    let mut msg = Message::new(source.clone());
+    msg.server_id = s(&d["common"]["msgId"]);
+    user_fields(&mut msg, &d["user"]);
+    msg.badges = badges(&d["user"], &d["userIdentity"]);
+    let content = d["content"].as_str().unwrap_or_default();
+    // Subscriber emotes come as images inserted at a character index.
+    let mut emotes: Vec<(usize, Emote)> = d["emotes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| {
+            let idx = s(&e["index"]).parse::<usize>().ok()?;
+            let url = first_url(&e["emote"]["image"])?;
+            Some((idx, Emote { name: "emote".into(), url, size: Some(egui::vec2(28.0, 28.0)), scale: 1.0, zero_width: false, provider: "TikTok" }))
+        })
+        .collect();
+    emotes.sort_by_key(|e| e.0);
+    let chars: Vec<char> = content.chars().collect();
+    let mut at = 0;
+    for (idx, e) in emotes {
+        let idx = idx.min(chars.len());
+        words(&chars[at.min(idx)..idx].iter().collect::<String>(), &mut msg.elems);
+        msg.elems.push(Elem::Emote(e));
+        at = idx;
+    }
+    words(&chars[at.min(chars.len())..].iter().collect::<String>(), &mut msg.elems);
+    msg.text = content.to_string();
+    if store.is_highlight(&msg.text) {
+        msg.highlight = Highlight::Mention;
+    }
+    msg
+}
+
+fn notice(source: &Source, user: &Value, text: String) -> Message {
+    let mut m = Message::new(source.clone());
+    user_fields(&mut m, user);
+    m.system_text = Some(text);
+    m.highlight = Highlight::Notice;
+    m
+}
+
+fn handle(kind: &str, d: &Value, source: &Source, store: &Store, events: &Sender<Event>, status: &dyn Fn(String, bool)) {
+    let send = |m: Message| {
+        if model::has_cjk(&m.text) || model::has_cjk(&m.display_name) {
+            let _ = events.send(Event::NeedCjkFont);
+        }
+        let _ = events.send(Event::Message(Arc::new(m)));
+    };
+    let name = |u: &Value| -> String {
+        let n = u["nickname"].as_str().unwrap_or_default();
+        if n.is_empty() { u["displayId"].as_str().unwrap_or("Someone").to_string() } else { n.to_string() }
+    };
+    match kind.trim_start_matches("Webcast") {
+        "ChatMessage" => send(chat(source, store, d)),
+        "GiftMessage" => {
+            let gift = &d["gift"];
+            // Streak gifts send one message per step; show only the final one.
+            if gift["type"].as_u64() == Some(1) && d["repeatEnd"].as_u64().unwrap_or(0) == 0 && d["repeatEnd"] != Value::Bool(true) {
+                return;
+            }
+            let count = s(&d["repeatCount"]).parse::<u64>().unwrap_or(1).max(1);
+            let gname = gift["name"].as_str().unwrap_or("a gift");
+            let diamonds = gift["diamondCount"].as_u64().unwrap_or(0) * count;
+            let mut text = format!("{} sent {gname}", name(&d["user"]));
+            if count > 1 {
+                text.push_str(&format!(" x{count}"));
+            }
+            if diamonds > 0 {
+                text.push_str(&format!(" ({diamonds} diamonds)"));
+            }
+            let mut m = notice(source, &d["user"], text);
+            if let Some(url) = first_url(&gift["image"]) {
+                m.elems.push(Elem::Emote(Emote { name: gname.into(), url, size: Some(egui::vec2(28.0, 28.0)), scale: 1.0, zero_width: false, provider: "TikTok gift" }));
+            }
+            send(m);
+        }
+        "SubNotifyMessage" => {
+            let months = s(&d["subMonth"]).parse::<u64>().unwrap_or(1).max(1);
+            send(notice(source, &d["user"], format!("{} subscribed ({months} months)", name(&d["user"]))));
+        }
+        "SocialMessage" => {
+            let action = d["common"]["displayText"]["key"].as_str().unwrap_or("");
+            if action.contains("follow") {
+                send(notice(source, &d["user"], format!("{} followed", name(&d["user"]))));
+            }
+        }
+        "ImDeleteMessage" => {
+            for id in d["deleteMsgIds"].as_array().into_iter().flatten() {
+                let _ = events.send(Event::Delete { source: source.clone(), server_id: s(id) });
+            }
+            for id in d["deleteUserIds"].as_array().into_iter().flatten() {
+                let _ = events.send(Event::ClearUser { source: source.clone(), user_id: s(id), text: "A moderator removed messages of a user.".into() });
+            }
+        }
+        "RoomUserSeqMessage" => {
+            let viewers = s(&d["total"]);
+            if !viewers.is_empty() && viewers != "0" {
+                status(format!("Live: {viewers} viewers"), true);
+            }
+        }
+        "ControlMessage" => {
+            // action 3 = stream ended
+            if d["action"].as_u64() == Some(3) {
+                status("Stream ended".into(), false);
+            }
+        }
+        "room.status" => match d["state"].as_str() {
+            Some("offline") | Some("ended") => status("Offline (connects when the stream starts)".into(), false),
+            Some("error") => status(format!("TikTok error: {}", d["message"].as_str().unwrap_or("unknown")), false),
+            _ => {}
+        },
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_euler_frames() {
+        let frame = serde_json::json!({"messages": [
+            {"type": "WebcastChatMessage", "data": {
+                "common": {"msgId": "7449"},
+                "user": {"id": "123", "displayId": "floppa_fan", "nickname": "Floppa Fan",
+                         "badgeList": [{"image": {"image": {"urlList": ["https://p16.tiktokcdn.com/badge.png"]}}, "text": {"defaultPattern": "Level 12"}}]},
+                "userIdentity": {"isModeratorOfAnchor": true},
+                "content": "hello world",
+                "emotes": [{"index": "5", "emote": {"emoteId": "1", "image": {"urlList": ["https://p16.tiktokcdn.com/e.webp"]}}}]
+            }},
+            {"type": "WebcastGiftMessage", "data": {"user": {"displayId": "rich", "nickname": "Rich"}, "repeatCount": "3", "repeatEnd": 1,
+                "gift": {"name": "Rose", "diamondCount": 1, "type": 1, "image": {"urlList": ["https://p16.tiktokcdn.com/rose.webp"]}}}},
+            {"type": "WebcastGiftMessage", "data": {"user": {"displayId": "rich"}, "repeatCount": "2", "repeatEnd": 0, "gift": {"name": "Rose", "type": 1}}},
+            {"type": "WebcastImDeleteMessage", "data": {"deleteMsgIds": ["7449"], "deleteUserIds": []}},
+            {"type": "WebcastRoomUserSeqMessage", "data": {"total": "1234"}}
+        ]});
+        let (tx, rx) = std::sync::mpsc::channel();
+        let src = Source::tiktok("@SomeOne");
+        assert_eq!(src.name, "someone");
+        assert_eq!(Source::tiktok("https://www.tiktok.com/@abc/live").name, "abc");
+        let store = Store::default();
+        let statuses = std::cell::RefCell::new(Vec::new());
+        let status = |t: String, l: bool| statuses.borrow_mut().push((t, l));
+        for m in frame["messages"].as_array().unwrap() {
+            handle(m["type"].as_str().unwrap(), &m["data"], &src, &store, &tx, &status);
+        }
+        let evs: Vec<Event> = rx.try_iter().collect();
+        let msgs: Vec<_> = evs.iter().filter_map(|e| if let Event::Message(m) = e { Some(m.clone()) } else { None }).collect();
+        assert_eq!(msgs.len(), 2, "chat + one final gift");
+        let chat = &msgs[0];
+        assert_eq!(chat.display_name, "Floppa Fan");
+        assert_eq!(chat.user_login, "floppa_fan");
+        assert_eq!(chat.badges.len(), 2);
+        assert!(matches!(chat.elems[1], Elem::Emote(_)), "emote after 'hello'");
+        assert_eq!(chat.server_id, "7449");
+        assert_eq!(msgs[1].system_text.as_deref(), Some("Rich sent Rose x3 (3 diamonds)"));
+        assert!(evs.iter().any(|e| matches!(e, Event::Delete { server_id, .. } if server_id == "7449")));
+        assert_eq!(statuses.borrow().last().unwrap().0, "Live: 1234 viewers");
+    }
+}

@@ -5,6 +5,7 @@ mod app;
 mod emoji;
 mod fonts;
 mod images;
+mod kick;
 mod layout;
 mod log;
 mod model;
@@ -15,6 +16,7 @@ mod split;
 mod store;
 mod twitch;
 mod update;
+mod tiktok;
 mod youtube;
 
 fn icon() -> egui::IconData {

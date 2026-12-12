@@ -447,10 +447,10 @@ impl Split {
                 break;
             }
             let tag_font = FontId::new(10.0, egui::FontFamily::Name("bold".into()));
-            let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(s.platform.tag().into(), tag_font, Color32::WHITE));
+            let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(s.platform.tag().into(), tag_font, s.platform.tag_text()));
             let tr = Rect::from_min_size(pos2(x, cy - 8.0), vec2(g.size().x + 8.0, 16.0));
             tp.rect_filled(tr, 2.0, s.platform.color());
-            tp.galley(tr.center() - g.size() / 2.0, g, Color32::WHITE);
+            tp.galley(tr.center() - g.size() / 2.0, g, s.platform.tag_text());
             x = tr.right() + 5.0;
             let (status, live) = sh.statuses.get(s).cloned().unwrap_or_default();
             let tw_live = if s.platform == Platform::Twitch { sh.live.get(&s.name) } else { None };
@@ -546,6 +546,8 @@ impl Split {
                         let url = if s.name.starts_with("http") { s.name.clone() } else { format!("https://www.youtube.com/{}", if s.name.starts_with('@') || s.name.starts_with("UC") { s.name.clone() } else { format!("@{}", s.name) }) };
                         (format!("Open YouTube {}", s.name), url)
                     }
+                    Platform::Kick => (format!("Open kick.com/{}", s.name), format!("https://kick.com/{}", s.name)),
+                    Platform::TikTok => (format!("Open TikTok @{}", s.name), format!("https://www.tiktok.com/@{}/live", s.name)),
                 };
                 if ui.button(label).clicked() {
                     let _ = open::that(url);

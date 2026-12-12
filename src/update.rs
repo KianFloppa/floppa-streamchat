@@ -17,7 +17,7 @@ use std::time::Duration;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BASE: &str = "https://floppastreamchat.pages.dev";
 /// Shown once after the app updated itself.
-pub const WHATS_NEW: &str = "The window always opens on a screen now, and the app uses less memory.";
+pub const WHATS_NEW: &str = "Kick and TikTok LIVE chat: add them to any split next to Twitch and YouTube.";
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct UpdateInfo {

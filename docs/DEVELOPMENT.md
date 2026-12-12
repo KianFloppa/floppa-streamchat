@@ -4,7 +4,7 @@ Everything a new contributor (or a new chat session) needs to continue the proje
 
 ## What it is
 
-A Chatterino-style chat app in Rust (egui/eframe, glow renderer) that shows Twitch and YouTube live chat, also merged in one split. Downloads and self-updates come from https://floppastreamchat.pages.dev (Cloudflare Pages, this repo's `updates/` folder), the same setup as Floppa Boost.
+A Chatterino-style chat app in Rust (egui/eframe, glow renderer) that shows Twitch, YouTube, Kick and TikTok live chat, also merged in one split. Downloads and self-updates come from https://floppastreamchat.pages.dev (Cloudflare Pages, this repo's `updates/` folder), the same setup as Floppa Boost.
 
 ## Layout
 
@@ -20,6 +20,8 @@ A Chatterino-style chat app in Rust (egui/eframe, glow renderer) that shows Twit
 | `src/twitch/api.rs` | BTTV / FFZ / 7TV emotes, badges, Helix (badges, live status, moderation) |
 | `src/twitch/auth.rs` | Login (localhost OAuth flow, token validation), `BUILTIN_CLIENT_ID` |
 | `src/youtube.rs` | YouTube live chat via the chat popout's own endpoints (`live_chat` page + `youtubei/v1/live_chat/get_live_chat`), live detection from the channel's `/live` page |
+| `src/kick.rs` | Kick chat: channel info from `kick.com/api/v2/channels/{slug}`, anonymous token from `web.kick.com/api/v1/realtime/auth/connection`, socket address from `.../realtime/channels/{id}/chat/connection`, Centrifugo JSON protocol (`connect`, `subscribe chatrooms.{id}.v2`, reply `{}` to `{}` pings), `App\Events\*` pushes (ChatMessage, MessageDeleted, UserBanned, ChatroomClear, Subscription, GiftedSubscriptions, StreamHost). Tests: `cargo test kick`, live: `KICK_CHATROOM=<id> cargo test live_kick_socket -- --ignored --nocapture` |
+| `src/tiktok.rs` | TikTok LIVE chat via Euler Stream: `wss://ws.eulerstream.com?uniqueId=NAME&apiKey=KEY`, JSON frames `{"messages":[{"type":"WebcastChatMessage","data":{...}}]}` (TikTok's protobuf as JSON, schema in the npm package `tiktok-live-proto`), close codes 4404 not live / 4401 bad key / 4429 too many. Parser test: `cargo test tiktok` |
 | `src/net.rs` | One shared HTTP agent (ureq, platform certificate verifier, honors HTTPS_PROXY), TLS socket helper, 1x/2x image choice |
 | `src/store.rs` | Emotes, badges, account and highlight words shared between threads |
 | `src/update.rs` | Self-update (version.json, SHA-256 check, swap and restart; automatic only at start, a bar while running) |

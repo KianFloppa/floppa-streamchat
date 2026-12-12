@@ -1,6 +1,6 @@
 # Floppa StreamChat
 
-Twitch **and YouTube** live chat in one window, in the style of [Chatterino](https://chatterino.com), written in Rust.
+Twitch, **YouTube, Kick and TikTok** live chat in one window, in the style of [Chatterino](https://chatterino.com), written in Rust.
 
 **Download: https://floppastreamchat.pages.dev** (Windows 10/11, one `.exe`, no installer, no admin rights, updates itself).
 
@@ -9,7 +9,9 @@ Twitch **and YouTube** live chat in one window, in the style of [Chatterino](htt
 **Chat sources**
 - **Twitch**: anonymous reading (no login), or log in to send, reply and moderate. One WebSocket connection serves every channel. The last 200 messages load when a channel opens (recent-messages.robotty.de, like Chatterino; can be switched off).
 - **YouTube**: no API key and no quota. Add a channel as `@handle`, channel link or `UC...` id and it connects by itself whenever the channel goes live (checks every minute), or paste a video link. Read-only. Super Chats, Super Stickers, memberships, gifted memberships, member badges, owner/moderator tags, channel emojis, deleted messages.
-- **Merged splits**: any mix of Twitch and YouTube sources in one split, ordered by time, with small `TW` / `YT` tags.
+- **Kick**: no login. Add a channel by name or kick.com link. Reads Kick's realtime chat (the same service kick.com uses: an anonymous connection token, then the channel's chatroom). Kick emotes, 7TV emotes for Kick accounts, subscriber badges with the channel's own images, moderator/VIP/OG/founder badges, name colors, replies, subs, gifted subs, hosts, deleted messages, bans and chat clears. Read-only.
+- **TikTok LIVE**: add a user as `@name` or a tiktok.com link. TikTok has no public chat API, so chat is read through [Euler Stream](https://www.eulerstream.com)'s WebSocket service with the user's own free API key (Settings, Accounts). Comments with emotes and badges, gifts with their diamond value (one line per finished streak), subscriptions, follows, deleted comments and the viewer count. Read-only.
+- **Merged splits**: any mix of Twitch, YouTube, Kick and TikTok sources in one split, ordered by time, with small `TW` / `YT` / `KK` / `TT` tags.
 
 **Looks like Chatterino**
 - Tabs and splits side by side, unread/mention tab colors, split header with live state and viewer count (Twitch viewer count needs login).
@@ -51,6 +53,11 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 - `%LOCALAPPDATA%\FloppaStreamChat\images\`: emote and badge cache (files older than 30 days are deleted)
 
 ## Changelog
+
+### 0.3.0 (2026-12-12)
+- New: Kick chat. Channel lookup (chatroom id, subscriber badges, live state and viewers every 2 minutes), anonymous realtime token, chat socket with automatic reconnect (tokens last about 45 minutes). `[emote:ID:NAME]` codes become Kick emote images; 7TV emotes of the Kick account load too.
+- New: TikTok LIVE chat through Euler Stream (bring your own free key). Close codes are explained in the split header (offline, key not accepted, plan limit) and the chat reconnects by itself when the stream starts.
+- The add-channel dialog has Kick and TikTok fields; split menus and usercards open the right Kick/TikTok pages; live notifications work for every platform.
 
 ### 0.2.2 (2026-12-12)
 - Fixed: the window could open outside every screen (positions saved in points break when monitors use different scaling). On Windows the window rectangle is now saved in screen pixels and restored only if it is still on a monitor with its title bar visible; otherwise the window is centred on the main screen at its default size. While running it is checked every 5 seconds (monitor unplugged or rearranged).

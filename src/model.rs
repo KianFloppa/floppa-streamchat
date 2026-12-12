@@ -8,6 +8,8 @@ use std::sync::Arc;
 pub enum Platform {
     Twitch,
     YouTube,
+    Kick,
+    TikTok,
 }
 
 impl Platform {
@@ -15,12 +17,31 @@ impl Platform {
         match self {
             Platform::Twitch => "TW",
             Platform::YouTube => "YT",
+            Platform::Kick => "KK",
+            Platform::TikTok => "TT",
         }
     }
     pub fn color(self) -> Color32 {
         match self {
             Platform::Twitch => Color32::from_rgb(0x91, 0x46, 0xFF),
             Platform::YouTube => Color32::from_rgb(0xE5, 0x1A, 0x1A),
+            Platform::Kick => Color32::from_rgb(0x53, 0xFC, 0x18),
+            Platform::TikTok => Color32::from_rgb(0x25, 0xF4, 0xEE),
+        }
+    }
+    /// Text color on the tag box (dark on the bright Kick green and TikTok cyan).
+    pub fn tag_text(self) -> Color32 {
+        match self {
+            Platform::Kick | Platform::TikTok => Color32::from_rgb(0x10, 0x10, 0x10),
+            _ => Color32::WHITE,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Platform::Twitch => "Twitch",
+            Platform::YouTube => "YouTube",
+            Platform::Kick => "Kick",
+            Platform::TikTok => "TikTok",
         }
     }
 }
@@ -47,6 +68,16 @@ impl Source {
         }
     }
 
+    /// Kick channel slug from "xqc", "kick.com/xqc" or a full link.
+    pub fn kick(name: &str) -> Self {
+        Source { platform: Platform::Kick, name: last_path_part(name, "kick.com/").to_lowercase() }
+    }
+    /// TikTok user from "name", "@name" or a tiktok.com/@name/live link.
+    pub fn tiktok(name: &str) -> Self {
+        let n = last_path_part(name, "tiktok.com/");
+        Source { platform: Platform::TikTok, name: n.trim_start_matches('@').to_lowercase() }
+    }
+
     /// Short name for headers and tabs (long YouTube links become "youtu.be/ID").
     pub fn label(&self) -> String {
         if self.platform == Platform::YouTube && self.name.contains('/') {
@@ -62,6 +93,16 @@ impl Source {
         }
         self.name.clone()
     }
+}
+
+/// "https://kick.com/xqc/" -> "xqc"; plain names stay as they are.
+fn last_path_part(input: &str, host: &str) -> String {
+    let t = input.trim();
+    let rest = match t.find(host) {
+        Some(i) => &t[i + host.len()..],
+        None => t,
+    };
+    rest.split(['/', '?', '#']).find(|p| !p.is_empty()).unwrap_or("").trim().to_string()
 }
 
 #[derive(Clone, Debug)]
