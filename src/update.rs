@@ -17,7 +17,7 @@ use std::time::Duration;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BASE: &str = "https://floppastreamchat.pages.dev";
 /// Shown once after the app updated itself.
-pub const WHATS_NEW: &str = "Floppa StreamChat is up to date.";
+pub const WHATS_NEW: &str = "Log in with Twitch now takes one click.";
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct UpdateInfo {

@@ -1,7 +1,7 @@
 {
-  "version": "0.1.0",
-  "sha256": "ea8f760ecfaeed5d4940b738288f1aabefdccc35dac1b9b835ed6fd8cad7c9a3",
+  "version": "0.1.1",
+  "sha256": "07b1f4103e9da1b2c5122668c8e19b42af71e78bca76c4a8e25c89236ff8d929",
   "file": "FloppaStreamChat.exe",
-  "notes": "First version: Twitch and YouTube chat in one window, Chatterino style. Merged splits with TW and YT tags, Twitch, BetterTTV, FrankerFaceZ and 7TV emotes (animated too) with an emote picker, Twemoji, badges, replies, highlights with sound, usercards, search, tab completion, recent messages when you open a Twitch channel, YouTube Super Chats and memberships, moderation buttons, and self-updates.",
+  "notes": "Log in with Twitch now takes one click: open Settings, Accounts, Log in with Twitch, and authorize on Twitch's page. No setup needed anymore.",
   "date": "2026-12-12"
 }

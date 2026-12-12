@@ -17,7 +17,7 @@ The app never sees your password. **Log out** in Settings deletes the token. Sco
 
 Twitch needs a registered application (a "Client ID") for this flow.
 
-**Official app (one click for everyone):** the owner registers one application on https://dev.twitch.tv/console/apps/create:
+**Official app (one click for everyone, live since 0.1.1):** registered on 2026-12-12 under KianFloppa's Twitch developer console as "Floppa StreamChat" (Client ID `mlrc7ldr84h49lmanwnjdutqdeb5zr`, category Application Integration). To set one up again, the owner registers one application on https://dev.twitch.tv/console/apps/create:
 - Name: `Floppa StreamChat`
 - OAuth Redirect URL: `http://localhost:17563`
 - Category: Chat Bot

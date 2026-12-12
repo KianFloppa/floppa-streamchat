@@ -50,6 +50,9 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.1.1 (2026-12-12)
+One-click Twitch login: the official Floppa StreamChat Twitch application (Client ID built into `src/twitch/auth.rs`, public client type, redirect `http://localhost:17563`). A Client ID in Settings still overrides it.
+
 ### 0.1.0 (2026-12-12)
 First version: everything listed above.
 

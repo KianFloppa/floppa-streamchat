@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.1.1",
+  "date": "2026-12-12",
+  "notes": "Log in with Twitch now takes one click: open Settings, Accounts, Log in with Twitch, and authorize on Twitch's page. No setup needed anymore."
+ },
+ {
   "version": "0.1.0",
   "date": "2026-12-12",
   "notes": "First version: Twitch and YouTube chat in one window, Chatterino style. Merged splits with TW and YT tags, Twitch, BetterTTV, FrankerFaceZ and 7TV emotes (animated too) with an emote picker, Twemoji, badges, replies, highlights with sound, usercards, search, tab completion, recent messages when you open a Twitch channel, YouTube Super Chats and memberships, moderation buttons, and self-updates."

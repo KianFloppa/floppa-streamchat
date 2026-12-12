@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 /// Client ID of the official "Floppa StreamChat" Twitch application (dev.twitch.tv, owned by KianFloppa,
 /// OAuth redirect http://localhost:17563, client type Public). Client IDs are public, so it can live here.
 /// While it's empty, users enter the Client ID of their own Twitch application in Settings.
-pub const BUILTIN_CLIENT_ID: &str = "";
+pub const BUILTIN_CLIENT_ID: &str = "mlrc7ldr84h49lmanwnjdutqdeb5zr";
 
 /// The Client ID to log in with: the user's own if set, otherwise the built-in one.
 pub fn client_id(custom: &str) -> Option<String> {
