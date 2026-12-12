@@ -1,7 +1,7 @@
 {
-  "version": "0.2.0",
-  "sha256": "c2de8c3a012ad1c6c4aee97b5a4cde458eee80b4e128eb02dfc91eefd7208db2",
+  "version": "0.2.1",
+  "sha256": "e155ac96e2abbd49dc5bcda11443944ab5a564e934286a8f7b6ecad9d6c7fca4",
   "file": "FloppaStreamChat.exe",
-  "notes": "Hold Ctrl and turn the mouse wheel to zoom, like in Chatterino (Ctrl+0 resets). Fixed garbled text after changing the zoom, and the window shrinking after a restart when zoomed. Splits can be resized by dragging the line between them. New: a notice and sound when a channel in your splits goes live, Reload emotes in the split menu, the message under the mouse is highlighted, and double-click a tab to rename it.",
+  "notes": "Fixed: the window could stay white or show white in Alt+Tab and Task View. The app now draws with DirectX (OpenGL is still there as a fallback and in Settings), and keeps a small log file to help with problems.",
   "date": "2026-12-12"
 }

@@ -47,9 +47,15 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 ## Files on your PC
 
 - `%APPDATA%\FloppaStreamChat\settings.json`: tabs, channels, settings, Twitch login token
+- `%APPDATA%\FloppaStreamChat\log.txt`: log of starts, updates and errors (no chat content)
 - `%LOCALAPPDATA%\FloppaStreamChat\images\`: emote and badge cache (files older than 30 days are deleted)
 
 ## Changelog
+
+### 0.2.1 (2026-12-12)
+- Renderer switched from OpenGL to wgpu (DirectX 12 / Vulkan on Windows), with automatic fallback to OpenGL if it can't start, and a Renderer choice in Settings > Appearance. Fixes a window that stayed white or showed white in Alt+Tab / Task View.
+- Opaque window background (no see-through clear color).
+- Log file `%APPDATA%\FloppaStreamChat\log.txt` (startup, renderer, update checks and failures, crashes); Settings > About > Open log file.
 
 ### 0.2.0 (2026-12-12)
 - Ctrl + mouse wheel zooms the whole window in 10 % steps like Chatterino (Ctrl+0 resets); the Settings zoom slider is now -/+ buttons.

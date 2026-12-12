@@ -108,6 +108,11 @@ impl App {
         setup_visuals(&ctx);
         ctx.set_zoom_factor(settings.ui_scale.clamp(0.5, 3.0));
         let ppp = ctx.native_pixels_per_point().unwrap_or(1.0) * settings.ui_scale;
+        crate::log::log(format!(
+            "window ready: renderer {}, pixels per point {:.2}",
+            if cc.wgpu_render_state.is_some() { "wgpu" } else { "opengl" },
+            ctx.native_pixels_per_point().unwrap_or(0.0)
+        ));
         crate::net::set_hidpi(ppp > 1.3);
         let (tx, rx) = channel();
         let store = Arc::new(Store::default());
@@ -419,12 +424,14 @@ impl App {
                     self.toast(ctx, t);
                 }
                 Event::UpdateAvailable(info, at_start) => {
+                    crate::log::log(format!("update {} available (at start: {at_start}, auto: {})", info.version, self.settings.auto_update));
                     if at_start && self.settings.auto_update && !self.updating {
                         self.updating = true;
                         self.save_now(ctx);
                         let tx = self.tx.clone();
                         std::thread::spawn(move || {
                             if let Err(e) = crate::update::apply(&info) {
+                                crate::log::log(format!("update failed: {e}"));
                                 let _ = tx.send(Event::Toast(format!("Update failed: {e}")));
                             }
                         });
@@ -1348,6 +1355,16 @@ impl App {
         ui.label(egui::RichText::new("Twitch, BetterTTV, FrankerFaceZ and 7TV emotes are all supported. Emoji are shown as Twemoji images.").color(THEME.system).size(12.0));
         ui.heading("Window");
         ui.checkbox(&mut s.always_on_top, "Always on top");
+        ui.horizontal(|ui| {
+            ui.label("Renderer");
+            egui::ComboBox::from_id_salt("renderer")
+                .selected_text(if s.renderer == "opengl" { "OpenGL" } else { "DirectX / Vulkan (recommended)" })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut s.renderer, "auto".to_string(), "DirectX / Vulkan (recommended)");
+                    ui.selectable_value(&mut s.renderer, "opengl".to_string(), "OpenGL");
+                });
+        });
+        ui.label(egui::RichText::new("Takes effect after a restart. Only change it if the window looks wrong.").color(THEME.system).size(12.0));
     }
 
     fn zoom_buttons(&mut self, ui: &mut Ui) -> Option<f32> {
@@ -1445,6 +1462,9 @@ fn page_about(ui: &mut Ui) {
     ui.add_space(6.0);
     if ui.link("Source code and docs on GitHub").clicked() {
         let _ = open::that("https://github.com/KianFloppa/floppa-streamchat");
+    }
+    if ui.link("Open log file").clicked() {
+        let _ = open::that(crate::log::path());
     }
     if ui.link("Open settings folder").clicked() {
         let _ = open::that(crate::settings::config_dir());
@@ -1553,6 +1573,11 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         let ctx = self.images_ctx();
         self.save_now(&ctx);
+    }
+
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        // Opaque: a see-through background can make Windows show the window white in previews.
+        THEME.bg.to_normalized_gamma_f32()
     }
 
     fn persist_egui_memory(&self) -> bool {

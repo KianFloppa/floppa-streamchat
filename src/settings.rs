@@ -62,6 +62,8 @@ pub struct Settings {
     pub notify_live: bool,
     pub auto_update: bool,
     pub always_on_top: bool,
+    /// "auto" (DirectX/Vulkan through wgpu, OpenGL if that fails) or "opengl".
+    pub renderer: String,
 
     pub window_size: Option<[f32; 2]>,
     pub window_pos: Option<[f32; 2]>,
@@ -101,6 +103,7 @@ impl Default for Settings {
             notify_live: true,
             auto_update: true,
             always_on_top: false,
+            renderer: "auto".into(),
             window_size: None,
             window_pos: None,
         }

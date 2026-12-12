@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.2.1",
+  "date": "2026-12-12",
+  "notes": "Fixed: the window could stay white or show white in Alt+Tab and Task View. The app now draws with DirectX (OpenGL is still there as a fallback and in Settings), and keeps a small log file to help with problems."
+ },
+ {
   "version": "0.2.0",
   "date": "2026-12-12",
   "notes": "Hold Ctrl and turn the mouse wheel to zoom, like in Chatterino (Ctrl+0 resets). Fixed garbled text after changing the zoom, and the window shrinking after a restart when zoomed. Splits can be resized by dragging the line between them. New: a notice and sound when a channel in your splits goes live, Reload emotes in the split menu, the message under the mouse is highlighted, and double-click a tab to rename it."

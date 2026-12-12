@@ -6,6 +6,7 @@ mod emoji;
 mod fonts;
 mod images;
 mod layout;
+mod log;
 mod model;
 mod net;
 mod platform;
@@ -25,14 +26,10 @@ fn icon() -> egui::IconData {
     }
 }
 
-fn main() -> eframe::Result {
-    // ring builds cleanly for Windows without extra tools (aws-lc needs cmake + nasm).
-    #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let settings = settings::Settings::load();
+fn options(settings: &settings::Settings, renderer: eframe::Renderer) -> eframe::NativeOptions {
     let mut vp = egui::ViewportBuilder::default()
         .with_title("Floppa StreamChat")
-        .with_inner_size(settings.window_size.unwrap_or([460.0, 720.0]))
+        .with_inner_size(settings.window_size.filter(|s| s[0] >= 200.0 && s[1] >= 150.0).unwrap_or([460.0, 720.0]))
         .with_min_inner_size([260.0, 200.0])
         .with_icon(std::sync::Arc::new(icon()));
     if let Some(p) = settings.window_pos {
@@ -40,6 +37,45 @@ fn main() -> eframe::Result {
             vp = vp.with_position(p);
         }
     }
-    let options = eframe::NativeOptions { viewport: vp, ..Default::default() };
-    eframe::run_native("Floppa StreamChat", options, Box::new(|cc| Ok(Box::new(app::App::new(cc, settings)))))
+    eframe::NativeOptions { viewport: vp, renderer, ..Default::default() }
+}
+
+fn main() -> eframe::Result {
+    // ring builds cleanly for Windows without extra tools (aws-lc needs cmake + nasm).
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    log::install_panic_hook();
+    let settings = settings::Settings::load();
+    log::log(format!(
+        "start: version {}, {} {}, renderer setting {}",
+        update::VERSION,
+        std::env::consts::OS,
+        std::env::args().skip(1).collect::<Vec<_>>().join(" "),
+        settings.renderer
+    ));
+    // DirectX 12 / Vulkan (wgpu) by default: OpenGL windows on Windows can stay white or show white
+    // previews in Alt+Tab and Task View on some drivers. OpenGL stays as the fallback.
+    let first = if settings.renderer == "opengl" { eframe::Renderer::Glow } else { eframe::Renderer::Wgpu };
+    let s1 = settings.clone();
+    let result = eframe::run_native(
+        "Floppa StreamChat",
+        options(&settings, first),
+        Box::new(move |cc| Ok(Box::new(app::App::new(cc, s1)))),
+    );
+    match result {
+        Err(e) if first == eframe::Renderer::Wgpu => {
+            log::log(format!("wgpu renderer failed ({e}), starting with OpenGL"));
+            eframe::run_native(
+                "Floppa StreamChat",
+                options(&settings, eframe::Renderer::Glow),
+                Box::new(move |cc| Ok(Box::new(app::App::new(cc, settings)))),
+            )
+        }
+        other => {
+            if let Err(e) = &other {
+                log::log(format!("exit with error: {e}"));
+            }
+            other
+        }
+    }
 }

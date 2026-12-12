@@ -339,10 +339,13 @@ def help_page():
 <ul class="ticks">{rows}</ul>
 <h2 class="sub">More</h2>
 <details><summary>Where are my settings?</summary>
-<p>Tabs, channels and settings are in <code>%APPDATA%\\FloppaStreamChat\\settings.json</code>, the emote cache in <code>%LOCALAPPDATA%\\FloppaStreamChat\\images</code> (files are deleted after 30 days). Settings has a button to open the folder under <b>About</b>.</p>
+<p>Tabs, channels and settings are in <code>%APPDATA%\\FloppaStreamChat\\settings.json</code>, a log of starts, updates and errors in <code>log.txt</code> next to it, the emote cache in <code>%LOCALAPPDATA%\\FloppaStreamChat\\images</code> (files are deleted after 30 days). Settings has a button to open the folder under <b>About</b>.</p>
 </details>
 <details><summary>Copying messages</summary>
 <p>Right-click a message: copy the message, the name or the whole line, reply, or open the usercard.</p>
+</details>
+<details><summary>The window stays white or looks wrong</summary>
+<p>Open <b>Settings</b>, <b>Appearance</b> and set <b>Renderer</b> to the other option, then restart the app. If it won't open at all, the file <code>%APPDATA%\\FloppaStreamChat\\log.txt</code> says what happened; please send it with a bug report.</p>
 </details>
 <details><summary>A YouTube chat says offline</summary>
 <p>The channel isn't live right now, or YouTube shows its stream under a different channel. The app checks every minute. A link to the live video always works.</p>
@@ -410,7 +413,7 @@ def privacy():
 <h2>4. Download and update counter</h2>
 <p>When you download {EXE} from this site, or when the app downloads an update of itself, a counter adds one, once per device per day, using the same daily one-way code as above. Only the totals are kept (past 30 days and all time). Legal basis: Art. 6(1)(f) GDPR.</p>
 <h2>5. The app</h2>
-<p>Floppa StreamChat runs on your PC and saves your tabs, channels and settings in <code>%APPDATA%\\FloppaStreamChat</code> and an image cache in <code>%LOCALAPPDATA%\\FloppaStreamChat</code>. If you log in to Twitch, the token Twitch gives the app is saved there too, on your PC only.</p>
+<p>Floppa StreamChat runs on your PC and saves your tabs, channels, settings and a small log of starts, updates and errors (no chat content) in <code>%APPDATA%\\FloppaStreamChat</code> and an image cache in <code>%LOCALAPPDATA%\\FloppaStreamChat</code>. If you log in to Twitch, the token Twitch gives the app is saved there too, on your PC only.</p>
 <p>To show chat, the app connects directly from your PC to the services the chats come from: Twitch (chat, emotes and badges, and Twitch's API when you're logged in), YouTube (the live chat of the channels you added), BetterTTV, FrankerFaceZ and 7TV (emotes), recent-messages.robotty.de (the last messages of a Twitch channel when you open it; can be switched off in Settings) and cdn.jsdelivr.net (the Twemoji emoji images). These services receive your IP address and the app's requests, like a browser would, and their own privacy policies apply. Messages you send go to Twitch. Nothing of this passes through me.</p>
 <p>The app also reads <code>/version.json</code> on this website when it starts and every 30 minutes, and downloads updates from here (sections 2 and 4). It sends no telemetry, no crash reports and nothing about your PC or your chats.</p>
 <h2>6. Links to other sites</h2>

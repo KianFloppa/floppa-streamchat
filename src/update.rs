@@ -17,7 +17,7 @@ use std::time::Duration;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BASE: &str = "https://floppastreamchat.pages.dev";
 /// Shown once after the app updated itself.
-pub const WHATS_NEW: &str = "Ctrl + mouse wheel zooms, splits can be resized, and live notifications are here.";
+pub const WHATS_NEW: &str = "The window now draws with DirectX, which fixes white windows and white previews.";
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct UpdateInfo {
@@ -51,9 +51,13 @@ pub fn start_checker(tx: Sender<Event>, ctx: egui::Context) {
             cleanup_old();
             let mut first = true;
             loop {
-                if let Ok(Some(info)) = check() {
-                    let _ = tx.send(Event::UpdateAvailable(info, first));
-                    ctx.request_repaint();
+                match check() {
+                    Ok(Some(info)) => {
+                        let _ = tx.send(Event::UpdateAvailable(info, first));
+                        ctx.request_repaint();
+                    }
+                    Ok(None) => {}
+                    Err(e) => crate::log::log(format!("update check failed: {e}")),
                 }
                 first = false;
                 std::thread::sleep(Duration::from_secs(30 * 60));
@@ -89,7 +93,10 @@ pub fn apply(info: &UpdateInfo) -> Result<(), String> {
         let _ = std::fs::rename(&old, &exe);
         return Err(format!("could not replace the exe: {e}"));
     }
-    let _ = std::process::Command::new(&exe).arg("--after-update").spawn();
+    crate::log::log(format!("updated to {}, restarting", info.version));
+    if let Err(e) = std::process::Command::new(&exe).arg("--after-update").spawn() {
+        crate::log::log(format!("restart after update failed: {e}"));
+    }
     std::process::exit(0);
 }
 
