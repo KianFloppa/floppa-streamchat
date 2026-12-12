@@ -90,6 +90,10 @@ pub struct App {
     wheel_zoom: f32,
     /// Pixels per point the cached message text was shaped for.
     last_ppp: f32,
+    /// Windows: native window handle, set on the first frame.
+    hwnd: Option<isize>,
+    frames_drawn: u64,
+    last_visible_check: f64,
 }
 
 struct Picker {
@@ -168,6 +172,9 @@ impl App {
             was_live: HashMap::new(),
             wheel_zoom: 0.0,
             last_ppp: 0.0,
+            hwnd: None,
+            frames_drawn: 0,
+            last_visible_check: 0.0,
             settings,
         };
         let tabs = app.settings.tabs.clone();
@@ -281,6 +288,10 @@ impl App {
         }
         if let Some(r) = ctx.input(|i| i.viewport().outer_rect) {
             self.settings.window_pos = Some([r.left() * zoom, r.top() * zoom]);
+        }
+        #[cfg(windows)]
+        if let Some(r) = self.hwnd.and_then(crate::platform::win::rect) {
+            self.settings.window_rect_px = Some(r);
         }
         self.settings.save();
     }
@@ -1067,8 +1078,11 @@ impl App {
                         e.ensure(ui.ctx(), &style, style_gen, width, &self.images, &self.colors);
                         let (r, _) = ui.allocate_exact_size(vec2(width, e.height), Sense::hover());
                         if ui.is_rect_visible(r) {
+                            if e.resolve(&self.images) {
+                                ui.ctx().request_repaint();
+                            }
                             let opts = PaintOpts { alternate: false, separator: true, animate: style.animate, hover_piece: None, selected: false };
-                            e.paint(ui.painter(), r.min, width, &opts, &self.images, time);
+                            e.paint(ui.painter(), r.min, width, &opts, time);
                         }
                     }
                 });
@@ -1527,6 +1541,28 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.frames_drawn += 1;
+        #[cfg(windows)]
+        {
+            if self.hwnd.is_none() {
+                self.hwnd = crate::platform::win::hwnd(_frame);
+                if let Some(h) = self.hwnd {
+                    if crate::platform::win::place(h, self.settings.window_rect_px) {
+                        crate::log::log("window was not on any screen: centred on the main screen");
+                    }
+                }
+            }
+            // Monitors can be unplugged or rearranged while the app runs.
+            let now = ctx.input(|i| i.time);
+            if now - self.last_visible_check > 5.0 {
+                self.last_visible_check = now;
+                if let Some(h) = self.hwnd {
+                    if crate::platform::win::keep_visible(h) {
+                        crate::log::log("window left every screen: centred on the main screen");
+                    }
+                }
+            }
+        }
         egui::Panel::top("tabs")
             .exact_size(28.0)
             .frame(egui::Frame::new().fill(Color32::from_rgb(0x0E, 0x0E, 0x0E)))

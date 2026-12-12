@@ -5,7 +5,7 @@
 //! 1. `measure`: turn a message into pieces with fixed sizes (text shaped once).
 //! 2. `place`: position the pieces for a given width (just arithmetic).
 
-use crate::images::{Images, Status};
+use crate::images::{Frames, Images, Status};
 use crate::model::{Elem, Highlight, Kind, Message, MessageRef, Platform};
 use egui::{pos2, vec2, Color32, FontFamily, FontId, Galley, Painter, Pos2, Rect, Vec2};
 use std::collections::HashMap;
@@ -79,10 +79,9 @@ pub enum Action {
 
 enum PieceKind {
     Text(Arc<Galley>),
-    Image { url: Arc<str>, size: Vec2, scale: f32, zero_width: bool, fallback: Arc<Galley> },
+    Image { url: Arc<str>, size: Vec2, scale: f32, zero_width: bool, fallback: Arc<Galley>, frames: Option<Arc<Frames>>, size_known: bool },
     BoxLabel { galley: Arc<Galley>, bg: Color32 },
-    /// Badge image with a text fallback while loading.
-    Badge { url: Arc<str>, size: Vec2 },
+    Badge { url: Arc<str>, size: Vec2, frames: Option<Arc<Frames>> },
 }
 
 struct Piece {
@@ -91,7 +90,7 @@ struct Piece {
     break_before: bool,
     action: Option<Action>,
     tooltip: Option<Arc<str>>,
-    /// Images whose final size is not known yet.
+    /// Image not loaded yet (loading starts when the message is on screen).
     pending: bool,
     image_failed: bool,
 }
@@ -133,9 +132,6 @@ impl Entry {
     /// Make sure the entry is measured and placed for this width. Returns true if the height changed.
     pub fn ensure(&mut self, ctx: &egui::Context, style: &Style, style_gen: u64, width: f32, images: &Images, colors: &HashMap<String, Color32>) -> bool {
         let old_h = self.height;
-        if self.pending && self.resolve_images(images) {
-            self.placed_width = -1.0;
-        }
         if self.measured_for.map(|m| m.0) != Some(style_gen) {
             self.measure(ctx, style, images, colors);
             self.measured_for = Some((style_gen, 0.0));
@@ -148,30 +144,56 @@ impl Entry {
         (self.height - old_h).abs() > 0.01
     }
 
-    fn resolve_images(&mut self, images: &Images) -> bool {
+    pub fn has_pending(&self) -> bool {
+        self.pending
+    }
+
+    /// Load the images of a message that is on screen. Returns true if its height may have
+    /// changed (call `ensure` again). Images of messages nobody scrolls to are never downloaded.
+    pub fn resolve(&mut self, images: &Images) -> bool {
+        if !self.pending {
+            return false;
+        }
         let mut changed = false;
         let mut still = false;
         for p in &mut self.pieces {
             if !p.pending {
                 continue;
             }
-            if let PieceKind::Image { url, size, scale, .. } = &mut p.kind {
-                match images.get(url) {
-                    Status::Ready(f) => {
-                        *size = f.size_px / *scale;
-                        p.pending = false;
-                        changed = true;
+            let url = match &p.kind {
+                PieceKind::Image { url, .. } | PieceKind::Badge { url, .. } => url.clone(),
+                _ => continue,
+            };
+            match images.get(&url) {
+                Status::Ready(f) => {
+                    p.pending = false;
+                    match &mut p.kind {
+                        PieceKind::Image { size, scale, frames, size_known, .. } => {
+                            if !*size_known {
+                                *size = f.size_px / *scale;
+                                *size_known = true;
+                                changed = true;
+                            }
+                            *frames = Some(f);
+                        }
+                        PieceKind::Badge { frames, .. } => *frames = Some(f),
+                        _ => {}
                     }
-                    Status::Failed => {
-                        p.pending = false;
+                }
+                Status::Failed => {
+                    p.pending = false;
+                    if matches!(p.kind, PieceKind::Image { .. }) {
                         p.image_failed = true;
                         changed = true;
                     }
-                    Status::Loading => still = true,
                 }
+                Status::Loading => still = true,
             }
         }
         self.pending = still;
+        if changed {
+            self.placed_width = -1.0;
+        }
         changed
     }
 
@@ -249,7 +271,13 @@ impl Entry {
                     let mut piece = match &b.url {
                         Some(url) => {
                             let bs = (row_h * 0.95).round().max(14.0);
-                            simple(PieceKind::Badge { url: url.clone(), size: vec2(bs, bs) })
+                            let frames = images.peek(url);
+                            let mut b = simple(PieceKind::Badge { url: url.clone(), size: vec2(bs, bs), frames: frames.clone() });
+                            if frames.is_none() {
+                                b.pending = true;
+                                pending = true;
+                            }
+                            b
                         }
                         None => simple(PieceKind::BoxLabel {
                             galley: text(&b.label, &FontId::new((style.font_size - 4.0).max(8.0), FontFamily::Name("bold".into())), Color32::WHITE),
@@ -291,39 +319,34 @@ impl Entry {
                     }
                     Elem::Emote(em) => {
                         let fallback = text(&em.name, &font, body_color);
+                        let cached = images.peek(&em.url);
+                        let (size, size_known) = if em.provider == "Emoji" {
+                            (Vec2::splat((row_h * 1.1).round()), true)
+                        } else if let Some(s) = em.size {
+                            (s, true)
+                        } else if let Some(f) = &cached {
+                            (f.size_px / em.scale, true)
+                        } else {
+                            (vec2(28.0, 28.0), false)
+                        };
                         let mut p = simple(PieceKind::Image {
                             url: em.url.clone(),
-                            size: vec2(28.0, 28.0),
+                            size,
                             scale: em.scale,
                             zero_width: em.zero_width,
                             fallback,
+                            frames: cached.clone(),
+                            size_known,
                         });
+                        if cached.is_none() {
+                            p.pending = true;
+                            pending = true;
+                        }
                         p.tooltip = Some(Arc::from(if em.provider == "Emoji" {
                             em.name.clone()
                         } else {
                             format!("{}\n{} emote", em.name, em.provider)
                         }));
-                        let size = if em.provider == "Emoji" {
-                            Some(Vec2::splat((row_h * 1.1).round()))
-                        } else if let Some(s) = em.size {
-                            Some(s)
-                        } else {
-                            match images.get(&em.url) {
-                                Status::Ready(f) => Some(f.size_px / em.scale),
-                                Status::Failed => {
-                                    p.image_failed = true;
-                                    None
-                                }
-                                Status::Loading => {
-                                    p.pending = true;
-                                    pending = true;
-                                    None
-                                }
-                            }
-                        };
-                        if let (Some(s), PieceKind::Image { size, .. }) = (size, &mut p.kind) {
-                            *size = s;
-                        }
                         p
                     }
                 };
@@ -449,7 +472,7 @@ impl Entry {
     }
 
     /// Paint at `origin` (top-left). `row` is the index for alternate backgrounds.
-    pub fn paint(&self, painter: &Painter, origin: Pos2, width: f32, opts: &PaintOpts, images: &Images, time: f64) {
+    pub fn paint(&self, painter: &Painter, origin: Pos2, width: f32, opts: &PaintOpts, time: f64) {
         let row = self.row;
         let rect = Rect::from_min_size(origin, vec2(width, self.height));
         let msg: &Message = &self.msg;
@@ -492,14 +515,20 @@ impl Entry {
                         painter.hline(r.x_range(), r.bottom() - 1.0, (1.0, THEME.link));
                     }
                 }
-                PieceKind::Image { url, fallback, .. } => {
-                    if p.image_failed || matches!(images.get(url), Status::Failed) {
+                PieceKind::Image { fallback, frames, .. } => {
+                    if p.image_failed {
                         painter.galley(r.min, fallback.clone(), THEME.text);
                         continue;
                     }
-                    paint_image(painter, images, url, r, opts.animate, time);
+                    if let Some(f) = frames {
+                        paint_image(painter, f, r, opts.animate, time);
+                    }
                 }
-                PieceKind::Badge { url, .. } => paint_image(painter, images, url, r, false, time),
+                PieceKind::Badge { frames, .. } => {
+                    if let Some(f) = frames {
+                        paint_image(painter, f, r, false, time);
+                    }
+                }
                 PieceKind::BoxLabel { galley, bg } => {
                     painter.rect_filled(r, 2.0, *bg);
                     painter.galley(r.center() - galley.size() / 2.0, galley.clone(), Color32::WHITE);
@@ -523,12 +552,11 @@ pub struct PaintOpts {
     pub selected: bool,
 }
 
-fn paint_image(painter: &Painter, images: &Images, url: &Arc<str>, r: Rect, animate: bool, time: f64) {
-    if let Status::Ready(frames) = images.get(url) {
-        let (tex, next) = if animate { frames.frame_at(time) } else { (&frames.frames[0], None) };
-        painter.image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-        if let Some(d) = next {
-            painter.ctx().request_repaint_after(d);
-        }
+fn paint_image(painter: &Painter, frames: &Frames, r: Rect, animate: bool, time: f64) {
+    frames.touch();
+    let (tex, next) = if animate { frames.frame_at(time) } else { (&frames.frames[0], None) };
+    painter.image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    if let Some(d) = next {
+        painter.ctx().request_repaint_after(d);
     }
 }

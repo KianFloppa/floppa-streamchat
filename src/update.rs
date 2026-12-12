@@ -17,7 +17,7 @@ use std::time::Duration;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BASE: &str = "https://floppastreamchat.pages.dev";
 /// Shown once after the app updated itself.
-pub const WHATS_NEW: &str = "The window now draws with DirectX, which fixes white windows and white previews.";
+pub const WHATS_NEW: &str = "The window always opens on a screen now, and the app uses less memory.";
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct UpdateInfo {

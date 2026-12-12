@@ -39,14 +39,16 @@ pub fn repaint_on_tick(ctx: &Context) {
 
 pub struct Frames {
     pub frames: Vec<TextureHandle>,
+    /// Shared clock time of the last paint, for freeing unused textures.
+    last_used: std::sync::atomic::AtomicU64,
     /// Cumulative end time of each frame in ms.
     ends_ms: Vec<u64>,
     pub size_px: Vec2,
 }
 
 impl Frames {
-    pub fn is_animated(&self) -> bool {
-        self.frames.len() > 1
+    pub fn touch(&self) {
+        self.last_used.store(clock_ms(), std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Texture to show at `time` (seconds) and how long until the next frame.
@@ -68,7 +70,7 @@ impl Frames {
 
 enum State {
     Loading,
-    Ready(Arc<Frames>, Instant),
+    Ready(Arc<Frames>),
     Failed,
 }
 
@@ -109,7 +111,7 @@ impl Images {
                     let result = load(&ctx, &dir, &url);
                     let Some(images) = images.upgrade() else { return };
                     let state = match result {
-                        Some(f) => State::Ready(Arc::new(f), Instant::now()),
+                        Some(f) => State::Ready(Arc::new(f)),
                         None => State::Failed,
                     };
                     images.map.lock().unwrap().insert(url, state);
@@ -140,8 +142,8 @@ impl Images {
     pub fn get(&self, url: &Arc<str>) -> Status {
         let mut map = self.map.lock().unwrap();
         match map.get_mut(url) {
-            Some(State::Ready(f, used)) => {
-                *used = Instant::now();
+            Some(State::Ready(f)) => {
+                f.touch();
                 Status::Ready(f.clone())
             }
             Some(State::Loading) => Status::Loading,
@@ -154,10 +156,10 @@ impl Images {
         }
     }
 
-    /// Size in pixels if the image is loaded.
-    pub fn size_px(&self, url: &Arc<str>) -> Option<Vec2> {
-        match self.get(url) {
-            Status::Ready(f) => Some(f.size_px),
+    /// The image if it is already loaded, without starting a download.
+    pub fn peek(&self, url: &Arc<str>) -> Option<Arc<Frames>> {
+        match self.map.lock().unwrap().get(url) {
+            Some(State::Ready(f)) => Some(f.clone()),
             _ => None,
         }
     }
@@ -170,8 +172,10 @@ impl Images {
         }
         *last = Instant::now();
         let mut map = self.map.lock().unwrap();
+        let now = clock_ms();
         map.retain(|_, s| match s {
-            State::Ready(_, used) => used.elapsed() < Duration::from_secs(300),
+            // Keep what a message in a chat's history still holds, and what was drawn lately.
+            State::Ready(f) => Arc::strong_count(f) > 1 || now.saturating_sub(f.last_used.load(std::sync::atomic::Ordering::Relaxed)) < 300_000,
             State::Failed => true,
             State::Loading => true,
         });
@@ -206,7 +210,7 @@ fn load(ctx: &Context, dir: &std::path::Path, url: &str) -> Option<Frames> {
         t += delay as u64;
         ends_ms.push(t);
     }
-    Some(Frames { frames, ends_ms, size_px })
+    Some(Frames { frames, ends_ms, size_px, last_used: std::sync::atomic::AtomicU64::new(clock_ms()) })
 }
 
 const MAX_FRAMES: usize = 250;

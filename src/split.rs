@@ -214,12 +214,12 @@ impl Split {
                 new_h += e.height;
             }
         }
-        let visible: Vec<usize> = match &query {
-            Some(q) => (0..n).filter(|&i| self.matches(&self.entries[i], q)).collect(),
-            None => (0..n).collect(),
-        };
-        for &i in &visible {
-            total += self.entries[i].height;
+        // Search builds a list of matching rows; without a search every row counts (no allocation).
+        let filtered: Option<Vec<usize>> = query.as_ref().map(|q| (0..n).filter(|&i| self.matches(&self.entries[i], q)).collect());
+        let count = filtered.as_ref().map(|v| v.len()).unwrap_or(n);
+        let row = |k: usize| filtered.as_ref().map(|v| v[k]).unwrap_or(k);
+        for k in 0..count {
+            total += self.entries[row(k)].height;
         }
         let resp = ui.interact(chat, egui::Id::unique(("chat", self.id)), Sense::click_and_drag());
         let hovering = resp.hovered() || resp.context_menu_opened();
@@ -242,9 +242,10 @@ impl Split {
         let mut y = content_bottom;
         let time = ui.input(|i| i.time);
         let mut hovered: Option<(usize, Option<usize>)> = None;
-        for &i in visible.iter().rev() {
-            let e = &self.entries[i];
-            let top = y - e.height;
+        for k in (0..count).rev() {
+            let i = row(k);
+            let h = self.entries[i].height;
+            let top = y - h;
             if top > chat.bottom() {
                 y = top;
                 continue;
@@ -252,6 +253,12 @@ impl Split {
             if y < chat.top() {
                 break;
             }
+            // On screen: load its images now (emotes of messages nobody sees are never downloaded).
+            if self.entries[i].has_pending() && self.entries[i].resolve(sh.images) {
+                self.entries[i].ensure(&ctx, style, sh.style_gen, width, sh.images, sh.colors);
+                ctx.request_repaint();
+            }
+            let e = &self.entries[i];
             let origin = pos2(chat.left(), top);
             let mut piece = None;
             if let Some(p) = pointer {
@@ -267,7 +274,7 @@ impl Split {
                 hover_piece: piece,
                 selected: self.selected_uid == Some(e.msg.uid) || (pointer.is_some_and(|p| p.y >= top && p.y < y) && !resp.dragged()),
             };
-            e.paint(&painter, origin, width, &opts, sh.images, time);
+            e.paint(&painter, origin, width, &opts, time);
             y = top;
         }
         if n == 0 {

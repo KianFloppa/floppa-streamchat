@@ -52,6 +52,11 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.2.2 (2026-12-12)
+- Fixed: the window could open outside every screen (positions saved in points break when monitors use different scaling). On Windows the window rectangle is now saved in screen pixels and restored only if it is still on a monitor with its title bar visible; otherwise the window is centred on the main screen at its default size. While running it is checked every 5 seconds (monitor unplugged or rearranged).
+- Faster, less memory, same look: loaded emotes and badges are held by the message itself (no locked cache lookup per emote per frame); images are only downloaded once their message is on screen, not for the whole history; textures are freed when no message holds them and they weren't drawn for 5 minutes; no per-frame list allocation without a search. Measured on 12 busy chats: about 290 MB to 206 MB.
+- Windows build targets x86-64-v2 (SSE4.2/POPCNT).
+
 ### 0.2.1 (2026-12-12)
 - Renderer switched from OpenGL to wgpu (DirectX 12 / Vulkan on Windows), with automatic fallback to OpenGL if it can't start, and a Renderer choice in Settings > Appearance. Fixes a window that stayed white or showed white in Alt+Tab / Task View.
 - Opaque window background (no see-through clear color).

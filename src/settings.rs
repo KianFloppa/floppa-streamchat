@@ -66,6 +66,8 @@ pub struct Settings {
     pub renderer: String,
 
     pub window_size: Option<[f32; 2]>,
+    /// Windows: window rectangle in screen pixels [x, y, width, height].
+    pub window_rect_px: Option<[i32; 4]>,
     pub window_pos: Option<[f32; 2]>,
 }
 
@@ -105,6 +107,7 @@ impl Default for Settings {
             always_on_top: false,
             renderer: "auto".into(),
             window_size: None,
+            window_rect_px: None,
             window_pos: None,
         }
     }

@@ -923,7 +923,7 @@ dependencies = [
 
 [[package]]
 name = "floppa-streamchat"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "chrono",
  "eframe",
@@ -932,6 +932,7 @@ dependencies = [
  "embed-resource",
  "image",
  "open",
+ "raw-window-handle",
  "rustls",
  "rustls-platform-verifier",
  "serde",
