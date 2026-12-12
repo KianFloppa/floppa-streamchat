@@ -46,7 +46,7 @@ cargo run --release        # Linux, for testing
 FLOPPA_DEBUG=1 cargo run --release   # prints FPS and repaint causes every 5 s
 ```
 
-Testing done so far: real Twitch chats (12 busy channels merged) and a real YouTube live chat on Linux under Xvfb, including scrolling, pause, tooltips, usercards, settings, the add-channel dialog and new tabs. Not tested yet: Twitch login and sending (needs an account), YouTube @handle live detection (YouTube shows a bot check to cloud servers; it works from a home connection like a browser), the Windows build on real Windows.
+Testing done so far: real Twitch chats (12 busy channels merged) and a real YouTube live chat on Linux under Xvfb, including scrolling, pause, tooltips, usercards, settings, the add-channel dialog and new tabs. Not tested yet: Twitch login and sending (the official Twitch app's Client ID was checked against Twitch's authorize endpoint), YouTube @handle live detection (YouTube shows a bot check to cloud servers; it works from a home connection like a browser), the Windows build on real Windows.
 
 ## Releasing
 
@@ -61,4 +61,5 @@ Testing done so far: real Twitch chats (12 busy channels merged) and a real YouT
 - **Never move `/version.json` or `/FloppaStreamChat.exe`.**
 - Pages: `/`, `/download/`, `/features/`, `/help/`, `/patch-notes/`, `/stats/`, `/privacy/`, `/legal/`, `/contact/`, `404.html`. Change texts in `tools/build_site.py`, looks in `tools/site/site.css`, then run it.
 - Same standards as the other KianFloppa sites: strict security headers in `updates/_headers`, no inline scripts, `tools/seo_check.py` and `tools/csp_check.py` must pass, sitemap `lastmod` only changes when a page changed.
-- Search engines: not set up yet. To do after the first deploy: Google Search Console (add the verification file through the generator) and Bing Webmaster Tools (the shared `msvalidate.01` tag is already on the home page), submit `sitemap.xml`. IndexNow runs on every push (`.github/workflows/indexnow.yml`).
+- Search engines (done 2026-12-12): Google Search Console verified with `updates/googlee3e2342532254b80.html` (written by the generator; never remove it) and `sitemap.xml` submitted; Bing Webmaster Tools verified with the `msvalidate.01` meta tag on the home page and `sitemap.xml` submitted; IndexNow pings changed pages on every push (`.github/workflows/indexnow.yml`).
+- Cloudflare Pages project `floppastreamchat` (created 2026-12-12 through the API, GitHub source `KianFloppa/floppa-streamchat`, branch `main`, output `updates`, Durable Object binding `PRESENCE` to the `kianfloppa-live` worker's namespace).
