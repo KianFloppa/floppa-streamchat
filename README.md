@@ -19,6 +19,7 @@ Twitch **and YouTube** live chat in one window, in the style of [Chatterino](htt
 - Right-click menu: copy message / name / line, reply, delete (mods), usercard.
 - Highlights for your name and custom words, with the Windows notification sound and a flashing taskbar button.
 - Input: Tab completion of names and emotes, Up/Down history, 500 character counter, Ctrl+E emote picker.
+- Ctrl + mouse wheel zoom, resizable splits, live notifications, Reload emotes.
 - Search (Ctrl+F), bottom-anchored scrolling that holds still while you read, optional pause on hover.
 
 **Efficient**
@@ -49,6 +50,15 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 - `%LOCALAPPDATA%\FloppaStreamChat\images\`: emote and badge cache (files older than 30 days are deleted)
 
 ## Changelog
+
+### 0.2.0 (2026-12-12)
+- Ctrl + mouse wheel zooms the whole window in 10 % steps like Chatterino (Ctrl+0 resets); the Settings zoom slider is now -/+ buttons.
+- Fixed: changing the zoom garbled the chat text (cached text is now re-measured when the pixel density changes).
+- Splits can be resized by dragging the line between them (double-click: equal widths); widths are saved.
+- Live notifications: a notice, the highlight sound and a flashing taskbar button when a chat in your splits goes live (YouTube always, Twitch while logged in).
+- "Reload emotes" in the split menu (picks up new 7TV / BetterTTV / FFZ emotes without a restart).
+- The message under the mouse is lightly highlighted; double-click a tab to rename it; long split titles no longer run under the header buttons.
+- Fixed: the window came back smaller after a restart when zoomed (its size was saved in zoomed units).
 
 ### 0.1.1 (2026-12-12)
 One-click Twitch login: the official Floppa StreamChat Twitch application (Client ID built into `src/twitch/auth.rs`, public client type, redirect `http://localhost:17563`). A Client ID in Settings still overrides it.

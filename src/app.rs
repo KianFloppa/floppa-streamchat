@@ -85,6 +85,11 @@ pub struct App {
     last_live_poll: f64,
     last_style: Option<Style>,
     picker: Option<Picker>,
+    /// Last known live state per chat, to notify when one goes live.
+    was_live: HashMap<Source, bool>,
+    wheel_zoom: f32,
+    /// Pixels per point the cached message text was shaped for.
+    last_ppp: f32,
 }
 
 struct Picker {
@@ -155,11 +160,22 @@ impl App {
             last_live_poll: -1000.0,
             last_style: None,
             picker: None,
+            was_live: HashMap::new(),
+            wheel_zoom: 0.0,
+            last_ppp: 0.0,
             settings,
         };
         let tabs = app.settings.tabs.clone();
         for t in tabs {
-            let splits = t.splits.into_iter().map(|s| app.new_split(s.sources)).collect();
+            let splits = t
+                .splits
+                .into_iter()
+                .map(|s| {
+                    let mut sp = app.new_split(s.sources);
+                    sp.weight = if s.weight.is_finite() && s.weight > 0.05 { s.weight } else { 1.0 };
+                    sp
+                })
+                .collect();
             app.tabs.push(Tab { title: t.title, splits, unread: false, mention: false });
         }
         if app.tabs.is_empty() {
@@ -248,16 +264,18 @@ impl App {
             .iter()
             .map(|t| TabConfig {
                 title: t.title.clone(),
-                splits: t.splits.iter().map(|s| SplitConfig { sources: s.sources.clone() }).collect(),
+                splits: t.splits.iter().map(|s| SplitConfig { sources: s.sources.clone(), weight: s.weight }).collect(),
             })
             .collect();
         self.settings.selected_tab = self.selected;
-        self.settings.ui_scale = ctx.zoom_factor();
+        let zoom = ctx.zoom_factor();
+        self.settings.ui_scale = zoom;
+        // The viewport reports sizes in zoomed points; the window is created in unzoomed ones.
         if let Some(r) = ctx.input(|i| i.viewport().inner_rect) {
-            self.settings.window_size = Some([r.width(), r.height()]);
+            self.settings.window_size = Some([r.width() * zoom, r.height() * zoom]);
         }
         if let Some(r) = ctx.input(|i| i.viewport().outer_rect) {
-            self.settings.window_pos = Some([r.left(), r.top()]);
+            self.settings.window_pos = Some([r.left() * zoom, r.top() * zoom]);
         }
         self.settings.save();
     }
@@ -348,6 +366,9 @@ impl App {
                     }
                 }
                 Event::Status { source, text, live } => {
+                    if source.platform == Platform::YouTube && !text.starts_with("Checking") {
+                        self.live_changed(ctx, &source, live);
+                    }
                     self.statuses.insert(source, (text, live));
                 }
                 Event::UserState { channel, color, is_mod, .. } => {
@@ -411,7 +432,13 @@ impl App {
                         self.update = Some(info);
                     }
                 }
-                Event::Live(map) => self.live = map,
+                Event::Live(map) => {
+                    let joined: Vec<String> = self.joined.iter().cloned().collect();
+                    for ch in joined {
+                        self.live_changed(ctx, &Source::twitch(&ch), map.contains_key(&ch));
+                    }
+                    self.live = map;
+                }
             }
         }
         if sound {
@@ -423,6 +450,59 @@ impl App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
             }
         }
+    }
+
+    /// Notify (toast, sound, taskbar flash) when a chat goes live. The first state seen after start
+    /// never notifies, so channels that are already live don't ping on every start.
+    fn live_changed(&mut self, ctx: &egui::Context, source: &Source, live: bool) {
+        let before = self.was_live.insert(source.clone(), live);
+        if before == Some(false) && live && self.settings.notify_live {
+            let platform = if source.platform == Platform::Twitch { "Twitch" } else { "YouTube" };
+            self.toast(ctx, format!("{} is live on {platform}", source.label()));
+            if self.settings.highlight_sound {
+                crate::platform::play_highlight_sound();
+            }
+            if self.settings.flash_taskbar && !ctx.input(|i| i.focused) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
+            }
+        }
+    }
+
+    /// Ctrl + mouse wheel zooms the whole window in 10 % steps, like Chatterino.
+    fn wheel_zoom(&mut self, ctx: &egui::Context) {
+        let mut steps = 0.0f32;
+        ctx.input(|i| {
+            for ev in &i.events {
+                if let egui::Event::MouseWheel { unit, delta, modifiers, .. } = ev {
+                    if modifiers.command {
+                        let d = match unit {
+                            egui::MouseWheelUnit::Point => delta.y / 50.0,
+                            egui::MouseWheelUnit::Line => delta.y,
+                            egui::MouseWheelUnit::Page => delta.y * 3.0,
+                        };
+                        steps += d;
+                    }
+                }
+            }
+        });
+        if steps == 0.0 {
+            return;
+        }
+        self.wheel_zoom += steps;
+        let whole = self.wheel_zoom.trunc();
+        if whole == 0.0 {
+            return;
+        }
+        self.wheel_zoom -= whole;
+        self.set_zoom(ctx, ((ctx.zoom_factor() * 10.0).round() + whole) / 10.0);
+    }
+
+    fn set_zoom(&mut self, ctx: &egui::Context, z: f32) {
+        let z = z.clamp(0.5, 3.0);
+        ctx.set_zoom_factor(z);
+        self.settings.ui_scale = z;
+        self.toast(ctx, format!("Zoom {:.0} %", z * 100.0));
+        self.mark_dirty();
     }
 
     fn poll_live(&mut self, ctx: &egui::Context) {
@@ -460,6 +540,9 @@ impl App {
                 s.search = Some(String::new());
                 s.focus_search = true;
             }
+        }
+        if ctx.input_mut(|i| i.consume_key(cmd, Key::Num0)) {
+            self.set_zoom(ctx, 1.0);
         }
         if ctx.input_mut(|i| i.consume_key(cmd, Key::E)) {
             if self.picker.is_some() {
@@ -571,6 +654,9 @@ impl App {
                 if resp.middle_clicked() {
                     close = Some(i);
                 }
+                if resp.double_clicked() {
+                    self.rename = Some((i, t.title.clone()));
+                }
                 resp.context_menu(|ui| {
                     if ui.button("Rename tab").clicked() {
                         self.rename = Some((i, t.title.clone()));
@@ -656,6 +742,14 @@ impl App {
             }
             return;
         }
+        // Zooming rebuilds egui's font atlas: text shaped before is no longer valid, so measure again.
+        let ppp = ui.ctx().pixels_per_point();
+        if (ppp - self.last_ppp).abs() > 0.001 {
+            if self.last_ppp > 0.0 {
+                self.style_gen += 2;
+            }
+            self.last_ppp = ppp;
+        }
         let style_multi = self.style(true);
         let style_single = self.style(false);
         if self.last_style.as_ref() != Some(&style_multi) {
@@ -668,10 +762,14 @@ impl App {
         let emote_names = move |ch: &str| store.emote_names(ch);
         let mods = self.mod_channels.clone();
         let mod_in = move |ch: &str| mods.contains(ch);
-        let w = area.width() / n as f32;
+        let total: f32 = self.tabs[t].splits.iter().map(|s| s.weight).sum::<f32>().max(0.01);
         let mut all_actions = Vec::new();
+        let mut x = area.left();
+        let mut edges = Vec::new();
         for i in 0..n {
-            let rect = Rect::from_min_size(pos2(area.left() + w * i as f32, area.top()), vec2(w, area.height()));
+            let w = area.width() * self.tabs[t].splits[i].weight / total;
+            let rect = Rect::from_min_size(pos2(x, area.top()), vec2(w, area.height()));
+            x += w;
             let rect = if i + 1 < n { rect.with_max_x(rect.right() - 1.0) } else { rect };
             let multi = self.tabs[t].splits[i].sources.len() > 1;
             let sh = Shared {
@@ -693,6 +791,35 @@ impl App {
             all_actions.extend(actions.into_iter().map(|a| (i, a)));
             if i + 1 < n {
                 ui.painter().vline(rect.right() + 0.5, area.y_range(), Stroke::new(1.0, Color32::from_rgb(0x2C, 0x2C, 0x2C)));
+                edges.push(rect.right() + 0.5);
+            }
+        }
+        // Drag the line between two splits to resize them; double-click to make all equal.
+        let min_w = 160.0;
+        for (i, ex) in edges.into_iter().enumerate() {
+            let hr = Rect::from_min_max(pos2(ex - 3.0, area.top() + 28.0), pos2(ex + 3.0, area.bottom()));
+            let r = ui.interact(hr, egui::Id::unique(("split-edge", t, i)), Sense::click_and_drag());
+            if r.hovered() || r.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                ui.painter().vline(ex, area.y_range(), Stroke::new(2.0, THEME.accent));
+            }
+            if r.double_clicked() {
+                for s in &mut self.tabs[t].splits {
+                    s.weight = 1.0;
+                }
+                self.mark_dirty();
+            } else if r.dragged() {
+                let dx = r.drag_delta().x;
+                let (a, b) = (self.tabs[t].splits[i].weight, self.tabs[t].splits[i + 1].weight);
+                let dw = dx / area.width() * total;
+                let min = min_w / area.width() * total;
+                if a + dw >= min && b - dw >= min {
+                    self.tabs[t].splits[i].weight = a + dw;
+                    self.tabs[t].splits[i + 1].weight = b - dw;
+                }
+            }
+            if r.drag_stopped() {
+                self.mark_dirty();
             }
         }
         ui.allocate_rect(area, Sense::hover());
@@ -746,6 +873,21 @@ impl App {
                 }
             }
             SplitAction::Toast(s) => self.toast(ctx, s),
+            SplitAction::ReloadEmotes => {
+                if let Some(ch) = self.tabs[t].splits[i].twitch_channel().map(String::from) {
+                    let room = self.store.room_ids.read().unwrap().get(&ch).cloned();
+                    if let Some(room) = room {
+                        let (store, tx, c) = (self.store.clone(), self.tx.clone(), ctx.clone());
+                        std::thread::spawn(move || {
+                            api::load_channel_emotes(&store, &ch, &room);
+                            api::load_channel_badges(&store, &ch, &room);
+                            let n = store.channel_emotes.read().unwrap().get(&ch).map(|m| m.len()).unwrap_or(0);
+                            let _ = tx.send(Event::Toast(format!("Reloaded {n} emotes for #{ch}")));
+                            c.request_repaint();
+                        });
+                    }
+                }
+            }
             SplitAction::EmotePicker => {
                 if self.picker.as_ref().is_some_and(|p| p.tab == t && p.split == i) {
                     self.picker = None;
@@ -1181,14 +1323,14 @@ impl App {
     }
 
     fn page_appearance(&mut self, ui: &mut Ui) {
+        let zoom_req = self.zoom_buttons(ui);
+        if let Some(z) = zoom_req {
+            let ctx = ui.ctx().clone();
+            self.set_zoom(&ctx, z);
+        }
         let s = &mut self.settings;
         ui.heading("Messages");
         ui.add(egui::Slider::new(&mut s.font_size, 10.0..=24.0).step_by(0.5).text("Font size"));
-        let mut zoom = ui.ctx().zoom_factor();
-        if ui.add(egui::Slider::new(&mut zoom, 0.6..=2.5).step_by(0.05).text("UI zoom (Ctrl + / Ctrl -)")).changed() {
-            ui.ctx().set_zoom_factor(zoom);
-            s.ui_scale = zoom;
-        }
         ui.checkbox(&mut s.show_timestamps, "Show timestamps");
         ui.indent("ts", |ui| {
             ui.add_enabled(s.show_timestamps, egui::Checkbox::new(&mut s.timestamp_24h, "24-hour clock"));
@@ -1208,11 +1350,34 @@ impl App {
         ui.checkbox(&mut s.always_on_top, "Always on top");
     }
 
+    fn zoom_buttons(&mut self, ui: &mut Ui) -> Option<f32> {
+        // Buttons instead of a slider: a slider zooms the window it sits in and runs away from the mouse.
+        let zoom = ui.ctx().zoom_factor();
+        let mut new_zoom = None;
+        ui.horizontal(|ui| {
+            ui.label("Zoom");
+            if ui.add_enabled(zoom > 0.55, egui::Button::new("  -  ")).clicked() {
+                new_zoom = Some(((zoom * 10.0).round() - 1.0) / 10.0);
+            }
+            ui.label(egui::RichText::new(format!("{:.0} %", zoom * 100.0)).monospace());
+            if ui.add_enabled(zoom < 2.95, egui::Button::new("  +  ")).clicked() {
+                new_zoom = Some(((zoom * 10.0).round() + 1.0) / 10.0);
+            }
+            if ui.add_enabled((zoom - 1.0).abs() > 0.01, egui::Button::new("Reset")).clicked() {
+                new_zoom = Some(1.0);
+            }
+            ui.label(egui::RichText::new("or Ctrl + mouse wheel").color(THEME.system).size(12.0));
+        });
+        new_zoom
+    }
+
     fn page_highlights(&mut self, ui: &mut Ui) {
         let s = &mut self.settings;
         ui.checkbox(&mut s.highlight_own_name, "Highlight messages that mention my Twitch name");
         ui.checkbox(&mut s.highlight_sound, "Play a sound on highlights");
         ui.checkbox(&mut s.flash_taskbar, "Flash the taskbar on highlights");
+        ui.checkbox(&mut s.notify_live, "Tell me when a channel in my splits goes live");
+        ui.label(egui::RichText::new("YouTube channels always; Twitch channels while you're logged in.").color(THEME.system).size(12.0));
         ui.add_space(8.0);
         ui.label(egui::RichText::new("Extra highlight words (whole words, any case, both platforms)").strong());
         let mut remove = None;
@@ -1255,7 +1420,9 @@ impl App {
             ("Ctrl+E", "Emote picker"),
             ("Ctrl+Tab", "Next tab"),
             ("Ctrl+1..9", "Go to tab"),
-            ("Ctrl + / -", "Zoom"),
+            ("Ctrl + mouse wheel", "Zoom (also Ctrl + / -, Ctrl+0 resets)"),
+            ("Drag the line between splits", "Resize them (double-click: equal widths)"),
+            ("Double-click a tab", "Rename it"),
             ("Tab", "Complete names and emotes"),
             ("Up / Down", "Message history"),
         ] {
@@ -1332,6 +1499,7 @@ impl eframe::App for App {
             });
         }
         self.pump(ctx);
+        self.wheel_zoom(ctx);
         self.poll_live(ctx);
         self.shortcuts(ctx);
         self.images.evict_unused();

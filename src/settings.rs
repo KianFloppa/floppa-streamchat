@@ -9,11 +9,13 @@ use std::path::PathBuf;
 #[serde(default)]
 pub struct SplitConfig {
     pub sources: Vec<Source>,
+    /// Relative width (splits can be resized by dragging the line between them).
+    pub weight: f32,
 }
 
 impl Default for SplitConfig {
     fn default() -> Self {
-        SplitConfig { sources: Vec::new() }
+        SplitConfig { sources: Vec::new(), weight: 1.0 }
     }
 }
 
@@ -57,6 +59,7 @@ pub struct Settings {
     pub highlight_words: Vec<String>,
     pub highlight_sound: bool,
     pub flash_taskbar: bool,
+    pub notify_live: bool,
     pub auto_update: bool,
     pub always_on_top: bool,
 
@@ -69,7 +72,7 @@ impl Default for Settings {
         Settings {
             tabs: vec![TabConfig {
                 title: String::new(),
-                splits: vec![SplitConfig { sources: vec![Source::twitch("kianfloppa"), Source::youtube("@KianFloppa")] }],
+                splits: vec![SplitConfig { sources: vec![Source::twitch("kianfloppa"), Source::youtube("@KianFloppa")], weight: 1.0 }],
             }],
             selected_tab: 0,
             account: None,
@@ -95,6 +98,7 @@ impl Default for Settings {
             highlight_words: Vec::new(),
             highlight_sound: true,
             flash_taskbar: true,
+            notify_live: true,
             auto_update: true,
             always_on_top: false,
             window_size: None,

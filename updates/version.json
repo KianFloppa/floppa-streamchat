@@ -1,7 +1,7 @@
 {
-  "version": "0.1.1",
-  "sha256": "07b1f4103e9da1b2c5122668c8e19b42af71e78bca76c4a8e25c89236ff8d929",
+  "version": "0.2.0",
+  "sha256": "c2de8c3a012ad1c6c4aee97b5a4cde458eee80b4e128eb02dfc91eefd7208db2",
   "file": "FloppaStreamChat.exe",
-  "notes": "Log in with Twitch now takes one click: open Settings, Accounts, Log in with Twitch, and authorize on Twitch's page. No setup needed anymore.",
+  "notes": "Hold Ctrl and turn the mouse wheel to zoom, like in Chatterino (Ctrl+0 resets). Fixed garbled text after changing the zoom, and the window shrinking after a restart when zoomed. Splits can be resized by dragging the line between them. New: a notice and sound when a channel in your splits goes live, Reload emotes in the split menu, the message under the mouse is highlighted, and double-click a tab to rename it.",
   "date": "2026-12-12"
 }

@@ -15,6 +15,7 @@ pub struct Completion {
 
 pub struct Split {
     pub id: u64,
+    pub weight: f32,
     pub sources: Vec<Source>,
     pub entries: VecDeque<Entry>,
     row_counter: usize,
@@ -46,6 +47,7 @@ pub enum SplitAction {
     Send { channel: String, text: String, reply_to: Option<String> },
     Delete(MessageRef),
     EmotePicker,
+    ReloadEmotes,
     Toast(String),
 }
 
@@ -69,6 +71,7 @@ impl Split {
     pub fn new(id: u64, sources: Vec<Source>) -> Self {
         Split {
             id,
+            weight: 1.0,
             sources,
             entries: VecDeque::new(),
             row_counter: 0,
@@ -262,7 +265,7 @@ impl Split {
                 separator: sh.separator,
                 animate: style.animate,
                 hover_piece: piece,
-                selected: self.selected_uid == Some(e.msg.uid),
+                selected: self.selected_uid == Some(e.msg.uid) || (pointer.is_some_and(|p| p.y >= top && p.y < y) && !resp.dragged()),
             };
             e.paint(&painter, origin, width, &opts, sh.images, time);
             y = top;
@@ -423,6 +426,8 @@ impl Split {
 
     fn header(&mut self, ui: &mut Ui, r: Rect, sh: &Shared, actions: &mut Vec<SplitAction>) {
         let p = ui.painter_at(r);
+        // Titles never run under the buttons on the right.
+        let tp = ui.painter_at(Rect::from_min_max(r.min, pos2(r.right() - 3.0 * 24.0 - 6.0, r.bottom())));
         p.rect_filled(r, 0.0, Color32::from_rgb(0x1E, 0x1E, 0x1E));
         p.hline(r.x_range(), r.bottom() - 0.5, (1.0, Color32::from_rgb(0x2C, 0x2C, 0x2C)));
         let buttons = 3.0 * 24.0;
@@ -437,22 +442,22 @@ impl Split {
             let tag_font = FontId::new(10.0, egui::FontFamily::Name("bold".into()));
             let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(s.platform.tag().into(), tag_font, Color32::WHITE));
             let tr = Rect::from_min_size(pos2(x, cy - 8.0), vec2(g.size().x + 8.0, 16.0));
-            p.rect_filled(tr, 2.0, s.platform.color());
-            p.galley(tr.center() - g.size() / 2.0, g, Color32::WHITE);
+            tp.rect_filled(tr, 2.0, s.platform.color());
+            tp.galley(tr.center() - g.size() / 2.0, g, Color32::WHITE);
             x = tr.right() + 5.0;
             let (status, live) = sh.statuses.get(s).cloned().unwrap_or_default();
             let tw_live = if s.platform == Platform::Twitch { sh.live.get(&s.name) } else { None };
             if live || tw_live.is_some() {
-                p.circle_filled(pos2(x + 4.0, cy), 4.0, Color32::from_rgb(0xE9, 0x19, 0x16));
+                tp.circle_filled(pos2(x + 4.0, cy), 4.0, Color32::from_rgb(0xE9, 0x19, 0x16));
                 x += 12.0;
             }
             let name_g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(s.label(), FontId::proportional(13.0), THEME.text));
-            p.galley(pos2(x, cy - name_g.size().y / 2.0), name_g.clone(), THEME.text);
+            tp.galley(pos2(x, cy - name_g.size().y / 2.0), name_g.clone(), THEME.text);
             x += name_g.size().x + 6.0;
             if let Some((title, viewers, game)) = tw_live {
                 let t = format!("{viewers} viewers");
                 let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(t, FontId::proportional(11.0), THEME.system));
-                p.galley(pos2(x, cy - g.size().y / 2.0), g.clone(), THEME.system);
+                tp.galley(pos2(x, cy - g.size().y / 2.0), g.clone(), THEME.system);
                 x += g.size().x + 10.0;
                 tip.push_str(&format!("{}: {title}\n{game}\n", s.name));
             } else if !status.is_empty() {
@@ -511,6 +516,9 @@ impl Split {
             if ui.button("Search (Ctrl+F)").clicked() {
                 self.search = Some(String::new());
                 self.focus_search = true;
+            }
+            if self.twitch_channel().is_some() && ui.button("Reload emotes").clicked() {
+                actions.push(SplitAction::ReloadEmotes);
             }
             if ui.button("Clear messages").clicked() {
                 self.entries.clear();

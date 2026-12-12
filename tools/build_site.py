@@ -275,7 +275,9 @@ def features():
 </ul>
 <h2 class="sub">Like Chatterino</h2>
 <ul class="ticks">
-<li><b>Tabs and splits</b><span>As many tabs as you want, each with chats side by side. New messages light up a tab, mentions turn it red.</span></li>
+<li><b>Tabs and splits</b><span>As many tabs as you want, each with chats side by side that you resize by dragging the line between them. New messages light up a tab, mentions turn it red.</span></li>
+<li><b>Zoom like Chatterino</b><span>Hold Ctrl and turn the mouse wheel to make everything bigger or smaller in 10 % steps. Ctrl+0 goes back to 100 %.</span></li>
+<li><b>Live notifications</b><span>A notice, a sound and a flashing taskbar button when a channel in your splits goes live.</span></li>
 <li><b>Usercards</b><span>A person's messages in that chat at a glance, with buttons to open their channel, copy their name or mention them.</span></li>
 <li><b>Highlights</b><span>Messages with your name or your own words get a red background, a sound and a flashing taskbar button.</span></li>
 <li><b>Typing</b><span>Tab completes names and emotes, the emote picker (Ctrl+E) shows every emote of the channel, the arrow keys bring back what you sent before, and a counter shows Twitch's 500 character limit.</span></li>
@@ -318,7 +320,9 @@ def help_page():
 </ol>"""
     keys = [("Ctrl+T", "New tab"), ("Ctrl+W", "Close the selected split"), ("Ctrl+F", "Search in the selected split"),
             ("Ctrl+P", "Settings"), ("Ctrl+E", "Emote picker"), ("Ctrl+Tab", "Next tab (with Shift: previous)"), ("Ctrl+1 to 9", "Go to a tab"),
-            ("Ctrl + and Ctrl -", "Zoom"), ("Tab", "Complete a name or emote (again for the next one)"),
+            ("Ctrl + mouse wheel", "Zoom in and out (also Ctrl + and Ctrl -; Ctrl+0 resets)"),
+            ("Drag the line between splits", "Resize them; double-click it to make all splits equal"),
+            ("Double-click a tab", "Rename it"), ("Tab", "Complete a name or emote (again for the next one)"),
             ("Up and Down", "Messages you sent before"), ("Esc", "Cancel a reply")]
     rows = "".join(f"<li><b>{e(k)}</b><span>{e(v)}</span></li>" for k, v in keys)
     main = f"""<div class="wrap narrow">
@@ -344,7 +348,7 @@ def help_page():
 <p>The channel isn't live right now, or YouTube shows its stream under a different channel. The app checks every minute. A link to the live video always works.</p>
 </details>
 <details><summary>Emotes are missing</summary>
-<p>BetterTTV, FrankerFaceZ and 7TV emotes load when you open a channel. Emotes a channel added while the app was open show after reopening that channel (double-click the title, then OK).</p>
+<p>BetterTTV, FrankerFaceZ and 7TV emotes load when you open a channel. If a channel added new emotes while the app was open, choose <b>Reload emotes</b> in the split's menu (the three lines in its title bar).</p>
 </details>
 <p class="small">Something else? See the <a href="/contact/">contact page</a>.</p>
 </div>"""
