@@ -45,6 +45,7 @@ pub enum SplitAction {
     MoveRight,
     Send { channel: String, text: String, reply_to: Option<String> },
     Delete(MessageRef),
+    EmotePicker,
     Toast(String),
 }
 
@@ -585,7 +586,7 @@ impl Split {
                     .id(id)
                     .hint_text(hint)
                     .char_limit(500)
-                    .desired_width(ui.available_width() - 34.0)
+                    .desired_width(ui.available_width() - 62.0)
                     .frame(egui::Frame::new().fill(Color32::from_rgb(0x22, 0x22, 0x22)).inner_margin(egui::Margin::symmetric(6, 4)).corner_radius(3));
                 let resp = ui.add(te);
                 if self.focus_input {
@@ -603,6 +604,22 @@ impl Split {
                 }
                 if resp.has_focus() {
                     actions.push(SplitAction::Focus);
+                }
+                // Emote picker button: a face drawn with lines.
+                let (br, bresp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+                let col = if bresp.hovered() { Color32::WHITE } else { Color32::from_gray(150) };
+                let p = ui.painter();
+                let c = br.center();
+                p.circle_stroke(c, 8.0, (1.4, col));
+                p.circle_filled(c + vec2(-3.0, -2.5), 1.3, col);
+                p.circle_filled(c + vec2(3.0, -2.5), 1.3, col);
+                let pts: Vec<egui::Pos2> = (0..=8).map(|k| {
+                    let a = std::f32::consts::PI * (0.15 + 0.7 * k as f32 / 8.0);
+                    c + vec2(-a.cos() * 4.5, a.sin() * 4.5 - 0.5)
+                }).collect();
+                p.add(egui::Shape::line(pts, (1.4, col)));
+                if bresp.on_hover_text("Emotes (Ctrl+E)").clicked() {
+                    actions.push(SplitAction::EmotePicker);
                 }
                 let c = if len > 450 { Color32::from_rgb(0xE0, 0x60, 0x40) } else { THEME.system };
                 ui.label(egui::RichText::new(counter).size(11.0).color(c));

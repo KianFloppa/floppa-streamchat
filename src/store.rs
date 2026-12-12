@@ -52,6 +52,27 @@ impl Store {
         })
     }
 
+    /// Emotes for the picker: (section title, emotes sorted by name).
+    pub fn emote_sections(&self, channel: &str) -> Vec<(String, Vec<Emote>)> {
+        let sort = |m: Vec<Emote>| {
+            let mut v = m;
+            v.sort_by_key(|e| e.name.to_lowercase());
+            v
+        };
+        let mut out = Vec::new();
+        if let Some(m) = self.channel_emotes.read().unwrap().get(channel) {
+            if !m.is_empty() {
+                out.push((format!("#{channel}"), sort(m.values().cloned().collect())));
+            }
+        }
+        let seen: Vec<Emote> = self.seen_twitch_emotes.read().unwrap().values().cloned().collect();
+        if !seen.is_empty() {
+            out.push(("Twitch emotes seen in chat".to_string(), sort(seen)));
+        }
+        out.push(("Global".to_string(), sort(self.global_emotes.read().unwrap().values().cloned().collect())));
+        out
+    }
+
     pub fn emote_names(&self, channel: &str) -> Vec<String> {
         let mut v: Vec<String> = Vec::new();
         if let Some(m) = self.channel_emotes.read().unwrap().get(channel) {

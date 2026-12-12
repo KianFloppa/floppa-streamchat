@@ -84,6 +84,16 @@ pub struct App {
     rename: Option<(usize, String)>,
     last_live_poll: f64,
     last_style: Option<Style>,
+    picker: Option<Picker>,
+}
+
+struct Picker {
+    tab: usize,
+    split: usize,
+    channel: String,
+    filter: String,
+    sections: Vec<(String, Vec<crate::model::Emote>)>,
+    focus: bool,
 }
 
 impl App {
@@ -144,6 +154,7 @@ impl App {
             rename: None,
             last_live_poll: -1000.0,
             last_style: None,
+            picker: None,
             settings,
         };
         let tabs = app.settings.tabs.clone();
@@ -450,6 +461,13 @@ impl App {
                 s.focus_search = true;
             }
         }
+        if ctx.input_mut(|i| i.consume_key(cmd, Key::E)) {
+            if self.picker.is_some() {
+                self.picker = None;
+            } else {
+                self.open_picker(self.selected, self.focused);
+            }
+        }
         if ctx.input_mut(|i| i.consume_key(cmd, Key::P)) {
             self.settings_open = !self.settings_open;
         }
@@ -728,6 +746,92 @@ impl App {
                 }
             }
             SplitAction::Toast(s) => self.toast(ctx, s),
+            SplitAction::EmotePicker => {
+                if self.picker.as_ref().is_some_and(|p| p.tab == t && p.split == i) {
+                    self.picker = None;
+                } else {
+                    self.open_picker(t, i);
+                }
+            }
+        }
+    }
+
+    fn open_picker(&mut self, tab: usize, split: usize) {
+        let Some(ch) = self.tabs.get(tab).and_then(|t| t.splits.get(split)).and_then(|s| s.twitch_channel()).map(String::from) else { return };
+        let sections = self.store.emote_sections(&ch);
+        self.picker = Some(Picker { tab, split, channel: ch, filter: String::new(), sections, focus: true });
+    }
+
+    fn picker_ui(&mut self, ctx: &egui::Context) {
+        let Some(p) = &mut self.picker else { return };
+        let mut open = true;
+        let mut chosen: Option<String> = None;
+        let images = self.images.clone();
+        egui::Window::new(format!("Emotes for #{}", p.channel))
+            .id(egui::Id::unique("emote-picker"))
+            .open(&mut open)
+            .default_size([360.0, 420.0])
+            .collapsible(false)
+            .show(ctx, |ui| {
+                let r = ui.add(egui::TextEdit::singleline(&mut p.filter).hint_text("Search emotes").desired_width(f32::INFINITY));
+                if p.focus {
+                    r.request_focus();
+                    p.focus = false;
+                }
+                let q = p.filter.to_lowercase();
+                let cell = 36.0;
+                let time = ui.input(|i| i.time);
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    let per_row = ((ui.available_width() / cell).floor() as usize).max(1);
+                    for (title, list) in &p.sections {
+                        let items: Vec<&crate::model::Emote> = list.iter().filter(|e| q.is_empty() || e.name.to_lowercase().contains(&q)).collect();
+                        if items.is_empty() {
+                            continue;
+                        }
+                        ui.label(egui::RichText::new(format!("{title} ({})", items.len())).color(THEME.system).size(12.0));
+                        for row in items.chunks(per_row) {
+                            let (rr, _) = ui.allocate_exact_size(vec2(cell * per_row as f32, cell), Sense::hover());
+                            if !ui.is_rect_visible(rr) {
+                                continue; // only load emotes that are on screen
+                            }
+                            for (k, em) in row.iter().enumerate() {
+                                let r = Rect::from_min_size(pos2(rr.left() + k as f32 * cell, rr.top()), vec2(cell, cell));
+                                let resp = ui.interact(r, ui.id().with((title.as_str(), em.name.as_str())), Sense::click());
+                                if resp.hovered() {
+                                    ui.painter().rect_filled(r, 4.0, Color32::from_rgb(0x33, 0x33, 0x33));
+                                }
+                                if let crate::images::Status::Ready(f) = images.get(&em.url) {
+                                    let s = f.size_px;
+                                    let k = ((cell - 6.0) / s.x.max(s.y)).min(1.0 / em.scale.max(1.0) * 2.0);
+                                    let ir = Rect::from_center_size(r.center(), s * k);
+                                    let (tex, next) = if self.settings.animate_emotes && resp.hovered() { f.frame_at(time) } else { (&f.frames[0], None) };
+                                    ui.painter().image(tex.id(), ir, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                                    if let Some(d) = next {
+                                        ui.ctx().request_repaint_after(d);
+                                    }
+                                }
+                                if resp.clone().on_hover_text(format!("{}\n{}", em.name, em.provider)).clicked() {
+                                    chosen = Some(em.name.clone());
+                                }
+                            }
+                        }
+                        ui.add_space(6.0);
+                    }
+                });
+            });
+        let (tab, split) = (p.tab, p.split);
+        if let Some(name) = chosen {
+            if let Some(s) = self.tabs.get_mut(tab).and_then(|t| t.splits.get_mut(split)) {
+                if !s.input.is_empty() && !s.input.ends_with(' ') {
+                    s.input.push(' ');
+                }
+                s.input.push_str(&name);
+                s.input.push(' ');
+                s.focus_input = true;
+            }
+        }
+        if !open || ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.picker = None;
         }
     }
 
@@ -1148,6 +1252,7 @@ impl App {
             ("Ctrl+W", "Close split"),
             ("Ctrl+F", "Search in split"),
             ("Ctrl+P", "Settings"),
+            ("Ctrl+E", "Emote picker"),
             ("Ctrl+Tab", "Next tab"),
             ("Ctrl+1..9", "Go to tab"),
             ("Ctrl + / -", "Zoom"),
@@ -1212,8 +1317,6 @@ impl eframe::App for App {
                 }
                 if now - t >= 5.0 {
                     eprintln!("fps {:.1}", n as f64 / (now - t));
-                    let layers: Vec<String> = ctx.memory(|m| m.areas().visible_layer_ids().iter().map(|l| format!("{:?}", l)).collect());
-                    eprintln!("   layers {layers:?}");
                     DEBUG_CAUSES.with(|m| {
                         let mut v: Vec<_> = m.borrow().iter().map(|(k, v)| (*v, k.clone())).collect();
                         v.sort();
@@ -1246,6 +1349,7 @@ impl eframe::App for App {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(THEME.bg)).show(ui, |ui| self.splits_ui(ui));
         self.dialog_ui(&ctx);
         self.usercard_ui(&ctx);
+        self.picker_ui(&ctx);
         self.settings_ui(&ctx);
         self.rename_ui(&ctx);
         let now = ctx.input(|i| i.time);

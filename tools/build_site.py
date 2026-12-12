@@ -278,7 +278,7 @@ def features():
 <li><b>Tabs and splits</b><span>As many tabs as you want, each with chats side by side. New messages light up a tab, mentions turn it red.</span></li>
 <li><b>Usercards</b><span>A person's messages in that chat at a glance, with buttons to open their channel, copy their name or mention them.</span></li>
 <li><b>Highlights</b><span>Messages with your name or your own words get a red background, a sound and a flashing taskbar button.</span></li>
-<li><b>Typing</b><span>Tab completes names and emotes, the arrow keys bring back what you sent before, and a counter shows Twitch's 500 character limit.</span></li>
+<li><b>Typing</b><span>Tab completes names and emotes, the emote picker (Ctrl+E) shows every emote of the channel, the arrow keys bring back what you sent before, and a counter shows Twitch's 500 character limit.</span></li>
 <li><b>Replies and search</b><span>Reply to a message (right-click it), see what a reply answers above it, and search a split with Ctrl+F.</span></li>
 <li><b>Scrolling that stays put</b><span>Scroll up and the chat holds still while new messages arrive; click the bar at the bottom to catch up. Optional: pause while the mouse is over the chat.</span></li>
 <li><b>Deleted messages</b><span>Timeouts, bans and deleted messages are greyed out instead of vanishing, like in Chatterino.</span></li>
@@ -317,7 +317,7 @@ def help_page():
 <li>Log in on Twitch's own page and click <b>Authorize</b>.</li>
 </ol>"""
     keys = [("Ctrl+T", "New tab"), ("Ctrl+W", "Close the selected split"), ("Ctrl+F", "Search in the selected split"),
-            ("Ctrl+P", "Settings"), ("Ctrl+Tab", "Next tab (with Shift: previous)"), ("Ctrl+1 to 9", "Go to a tab"),
+            ("Ctrl+P", "Settings"), ("Ctrl+E", "Emote picker"), ("Ctrl+Tab", "Next tab (with Shift: previous)"), ("Ctrl+1 to 9", "Go to a tab"),
             ("Ctrl + and Ctrl -", "Zoom"), ("Tab", "Complete a name or emote (again for the next one)"),
             ("Up and Down", "Messages you sent before"), ("Esc", "Cancel a reply")]
     rows = "".join(f"<li><b>{e(k)}</b><span>{e(v)}</span></li>" for k, v in keys)
