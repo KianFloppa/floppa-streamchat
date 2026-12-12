@@ -1,0 +1,12 @@
+# Cloudflare Pages settings for floppastreamchat.pages.dev (project "floppastreamchat", built from this repo on every push to main).
+# The site and the app's update files are the folder updates/; Pages Functions are in functions/.
+name = "floppastreamchat"
+pages_build_output_dir = "updates"
+compatibility_date = "2026-12-12"
+
+# Live visitor counter and download counter: the counter worker of the KianFloppa sites,
+# with Floppa StreamChat's own separate stats ("floppastreamchat").
+[[durable_objects.bindings]]
+name = "PRESENCE"
+class_name = "Presence"
+script_name = "kianfloppa-live"

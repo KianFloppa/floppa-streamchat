@@ -1,0 +1,66 @@
+//! Data shared between the network threads and the UI: emotes, badges, account.
+
+use crate::model::{Badge, Emote};
+use crate::twitch::auth::Account;
+use std::collections::HashMap;
+use std::sync::RwLock;
+
+#[derive(Default)]
+pub struct Store {
+    /// BTTV / FFZ / 7TV global emotes by name.
+    pub global_emotes: RwLock<HashMap<String, Emote>>,
+    /// Channel login -> third-party channel emotes by name.
+    pub channel_emotes: RwLock<HashMap<String, HashMap<String, Emote>>>,
+    /// Twitch emotes seen in chat (for tab completion).
+    pub seen_twitch_emotes: RwLock<HashMap<String, Emote>>,
+    /// "set/version" -> badge, from Twitch (needs login) or built in.
+    pub global_badges: RwLock<HashMap<String, Badge>>,
+    /// Channel login -> "set/version" -> badge.
+    pub channel_badges: RwLock<HashMap<String, HashMap<String, Badge>>>,
+    pub account: RwLock<Option<Account>>,
+    pub room_ids: RwLock<HashMap<String, String>>,
+    /// Lowercase words that highlight a message (your name + custom words).
+    pub highlight_words: RwLock<Vec<String>>,
+    /// Load recent messages when joining a Twitch channel.
+    pub load_history: std::sync::atomic::AtomicBool,
+}
+
+impl Store {
+    pub fn find_emote(&self, channel: &str, word: &str) -> Option<Emote> {
+        if let Some(e) = self.channel_emotes.read().unwrap().get(channel).and_then(|m| m.get(word)) {
+            return Some(e.clone());
+        }
+        self.global_emotes.read().unwrap().get(word).cloned()
+    }
+
+    pub fn is_highlight(&self, text: &str) -> bool {
+        let words = self.highlight_words.read().unwrap();
+        if words.is_empty() {
+            return false;
+        }
+        let lower = text.to_lowercase();
+        words.iter().any(|w| {
+            if w.is_empty() {
+                return false;
+            }
+            lower.match_indices(w.as_str()).any(|(i, _)| {
+                let before = lower[..i].chars().next_back();
+                let after = lower[i + w.len()..].chars().next();
+                let boundary = |c: Option<char>| c.is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+                boundary(before) && boundary(after)
+            })
+        })
+    }
+
+    pub fn emote_names(&self, channel: &str) -> Vec<String> {
+        let mut v: Vec<String> = Vec::new();
+        if let Some(m) = self.channel_emotes.read().unwrap().get(channel) {
+            v.extend(m.keys().cloned());
+        }
+        v.extend(self.global_emotes.read().unwrap().keys().cloned());
+        v.extend(self.seen_twitch_emotes.read().unwrap().keys().cloned());
+        v.sort_unstable_by_key(|s| s.to_lowercase());
+        v.dedup();
+        v
+    }
+}

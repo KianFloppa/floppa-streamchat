@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download – Floppa StreamChat</title>
+<meta name="description" content="Download Floppa StreamChat 0.1.0 for Windows, free and open source, and what to click when your browser or SmartScreen warns you.">
+<link rel="canonical" href="https://floppastreamchat.pages.dev/download/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Floppa StreamChat">
+<meta property="og:title" content="Download – Floppa StreamChat">
+<meta property="og:description" content="Download Floppa StreamChat 0.1.0 for Windows, free and open source, and what to click when your browser or SmartScreen warns you.">
+<meta property="og:url" content="https://floppastreamchat.pages.dev/download/">
+<meta property="og:image" content="https://floppastreamchat.pages.dev/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Floppa StreamChat: Twitch and YouTube chat in one window">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#1a1d21">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="alternate" type="application/rss+xml" title="Floppa StreamChat patch notes" href="/feed.xml">
+<link rel="preload" href="/fonts/chakra-petch-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/atkinson-hyperlegible-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=e323f1bce8">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Floppa StreamChat", "item": "https://floppastreamchat.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "Download", "item": "https://floppastreamchat.pages.dev/download/"}]}</script>
+<script src="/assets/live.js?v=cf0c22c487" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="/"><img src="/icon.png" alt="" width="32" height="32">FLOPPA <span>STREAMCHAT</span></a>
+<nav aria-label="Main"><a href="/features/">Features</a><a href="/help/">Help</a><a href="/patch-notes/">Patch notes</a><a href="/stats/">Stats</a></nav>
+<a class="top-dl" href="/download/" aria-current="page">Download</a>
+</div></header>
+<main id="main">
+<div class="wrap narrow">
+<h1>Download Floppa StreamChat</h1>
+<div class="dl-card">
+<a class="btn-dl" href="/FloppaStreamChat.exe" download>Download FloppaStreamChat.exe</a>
+<p class="meta">Version 0.1.0, 8.9 MB, updated 12 December 2026. For Windows 10 and 11 (64-bit). One file, no installer and no administrator rights: start it and it updates itself.</p>
+</div>
+<div class="warn">
+<h2>Windows will probably warn you once</h2>
+<p>Floppa StreamChat is new and isn't code-signed yet, because a signing certificate costs money every year. So your browser and Windows SmartScreen may say they don't know it. It's a false alarm, and all of the code is <a href="https://github.com/KianFloppa/floppa-streamchat" rel="noopener">public on GitHub</a>.</p>
+<ol class="steps">
+<li>Your browser says the file isn't commonly downloaded: choose <b>Keep</b>.</li>
+<li>Windows says <b>Windows protected your PC</b>: click <b>More info</b>, then <b>Run anyway</b>.</li>
+<li>Put the file in a folder of your choice (for example Documents) and start it from there. Updates replace it in place.</li>
+</ol>
+</div>
+<h2 class="sub">Stuck? Pick what you see</h2>
+<details><summary>Your browser blocked the download</summary>
+<p><b>Chrome</b> ("suspicious" or "not commonly downloaded"): press Ctrl+J to open your downloads, open the menu next to FloppaStreamChat.exe, choose <b>Keep</b> (it may say <b>Download suspicious file</b>) and confirm.</p>
+<p><b>Edge</b>: open the downloads (Ctrl+J), open the menu next to the file, choose <b>Keep</b>, then <b>Show more</b> and <b>Keep anyway</b>.</p>
+<p><b>Firefox</b>: open the downloads list at the top right, right-click the file and choose <b>Allow Download</b>.</p>
+<p>Only keep the file if you downloaded it from floppastreamchat.pages.dev.</p>
+</details>
+<details><summary>Windows blocked it</summary>
+<p><b>Windows protected your PC</b> (SmartScreen): click <b>More info</b>, then <b>Run anyway</b>. It shows because the app is new and not signed yet.</p>
+<p><b>Smart App Control</b> blocked it: the app can't start while Smart App Control is on. Please don't switch Smart App Control off just for this: Windows can't switch it back on later without a reset.</p>
+</details>
+<details><summary>Your antivirus removed it</summary>
+<p><b>Microsoft Defender</b>: open Windows Security, go to <b>Virus &amp; threat protection</b>, then <b>Protection history</b>, open the entry for FloppaStreamChat.exe and choose <b>Restore</b> or <b>Allow on device</b>.</p>
+<p>Other antivirus programs have a quarantine list with a restore button. Restore the file and add it as an exception there.</p>
+</details>
+<details><summary>The window stays empty or chat doesn't load</summary>
+<p>The app needs to reach Twitch and YouTube directly. A firewall, VPN or school or work network that blocks them also blocks the app. Each split shows its connection state when you hover over its title bar.</p>
+<p>A YouTube channel only shows chat while it is live; the app checks every minute and connects by itself.</p>
+</details>
+<details id="check"><summary>Check that you got the real file</summary>
+<p>Open a command window in your Downloads folder and run <code>certutil -hashfile FloppaStreamChat.exe SHA256</code>. The result must be exactly this (version 0.1.0):</p>
+<p><code class="hash">b69cf4b63a4913578a75a45404cef5b01d2c37dfe47a8a41e8f2dad3c6023906</code></p>
+<p>The app's own updater checks the same value before it installs an update.</p>
+</details>
+<p class="small">How to log in to Twitch, add YouTube chat and use the shortcuts is on the <a href="/help/">help page</a>. Every version is in the <a href="/patch-notes/">patch notes</a>.</p>
+</div>
+</main>
+<footer class="foot"><div class="wrap">
+<nav class="f-links" aria-label="Legal and more"><a href="https://mein.online-impressum.de/kianfloppa/" rel="noopener">Legal imprint</a><a href="/privacy/">Privacy policy</a><a href="/legal/">Terms and license</a><a href="/contact/">Contact</a><a href="https://github.com/KianFloppa/floppa-streamchat" rel="noopener">Source code</a><a href="https://patreon.com/kianfloppa" rel="noopener">Patreon</a></nav>
+<p class="f-sites"><span>My sites:</span><a href="https://kianfloppa.pages.dev" rel="noopener">KianFloppa</a><a href="https://floppaland.com" rel="noopener">Floppaland</a><a href="https://floppamining.com" rel="noopener">Floppa Mining</a><a href="https://felony.floppaland.com" rel="noopener">Floppa Felony</a><a href="https://floppaboost.pages.dev" rel="noopener">Floppa Boost</a><a href="/">Floppa StreamChat</a></p>
+<p>The only official download address is floppastreamchat.pages.dev. A copy of Floppa StreamChat from anywhere else is not from me.</p>
+<p>&copy; 2026 KianFloppa. Not affiliated with Twitch, YouTube, Google or Chatterino. Twitch is a trademark of Twitch Interactive, Inc., YouTube a trademark of Google LLC. Emoji graphics: Twemoji, CC-BY 4.0.</p>
+</div></footer>
+</body>
+</html>

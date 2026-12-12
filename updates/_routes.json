@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "description": "Only the counter routes run a Function; every other file is served directly.",
+  "include": ["/api/*", "/FloppaStreamChat.exe"],
+  "exclude": []
+}

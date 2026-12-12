@@ -1,0 +1,248 @@
+//! Image cache for emotes, badges and emoji.
+//!
+//! - Downloads on a small worker pool, never on the UI thread.
+//! - Keeps a disk cache so restarts show emotes instantly.
+//! - Sniffs the real format (PNG / GIF / WebP / JPEG), so animated emotes play
+//!   no matter what the URL looks like.
+//! - Only emotes that are actually painted request animation repaints.
+//! - Textures nobody painted for 10 minutes are dropped to keep memory low.
+
+use egui::{ColorImage, Context, TextureHandle, TextureOptions, Vec2};
+use std::collections::HashMap;
+use std::io::Cursor;
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
+
+/// One shared clock for every redraw: chat updates and animation frames all
+/// land on the same 40 ms ticks, so the window repaints at most 25 times per
+/// second (and not at all when nothing changes).
+pub const TICK_MS: u64 = 40;
+
+fn clock_ms() -> u64 {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
+
+/// Time until the next shared tick (at least 1 ms).
+pub fn until_tick() -> Duration {
+    // +5 ms slack: a frame that wakes a little early must not schedule an extra one.
+    let now = clock_ms();
+    Duration::from_millis(((now + 5) / TICK_MS + 1) * TICK_MS - now)
+}
+
+/// Ask for a repaint on the next shared tick.
+pub fn repaint_on_tick(ctx: &Context) {
+    ctx.request_repaint_after(until_tick());
+}
+
+pub struct Frames {
+    pub frames: Vec<TextureHandle>,
+    /// Cumulative end time of each frame in ms.
+    ends_ms: Vec<u64>,
+    pub size_px: Vec2,
+}
+
+impl Frames {
+    pub fn is_animated(&self) -> bool {
+        self.frames.len() > 1
+    }
+
+    /// Texture to show at `time` (seconds) and how long until the next frame.
+    pub fn frame_at(&self, time: f64) -> (&TextureHandle, Option<Duration>) {
+        if self.frames.len() == 1 {
+            return (&self.frames[0], None);
+        }
+        let total = *self.ends_ms.last().unwrap_or(&1).max(&1);
+        let pos = ((time * 1000.0) as u64) % total;
+        let idx = self.ends_ms.partition_point(|&e| e <= pos).min(self.frames.len() - 1);
+        // Wait for the shared tick on which this frame ends.
+        let left = self.ends_ms[idx].saturating_sub(pos);
+        let now = clock_ms();
+        let due = now + left.max(5);
+        let tick = due.div_ceil(TICK_MS) * TICK_MS;
+        (&self.frames[idx], Some(Duration::from_millis((tick - now).max(1))))
+    }
+}
+
+enum State {
+    Loading,
+    Ready(Arc<Frames>, Instant),
+    Failed,
+}
+
+pub enum Status {
+    Loading,
+    Ready(Arc<Frames>),
+    Failed,
+}
+
+pub struct Images {
+    map: Mutex<HashMap<Arc<str>, State>>,
+    tx: Mutex<Sender<Arc<str>>>,
+    last_evict: Mutex<Instant>,
+}
+
+impl Images {
+    pub fn new(ctx: &Context, cache_dir: PathBuf) -> Arc<Self> {
+        let (tx, rx) = channel::<Arc<str>>();
+        let images = Arc::new(Images {
+            map: Mutex::new(HashMap::new()),
+            tx: Mutex::new(tx),
+            last_evict: Mutex::new(Instant::now()),
+        });
+        std::fs::create_dir_all(&cache_dir).ok();
+        let rx = Arc::new(Mutex::new(rx));
+        for i in 0..4 {
+            let rx: Arc<Mutex<Receiver<Arc<str>>>> = rx.clone();
+            let ctx = ctx.clone();
+            let images = Arc::downgrade(&images);
+            let dir = cache_dir.clone();
+            std::thread::Builder::new()
+                .name(format!("images-{i}"))
+                .spawn(move || loop {
+                    let url = match rx.lock().unwrap().recv() {
+                        Ok(u) => u,
+                        Err(_) => return,
+                    };
+                    let result = load(&ctx, &dir, &url);
+                    let Some(images) = images.upgrade() else { return };
+                    let state = match result {
+                        Some(f) => State::Ready(Arc::new(f), Instant::now()),
+                        None => State::Failed,
+                    };
+                    images.map.lock().unwrap().insert(url, state);
+                    ctx.request_repaint();
+                })
+                .ok();
+        }
+        // Clean old files from the disk cache in the background.
+        std::thread::spawn(move || {
+            let Ok(rd) = std::fs::read_dir(&cache_dir) else { return };
+            let max_age = Duration::from_secs(30 * 24 * 3600);
+            for e in rd.flatten() {
+                if let Ok(m) = e.metadata() {
+                    let old = m
+                        .modified()
+                        .ok()
+                        .and_then(|t| SystemTime::now().duration_since(t).ok())
+                        .is_some_and(|age| age > max_age);
+                    if old {
+                        std::fs::remove_file(e.path()).ok();
+                    }
+                }
+            }
+        });
+        images
+    }
+
+    pub fn get(&self, url: &Arc<str>) -> Status {
+        let mut map = self.map.lock().unwrap();
+        match map.get_mut(url) {
+            Some(State::Ready(f, used)) => {
+                *used = Instant::now();
+                Status::Ready(f.clone())
+            }
+            Some(State::Loading) => Status::Loading,
+            Some(State::Failed) => Status::Failed,
+            None => {
+                map.insert(url.clone(), State::Loading);
+                let _ = self.tx.lock().unwrap().send(url.clone());
+                Status::Loading
+            }
+        }
+    }
+
+    /// Size in pixels if the image is loaded.
+    pub fn size_px(&self, url: &Arc<str>) -> Option<Vec2> {
+        match self.get(url) {
+            Status::Ready(f) => Some(f.size_px),
+            _ => None,
+        }
+    }
+
+    /// Drop textures that have not been painted for a while.
+    pub fn evict_unused(&self) {
+        let mut last = self.last_evict.lock().unwrap();
+        if last.elapsed() < Duration::from_secs(60) {
+            return;
+        }
+        *last = Instant::now();
+        let mut map = self.map.lock().unwrap();
+        map.retain(|_, s| match s {
+            State::Ready(_, used) => used.elapsed() < Duration::from_secs(300),
+            State::Failed => true,
+            State::Loading => true,
+        });
+    }
+}
+
+fn cache_path(dir: &std::path::Path, url: &str) -> PathBuf {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in url.bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+    }
+    dir.join(format!("{h:016x}"))
+}
+
+fn load(ctx: &Context, dir: &std::path::Path, url: &str) -> Option<Frames> {
+    let path = cache_path(dir, url);
+    let bytes = match std::fs::read(&path) {
+        Ok(b) if !b.is_empty() => b,
+        _ => {
+            let b = crate::net::get_bytes(url).ok()?;
+            std::fs::write(&path, &b).ok();
+            b
+        }
+    };
+    let decoded = decode(&bytes)?;
+    let size_px = Vec2::new(decoded[0].0.resolution()[0] as f32, decoded[0].0.resolution()[1] as f32);
+    let mut frames = Vec::with_capacity(decoded.len());
+    let mut ends_ms = Vec::with_capacity(decoded.len());
+    let mut t = 0u64;
+    for (i, (img, delay)) in decoded.into_iter().enumerate() {
+        frames.push(ctx.load_texture(format!("{url}#{i}"), img, TextureOptions::LINEAR));
+        t += delay as u64;
+        ends_ms.push(t);
+    }
+    Some(Frames { frames, ends_ms, size_px })
+}
+
+const MAX_FRAMES: usize = 250;
+
+fn to_color_image(img: &image::RgbaImage) -> ColorImage {
+    ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw())
+}
+
+fn frames_from<'a>(frames: image::Frames<'a>) -> Option<Vec<(ColorImage, u32)>> {
+    let mut out = Vec::new();
+    for f in frames.take(MAX_FRAMES) {
+        let f = f.ok()?;
+        let (num, den) = f.delay().numer_denom_ms();
+        let mut ms = if den == 0 { 100 } else { num / den };
+        if ms <= 10 {
+            ms = 100; // same rule browsers use
+        }
+        out.push((to_color_image(f.buffer()), ms));
+    }
+    if out.is_empty() { None } else { Some(out) }
+}
+
+fn decode(bytes: &[u8]) -> Option<Vec<(ColorImage, u32)>> {
+    use image::AnimationDecoder;
+    if bytes.starts_with(b"GIF8") {
+        let dec = image::codecs::gif::GifDecoder::new(Cursor::new(bytes)).ok()?;
+        return frames_from(dec.into_frames());
+    }
+    if bytes.len() > 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        let dec = image::codecs::webp::WebPDecoder::new(Cursor::new(bytes)).ok()?;
+        if dec.has_animation() {
+            return frames_from(dec.into_frames());
+        }
+        let img = image::DynamicImage::from_decoder(dec).ok()?.to_rgba8();
+        return Some(vec![(to_color_image(&img), 0)]);
+    }
+    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
+    Some(vec![(to_color_image(&img), 0)])
+}

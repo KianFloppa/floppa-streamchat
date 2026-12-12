@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Help – Floppa StreamChat</title>
+<meta name="description" content="How to add Twitch and YouTube chats to Floppa StreamChat, log in to Twitch to write, the keyboard shortcuts, and where settings are saved.">
+<link rel="canonical" href="https://floppastreamchat.pages.dev/help/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Floppa StreamChat">
+<meta property="og:title" content="Help – Floppa StreamChat">
+<meta property="og:description" content="How to add Twitch and YouTube chats to Floppa StreamChat, log in to Twitch to write, the keyboard shortcuts, and where settings are saved.">
+<meta property="og:url" content="https://floppastreamchat.pages.dev/help/">
+<meta property="og:image" content="https://floppastreamchat.pages.dev/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Floppa StreamChat: Twitch and YouTube chat in one window">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#1a1d21">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="alternate" type="application/rss+xml" title="Floppa StreamChat patch notes" href="/feed.xml">
+<link rel="preload" href="/fonts/chakra-petch-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/atkinson-hyperlegible-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=e323f1bce8">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Floppa StreamChat", "item": "https://floppastreamchat.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "Help", "item": "https://floppastreamchat.pages.dev/help/"}]}</script>
+<script src="/assets/live.js?v=cf0c22c487" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="/"><img src="/icon.png" alt="" width="32" height="32">FLOPPA <span>STREAMCHAT</span></a>
+<nav aria-label="Main"><a href="/features/">Features</a><a href="/help/" aria-current="page">Help</a><a href="/patch-notes/">Patch notes</a><a href="/stats/">Stats</a></nav>
+<a class="top-dl" href="/download/">Download</a>
+</div></header>
+<main id="main">
+<div class="wrap narrow">
+<h1>Help</h1>
+<p class="lede">Getting set up takes a minute: add your channels, and log in to Twitch if you want to write.</p>
+<h2 class="sub">Add your chats</h2>
+<p>Click the <b>+</b> next to the tabs for a new tab, or the <b>+</b> in a split's title bar for a split next to it. Enter a Twitch channel, a YouTube channel, or both: they're merged into one chat. Double-click a split's title to change its channels; separate several channels with commas.</p>
+<p>For YouTube, use your @handle (like @KianFloppa), your channel link, or the link of one live video. With a channel, the app waits until you go live and then connects by itself.</p>
+<h2 class="sub">Log in to Twitch</h2>
+<p>Only needed to send messages, reply and use the moderation buttons. The login happens on Twitch's own website; the app never sees your password.</p>
+<ol class="steps">
+<li>Open <a href="https://dev.twitch.tv/console/apps/create" rel="noopener">dev.twitch.tv</a> and register an application: any name, OAuth Redirect URL <code>http://localhost:17563</code>, category <b>Chat Bot</b>, client type <b>Public</b>.</li>
+<li>Copy its <b>Client ID</b>.</li>
+<li>In the app, open <b>Settings</b> (Ctrl+P), go to <b>Accounts</b>, paste the Client ID and click <b>Log in with Twitch</b>.</li>
+<li>Log in on Twitch's own page and click <b>Authorize</b>.</li>
+</ol>
+<p class="small">Twitch's login gives the app a token that is saved on your PC in <code>%APPDATA%\FloppaStreamChat\settings.json</code>. <b>Log out</b> in Settings removes it.</p>
+<h2 class="sub">Shortcuts</h2>
+<ul class="ticks"><li><b>Ctrl+T</b><span>New tab</span></li><li><b>Ctrl+W</b><span>Close the selected split</span></li><li><b>Ctrl+F</b><span>Search in the selected split</span></li><li><b>Ctrl+P</b><span>Settings</span></li><li><b>Ctrl+Tab</b><span>Next tab (with Shift: previous)</span></li><li><b>Ctrl+1 to 9</b><span>Go to a tab</span></li><li><b>Ctrl + and Ctrl -</b><span>Zoom</span></li><li><b>Tab</b><span>Complete a name or emote (again for the next one)</span></li><li><b>Up and Down</b><span>Messages you sent before</span></li><li><b>Esc</b><span>Cancel a reply</span></li></ul>
+<h2 class="sub">More</h2>
+<details><summary>Where are my settings?</summary>
+<p>Tabs, channels and settings are in <code>%APPDATA%\FloppaStreamChat\settings.json</code>, the emote cache in <code>%LOCALAPPDATA%\FloppaStreamChat\images</code> (files are deleted after 30 days). Settings has a button to open the folder under <b>About</b>.</p>
+</details>
+<details><summary>Copying messages</summary>
+<p>Right-click a message: copy the message, the name or the whole line, reply, or open the usercard.</p>
+</details>
+<details><summary>A YouTube chat says offline</summary>
+<p>The channel isn't live right now, or YouTube shows its stream under a different channel. The app checks every minute. A link to the live video always works.</p>
+</details>
+<details><summary>Emotes are missing</summary>
+<p>BetterTTV, FrankerFaceZ and 7TV emotes load when you open a channel. Emotes a channel added while the app was open show after reopening that channel (double-click the title, then OK).</p>
+</details>
+<p class="small">Something else? See the <a href="/contact/">contact page</a>.</p>
+</div>
+</main>
+<footer class="foot"><div class="wrap">
+<nav class="f-links" aria-label="Legal and more"><a href="https://mein.online-impressum.de/kianfloppa/" rel="noopener">Legal imprint</a><a href="/privacy/">Privacy policy</a><a href="/legal/">Terms and license</a><a href="/contact/">Contact</a><a href="https://github.com/KianFloppa/floppa-streamchat" rel="noopener">Source code</a><a href="https://patreon.com/kianfloppa" rel="noopener">Patreon</a></nav>
+<p class="f-sites"><span>My sites:</span><a href="https://kianfloppa.pages.dev" rel="noopener">KianFloppa</a><a href="https://floppaland.com" rel="noopener">Floppaland</a><a href="https://floppamining.com" rel="noopener">Floppa Mining</a><a href="https://felony.floppaland.com" rel="noopener">Floppa Felony</a><a href="https://floppaboost.pages.dev" rel="noopener">Floppa Boost</a><a href="/">Floppa StreamChat</a></p>
+<p>The only official download address is floppastreamchat.pages.dev. A copy of Floppa StreamChat from anywhere else is not from me.</p>
+<p>&copy; 2026 KianFloppa. Not affiliated with Twitch, YouTube, Google or Chatterino. Twitch is a trademark of Twitch Interactive, Inc., YouTube a trademark of Google LLC. Emoji graphics: Twemoji, CC-BY 4.0.</p>
+</div></footer>
+</body>
+</html>

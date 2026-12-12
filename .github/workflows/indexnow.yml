@@ -1,0 +1,29 @@
+# Tells Bing, Yandex, Seznam and Naver (IndexNow) which pages of floppastreamchat.pages.dev changed in a push.
+# Only changed pages, never the whole site (INDEXING.md of the KianFloppa sites). Google doesn't use IndexNow:
+# it reads sitemap.xml (submitted in Search Console).
+name: IndexNow
+on:
+  push:
+    branches: [main]
+    paths: ["updates/**/index.html", "updates/index.html"]
+permissions:
+  contents: read
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Send changed pages
+        run: |
+          KEY=$(ls updates/*.txt | grep -E '/[0-9a-f]{32}\.txt$' | head -1 | xargs basename | cut -d. -f1)
+          URLS=$(git diff --name-only HEAD~1 HEAD -- 'updates/index.html' 'updates/**/index.html' \
+            | sed -e 's#^updates/##' -e 's#index.html$##' -e 's#^#https://floppastreamchat.pages.dev/#' \
+            | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
+          echo "changed: $URLS"
+          [ "$URLS" = "[]" ] && exit 0
+          curl -sS -m 30 -X POST https://api.indexnow.org/indexnow -H 'Content-Type: application/json; charset=utf-8' \
+            -d "{\"host\":\"floppastreamchat.pages.dev\",\"key\":\"$KEY\",\"keyLocation\":\"https://floppastreamchat.pages.dev/$KEY.txt\",\"urlList\":$URLS}" \
+            -w '\nIndexNow answered %{http_code}\n'

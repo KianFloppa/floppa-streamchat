@@ -1,0 +1,58 @@
+# Floppa StreamChat
+
+Twitch **and YouTube** live chat in one window, in the style of [Chatterino](https://chatterino.com), written in Rust.
+
+**Download: https://floppastreamchat.pages.dev** (Windows 10/11, one `.exe`, no installer, no admin rights, updates itself).
+
+## Features
+
+**Chat sources**
+- **Twitch**: anonymous reading (no login), or log in to send, reply and moderate. One WebSocket connection serves every channel. The last 200 messages load when a channel opens (recent-messages.robotty.de, like Chatterino; can be switched off).
+- **YouTube**: no API key and no quota. Add a channel as `@handle`, channel link or `UC...` id and it connects by itself whenever the channel goes live (checks every minute), or paste a video link. Read-only. Super Chats, Super Stickers, memberships, gifted memberships, member badges, owner/moderator tags, channel emojis, deleted messages.
+- **Merged splits**: any mix of Twitch and YouTube sources in one split, ordered by time, with small `TW` / `YT` tags.
+
+**Looks like Chatterino**
+- Tabs and splits side by side, unread/mention tab colors, split header with live state and viewer count (Twitch viewer count needs login).
+- Twitch, BetterTTV, FrankerFaceZ and 7TV emotes (global + channel), animated GIF/WebP, zero-width overlay emotes, Twemoji images for emoji, emote tooltips with a big preview.
+- Badges (built-in images for global badges, channel/subscriber badges when logged in), readable name colors, bold names, timestamps (12/24 h, seconds), reply lines, first-message / highlighted-message / sub / announcement styles, deleted messages greyed out.
+- Usercards with the user's messages, open channel, copy name, mention, and timeouts / ban / unban for moderators (Twitch Helix API).
+- Right-click menu: copy message / name / line, reply, delete (mods), usercard.
+- Highlights for your name and custom words, with the Windows notification sound and a flashing taskbar button.
+- Input: Tab completion of names and emotes, Up/Down history, 500 character counter, Ctrl+E emote picker.
+- Search (Ctrl+F), bottom-anchored scrolling that holds still while you read, optional pause on hover.
+
+**Efficient**
+- Reactive rendering: no frame is drawn unless something changed. Network threads and animated emotes share one 40 ms tick, so a busy chat redraws at most 25 times a second.
+- Messages are measured once (text shaping is width-independent), re-wrapping on resize is just arithmetic, and only visible messages are painted. Hit testing is manual, so there is no per-message widget.
+- Own image pipeline: worker threads, disk cache (30 days), format sniffing (PNG/GIF/WebP/JPEG), 1x or 2x images depending on screen DPI, textures unused for 5 minutes are freed. Only visible emotes animate.
+- The Asian font fallback is loaded only when a message needs it.
+- Profiled with 12 busy Twitch channels + one YouTube chat: the app's own code was about 3 % of its CPU time; the rest was drawing (done by the GPU on a normal PC).
+
+## Building
+
+```
+rustup target add x86_64-pc-windows-gnu
+apt install gcc-mingw-w64-x86-64
+cargo build --release --target x86_64-pc-windows-gnu   # target/x86_64-pc-windows-gnu/release/FloppaStreamChat.exe
+cargo test --release                                     # unit tests (Linux)
+```
+
+It also runs on Linux (`cargo run --release`), which is how it is tested. More in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
+## Twitch login
+
+See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
+
+## Files on your PC
+
+- `%APPDATA%\FloppaStreamChat\settings.json`: tabs, channels, settings, Twitch login token
+- `%LOCALAPPDATA%\FloppaStreamChat\images\`: emote and badge cache (files older than 30 days are deleted)
+
+## Changelog
+
+### 0.1.0 (2026-12-12)
+First version: everything listed above.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Emoji graphics: [Twemoji](https://github.com/jdecked/twemoji), CC-BY 4.0. Not affiliated with Twitch, YouTube, Google or Chatterino.

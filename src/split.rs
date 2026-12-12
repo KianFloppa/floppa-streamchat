@@ -1,0 +1,694 @@
+//! One chat column ("split"): header, messages with bottom-anchored scrolling, input box.
+
+use crate::images::Images;
+use crate::layout::{Action, Entry, PaintOpts, Style, THEME};
+use crate::model::{Event, Kind, MessageRef, Platform, Source};
+use egui::{pos2, vec2, Align2, Color32, CursorIcon, FontId, Key, Modifiers, Rect, Sense, Stroke, Ui, UiBuilder};
+use std::collections::{HashMap, VecDeque};
+
+pub struct Completion {
+    before: String,
+    candidates: Vec<String>,
+    idx: usize,
+    result: String,
+}
+
+pub struct Split {
+    pub id: u64,
+    pub sources: Vec<Source>,
+    pub entries: VecDeque<Entry>,
+    row_counter: usize,
+    new_count: usize,
+    /// Distance from the bottom in points. 0 = following new messages.
+    pub offset: f32,
+    pub input: String,
+    pub reply_to: Option<(String, String)>,
+    pub search: Option<String>,
+    pub focus_search: bool,
+    pub focus_input: bool,
+    history: Vec<String>,
+    history_pos: Option<usize>,
+    completion: Option<Completion>,
+    chatters: VecDeque<String>,
+    context_msg: Option<MessageRef>,
+    selected_uid: Option<u64>,
+}
+
+pub enum SplitAction {
+    Close,
+    AddSplit,
+    Edit,
+    Focus,
+    UserCard(MessageRef),
+    UserCardByName(String),
+    MoveLeft,
+    MoveRight,
+    Send { channel: String, text: String, reply_to: Option<String> },
+    Delete(MessageRef),
+    Toast(String),
+}
+
+pub struct Shared<'a> {
+    pub images: &'a Images,
+    pub style: &'a Style,
+    pub style_gen: u64,
+    pub colors: &'a HashMap<String, Color32>,
+    pub statuses: &'a HashMap<Source, (String, bool)>,
+    pub live: &'a HashMap<String, (String, u64, String)>,
+    pub emote_names: &'a dyn Fn(&str) -> Vec<String>,
+    pub alternate: bool,
+    pub separator: bool,
+    pub pause_on_hover: bool,
+    pub logged_in: bool,
+    pub mod_in: &'a dyn Fn(&str) -> bool,
+    pub focused: bool,
+}
+
+impl Split {
+    pub fn new(id: u64, sources: Vec<Source>) -> Self {
+        Split {
+            id,
+            sources,
+            entries: VecDeque::new(),
+            row_counter: 0,
+            new_count: 0,
+            offset: 0.0,
+            input: String::new(),
+            reply_to: None,
+            search: None,
+            focus_search: false,
+            focus_input: false,
+            history: Vec::new(),
+            history_pos: None,
+            completion: None,
+            chatters: VecDeque::new(),
+            context_msg: None,
+            selected_uid: None,
+        }
+    }
+
+    pub fn title(&self) -> String {
+        if self.sources.is_empty() {
+            return "Empty".into();
+        }
+        self.sources.iter().map(|s| s.label()).collect::<Vec<_>>().join(" + ")
+    }
+
+    pub fn has(&self, s: &Source) -> bool {
+        self.sources.contains(s)
+    }
+
+    pub fn twitch_channel(&self) -> Option<&str> {
+        self.sources.iter().find(|s| s.platform == Platform::Twitch).map(|s| s.name.as_str())
+    }
+
+    pub fn push(&mut self, msg: MessageRef, limit: usize) {
+        if !msg.display_name.is_empty() {
+            let name = msg.display_name.split(" (").next().unwrap_or("").to_string();
+            if let Some(p) = self.chatters.iter().position(|c| *c == name) {
+                self.chatters.remove(p);
+            }
+            self.chatters.push_front(name);
+            self.chatters.truncate(1000);
+        }
+        let mut e = Entry::new(msg);
+        e.row = self.row_counter;
+        self.row_counter += 1;
+        self.entries.push_back(e);
+        self.new_count += 1;
+        while self.entries.len() > limit.max(50) {
+            self.entries.pop_front();
+            self.new_count = self.new_count.min(self.entries.len());
+        }
+    }
+
+    /// Merge older messages (history, or messages other splits already have) in time order.
+    pub fn merge(&mut self, msgs: &[MessageRef], limit: usize) {
+        let mut all: Vec<MessageRef> = self.entries.iter().map(|e| e.msg.clone()).collect();
+        let have: std::collections::HashSet<(String, String)> =
+            all.iter().filter(|m| !m.server_id.is_empty()).map(|m| (m.source.name.clone(), m.server_id.clone())).collect();
+        let uids: std::collections::HashSet<u64> = all.iter().map(|m| m.uid).collect();
+        for m in msgs {
+            if uids.contains(&m.uid) || (!m.server_id.is_empty() && have.contains(&(m.source.name.clone(), m.server_id.clone()))) {
+                continue;
+            }
+            all.push(m.clone());
+        }
+        all.sort_by_key(|m| m.time);
+        let start = all.len().saturating_sub(limit.max(50));
+        self.entries.clear();
+        self.row_counter = 0;
+        for m in all.into_iter().skip(start) {
+            let mut e = Entry::new(m);
+            e.row = self.row_counter;
+            self.row_counter += 1;
+            self.entries.push_back(e);
+        }
+        self.new_count = 0;
+        self.offset = 0.0;
+    }
+
+    pub fn invalidate(&mut self) {
+        for e in &mut self.entries {
+            e.invalidate();
+        }
+    }
+
+    fn matches(&self, e: &Entry, q: &str) -> bool {
+        e.msg.text.to_lowercase().contains(q) || e.msg.display_name.to_lowercase().contains(q)
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, rect: Rect, sh: &Shared) -> Vec<SplitAction> {
+        let mut actions = Vec::new();
+        let header_h = 28.0;
+        let can_send = self.twitch_channel().is_some();
+        let input_h = if can_send { 34.0 } else { 0.0 };
+        let search_h = if self.search.is_some() { 30.0 } else { 0.0 };
+        let reply_h = if self.reply_to.is_some() && can_send { 22.0 } else { 0.0 };
+        let header = Rect::from_min_size(rect.min, vec2(rect.width(), header_h));
+        let search_rect = Rect::from_min_size(pos2(rect.left(), header.bottom()), vec2(rect.width(), search_h));
+        let chat = Rect::from_min_max(pos2(rect.left(), search_rect.bottom()), pos2(rect.right(), rect.bottom() - input_h - reply_h));
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 0.0, THEME.bg);
+
+        self.header(ui, header, sh, &mut actions);
+
+        if let Some(q) = &mut self.search {
+            let mut close = false;
+            ui.scope_builder(UiBuilder::new().max_rect(search_rect.shrink2(vec2(6.0, 3.0))), |ui| {
+                ui.horizontal(|ui| {
+                    let r = ui.add(
+                        egui::TextEdit::singleline(q)
+                            .hint_text("Search messages")
+                            .desired_width(ui.available_width() - 60.0),
+                    );
+                    if self.focus_search {
+                        r.request_focus();
+                        self.focus_search = false;
+                    }
+                    if ui.button("Close").clicked() || (r.has_focus() && ui.input(|i| i.key_pressed(Key::Escape))) {
+                        close = true;
+                    }
+                });
+            });
+            if close {
+                self.search = None;
+            }
+        }
+
+        // ------------------------------------------------ messages
+        let width = chat.width() - 8.0; // room for the scrollbar
+        let ctx = ui.ctx().clone();
+        let style = sh.style;
+        let query = self.search.as_ref().map(|q| q.to_lowercase()).filter(|q| !q.is_empty());
+        let mut total = 0.0;
+        let mut new_h = 0.0;
+        let n = self.entries.len();
+        for (i, e) in self.entries.iter_mut().enumerate() {
+            e.ensure(&ctx, style, sh.style_gen, width, sh.images, sh.colors);
+            if i >= n - self.new_count.min(n) {
+                new_h += e.height;
+            }
+        }
+        let visible: Vec<usize> = match &query {
+            Some(q) => (0..n).filter(|&i| self.matches(&self.entries[i], q)).collect(),
+            None => (0..n).collect(),
+        };
+        for &i in &visible {
+            total += self.entries[i].height;
+        }
+        let resp = ui.interact(chat, egui::Id::unique(("chat", self.id)), Sense::click_and_drag());
+        let hovering = resp.hovered() || resp.context_menu_opened();
+        let paused_hover = sh.pause_on_hover && hovering && self.offset == 0.0 && n > 0;
+        if (self.offset > 0.0 || paused_hover) && query.is_none() {
+            // Keep the view still while new messages arrive.
+            self.offset += new_h;
+        }
+        self.new_count = 0;
+        if hovering {
+            let dy = ui.input(|i| i.smooth_scroll_delta.y);
+            self.offset += dy;
+        }
+        let max_off = (total - chat.height()).max(0.0);
+        self.offset = self.offset.clamp(0.0, max_off);
+
+        let painter = ui.painter_at(chat);
+        let pointer = ui.input(|i| i.pointer.hover_pos()).filter(|p| chat.contains(*p));
+        let content_bottom = if total < chat.height() { chat.top() + total } else { chat.bottom() + self.offset };
+        let mut y = content_bottom;
+        let time = ui.input(|i| i.time);
+        let mut hovered: Option<(usize, Option<usize>)> = None;
+        for &i in visible.iter().rev() {
+            let e = &self.entries[i];
+            let top = y - e.height;
+            if top > chat.bottom() {
+                y = top;
+                continue;
+            }
+            if y < chat.top() {
+                break;
+            }
+            let origin = pos2(chat.left(), top);
+            let mut piece = None;
+            if let Some(p) = pointer {
+                if p.y >= top && p.y < y {
+                    piece = e.hit(p - origin.to_vec2());
+                    hovered = Some((i, piece));
+                }
+            }
+            let opts = PaintOpts {
+                alternate: sh.alternate,
+                separator: sh.separator,
+                animate: style.animate,
+                hover_piece: piece,
+                selected: self.selected_uid == Some(e.msg.uid),
+            };
+            e.paint(&painter, origin, width, &opts, sh.images, time);
+            y = top;
+        }
+        if n == 0 {
+            painter.text(chat.center(), Align2::CENTER_CENTER, "No messages yet", FontId::proportional(13.0), THEME.system);
+        }
+
+        // Scrollbar
+        if total > chat.height() {
+            let track = Rect::from_min_max(pos2(chat.right() - 7.0, chat.top()), pos2(chat.right() - 1.0, chat.bottom()));
+            let frac_h = (chat.height() / total).clamp(0.05, 1.0);
+            let thumb_h = track.height() * frac_h;
+            let pos = 1.0 - self.offset / max_off.max(1.0);
+            let thumb_top = track.top() + (track.height() - thumb_h) * pos;
+            let thumb = Rect::from_min_size(pos2(track.left(), thumb_top), vec2(track.width(), thumb_h));
+            let sb = ui.interact(track.expand2(vec2(3.0, 0.0)), egui::Id::unique(("sb", self.id)), Sense::click_and_drag());
+            if sb.dragged() || sb.clicked() {
+                if let Some(p) = sb.interact_pointer_pos() {
+                    let t = ((p.y - track.top() - thumb_h / 2.0) / (track.height() - thumb_h).max(1.0)).clamp(0.0, 1.0);
+                    self.offset = (1.0 - t) * max_off;
+                }
+            }
+            let c = if sb.hovered() || sb.dragged() { Color32::from_gray(110) } else { Color32::from_gray(60) };
+            painter.rect_filled(thumb, 3.0, c);
+        }
+
+        // "More messages below" bar
+        if self.offset > 0.5 || paused_hover {
+            let bar = Rect::from_min_max(pos2(chat.left(), chat.bottom() - 24.0), chat.max);
+            let label = if paused_hover && self.offset <= new_h + 0.5 {
+                "Chat paused (mouse over)"
+            } else {
+                "More messages below. Click to scroll down."
+            };
+            let br = ui.interact(bar, egui::Id::unique(("more", self.id)), Sense::click());
+            painter.rect_filled(bar, 0.0, if br.hovered() { Color32::from_rgb(0x00, 0x8C, 0xC2) } else { Color32::from_rgb(0x00, 0x6F, 0x9A) });
+            painter.text(bar.center(), Align2::CENTER_CENTER, label, FontId::proportional(13.0), Color32::WHITE);
+            if br.clicked() {
+                self.offset = 0.0;
+            }
+        }
+
+        // Hover: tooltips, cursor, clicks
+        if let Some((i, piece)) = hovered {
+            let msg = self.entries[i].msg.clone();
+            let action = piece.and_then(|p| self.entries[i].action(p).cloned());
+            if action.is_some() {
+                ctx.set_cursor_icon(CursorIcon::PointingHand);
+            }
+            if let Some(p) = piece {
+                let tip = self.entries[i].tooltip(p).map(String::from);
+                let url = self.entries[i].emote_url(p);
+                if tip.is_some() && !resp.dragged() {
+                    let images = sh.images;
+                    resp.clone().on_hover_ui_at_pointer(|ui| {
+                        if let Some(url) = &url {
+                            if let crate::images::Status::Ready(f) = images.get(url) {
+                                let s = f.size_px;
+                                let scale = (112.0 / s.y.max(1.0)).min(3.0);
+                                let (r, _) = ui.allocate_exact_size(s * scale / ctx.pixels_per_point().max(1.0) * 1.0, Sense::hover());
+                                let (tex, next) = f.frame_at(time);
+                                ui.painter().image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                                if let Some(d) = next {
+                                    ui.ctx().request_repaint_after(d);
+                                }
+                            }
+                        }
+                        ui.label(tip.as_deref().unwrap_or(""));
+                    });
+                }
+            }
+            if resp.clicked() {
+                actions.push(SplitAction::Focus);
+                match action {
+                    Some(Action::User) => actions.push(SplitAction::UserCard(msg.clone())),
+                    Some(Action::Link(url)) => {
+                        let _ = open::that(url);
+                    }
+                    Some(Action::Mention(login)) => actions.push(SplitAction::UserCardByName(login)),
+                    None => {}
+                }
+            }
+            if resp.secondary_clicked() {
+                self.context_msg = Some(msg.clone());
+                self.selected_uid = Some(msg.uid);
+            }
+        } else if resp.clicked() {
+            actions.push(SplitAction::Focus);
+        }
+        if !resp.context_menu_opened() && !resp.secondary_clicked() {
+            self.selected_uid = None;
+        }
+        let ctx_msg = self.context_msg.clone();
+        resp.context_menu(|ui| {
+            let Some(m) = &ctx_msg else {
+                ui.close();
+                return;
+            };
+            if m.kind != Kind::System {
+                if ui.button("Copy message").clicked() {
+                    ui.ctx().copy_text(m.text.clone());
+                    ui.close();
+                }
+                if !m.display_name.is_empty() && ui.button("Copy username").clicked() {
+                    ui.ctx().copy_text(m.display_name.split(" (").next().unwrap_or("").to_string());
+                    ui.close();
+                }
+                if ui.button("Copy full line").clicked() {
+                    ui.ctx().copy_text(format!("{} {}: {}", m.time.format("%H:%M"), m.display_name, m.text));
+                    ui.close();
+                }
+                if m.source.platform == Platform::Twitch && !m.server_id.is_empty() && sh.logged_in {
+                    if ui.button("Reply").clicked() {
+                        self.reply_to = Some((m.server_id.clone(), m.display_name.split(" (").next().unwrap_or("").to_string()));
+                        self.focus_input = true;
+                        ui.close();
+                    }
+                    if (sh.mod_in)(&m.source.name) && ui.button("Delete message").clicked() {
+                        actions.push(SplitAction::Delete(m.clone()));
+                        ui.close();
+                    }
+                }
+                if !m.display_name.is_empty() && ui.button("Open usercard").clicked() {
+                    actions.push(SplitAction::UserCard(m.clone()));
+                    ui.close();
+                }
+            } else if ui.button("Copy").clicked() {
+                ui.ctx().copy_text(m.text.clone());
+                ui.close();
+            }
+        });
+
+        // ------------------------------------------------ input
+        if reply_h > 0.0 {
+            let r = Rect::from_min_size(pos2(rect.left(), chat.bottom()), vec2(rect.width(), reply_h));
+            let p = ui.painter_at(r);
+            p.rect_filled(r, 0.0, Color32::from_rgb(0x1E, 0x1E, 0x1E));
+            let name = self.reply_to.as_ref().map(|r| r.1.clone()).unwrap_or_default();
+            p.text(pos2(r.left() + 8.0, r.center().y), Align2::LEFT_CENTER, format!("Replying to @{name}"), FontId::proportional(12.0), THEME.system);
+            let x = Rect::from_center_size(pos2(r.right() - 14.0, r.center().y), vec2(14.0, 14.0));
+            let xr = ui.interact(x, egui::Id::unique(("cancel-reply", self.id)), Sense::click());
+            paint_cross(&p, x.shrink(3.0), if xr.hovered() { Color32::WHITE } else { THEME.system });
+            if xr.clicked() {
+                self.reply_to = None;
+            }
+        }
+        if can_send {
+            let r = Rect::from_min_max(pos2(rect.left(), rect.bottom() - input_h), rect.max);
+            ui.painter_at(r).rect_filled(r, 0.0, Color32::from_rgb(0x1A, 0x1A, 0x1A));
+            self.input_ui(ui, r.shrink2(vec2(6.0, 4.0)), sh, &mut actions);
+        }
+        if sh.focused {
+            ui.painter_at(rect).rect_stroke(rect.shrink(0.5), 0.0, Stroke::new(1.0, Color32::from_rgb(0x00, 0x6F, 0x9A)), egui::StrokeKind::Inside);
+        }
+        actions
+    }
+
+    fn header(&mut self, ui: &mut Ui, r: Rect, sh: &Shared, actions: &mut Vec<SplitAction>) {
+        let p = ui.painter_at(r);
+        p.rect_filled(r, 0.0, Color32::from_rgb(0x1E, 0x1E, 0x1E));
+        p.hline(r.x_range(), r.bottom() - 0.5, (1.0, Color32::from_rgb(0x2C, 0x2C, 0x2C)));
+        let buttons = 3.0 * 24.0;
+        let mut x = r.left() + 8.0;
+        let cy = r.center().y;
+        let mut tip = String::new();
+        let max_x = r.right() - buttons - 6.0;
+        for s in &self.sources {
+            if x > max_x - 20.0 {
+                break;
+            }
+            let tag_font = FontId::new(10.0, egui::FontFamily::Name("bold".into()));
+            let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(s.platform.tag().into(), tag_font, Color32::WHITE));
+            let tr = Rect::from_min_size(pos2(x, cy - 8.0), vec2(g.size().x + 8.0, 16.0));
+            p.rect_filled(tr, 2.0, s.platform.color());
+            p.galley(tr.center() - g.size() / 2.0, g, Color32::WHITE);
+            x = tr.right() + 5.0;
+            let (status, live) = sh.statuses.get(s).cloned().unwrap_or_default();
+            let tw_live = if s.platform == Platform::Twitch { sh.live.get(&s.name) } else { None };
+            if live || tw_live.is_some() {
+                p.circle_filled(pos2(x + 4.0, cy), 4.0, Color32::from_rgb(0xE9, 0x19, 0x16));
+                x += 12.0;
+            }
+            let name_g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(s.label(), FontId::proportional(13.0), THEME.text));
+            p.galley(pos2(x, cy - name_g.size().y / 2.0), name_g.clone(), THEME.text);
+            x += name_g.size().x + 6.0;
+            if let Some((title, viewers, game)) = tw_live {
+                let t = format!("{viewers} viewers");
+                let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(t, FontId::proportional(11.0), THEME.system));
+                p.galley(pos2(x, cy - g.size().y / 2.0), g.clone(), THEME.system);
+                x += g.size().x + 10.0;
+                tip.push_str(&format!("{}: {title}\n{game}\n", s.name));
+            } else if !status.is_empty() {
+                tip.push_str(&format!("{}: {status}\n", s.name));
+            }
+        }
+        let hr = ui.interact(Rect::from_min_max(r.min, pos2(max_x, r.bottom())), egui::Id::unique(("hdr", self.id)), Sense::click());
+        if !tip.is_empty() {
+            hr.clone().on_hover_text(tip.trim_end().to_string());
+        }
+        if hr.double_clicked() {
+            actions.push(SplitAction::Edit);
+        } else if hr.clicked() {
+            actions.push(SplitAction::Focus);
+        }
+        // Buttons (drawn with lines, no font glyphs).
+        let mut bx = r.right() - 24.0;
+        let mut button = |kind: u8, id: &str| {
+            let br = Rect::from_min_size(pos2(bx, r.top() + 2.0), vec2(22.0, 24.0));
+            bx -= 24.0;
+            let resp = ui.interact(br, egui::Id::unique((id, self.id)), Sense::click());
+            if resp.hovered() {
+                p.rect_filled(br, 3.0, Color32::from_rgb(0x33, 0x33, 0x33));
+            }
+            let c = if resp.hovered() { Color32::WHITE } else { Color32::from_gray(170) };
+            let ir = Rect::from_center_size(br.center(), vec2(10.0, 10.0));
+            match kind {
+                0 => paint_cross(&p, ir, c),
+                1 => {
+                    p.line_segment([pos2(ir.center().x, ir.top()), pos2(ir.center().x, ir.bottom())], (1.5, c));
+                    p.line_segment([pos2(ir.left(), ir.center().y), pos2(ir.right(), ir.center().y)], (1.5, c));
+                }
+                _ => {
+                    for k in 0..3 {
+                        let yy = ir.top() + 1.0 + k as f32 * 4.0;
+                        p.line_segment([pos2(ir.left(), yy), pos2(ir.right(), yy)], (1.5, c));
+                    }
+                }
+            }
+            resp
+        };
+        let close = button(0, "close").on_hover_text("Close split (Ctrl+W)");
+        let add = button(1, "add").on_hover_text("Add split");
+        let menu = button(2, "menu").on_hover_text("Split menu");
+        if close.clicked() {
+            actions.push(SplitAction::Close);
+        }
+        if add.clicked() {
+            actions.push(SplitAction::AddSplit);
+        }
+        egui::Popup::menu(&menu).show(|ui| {
+            ui.set_min_width(170.0);
+            if ui.button("Change channels...").clicked() {
+                actions.push(SplitAction::Edit);
+            }
+            if ui.button("Search (Ctrl+F)").clicked() {
+                self.search = Some(String::new());
+                self.focus_search = true;
+            }
+            if ui.button("Clear messages").clicked() {
+                self.entries.clear();
+                self.offset = 0.0;
+            }
+            ui.separator();
+            if ui.button("Move left").clicked() {
+                actions.push(SplitAction::MoveLeft);
+            }
+            if ui.button("Move right").clicked() {
+                actions.push(SplitAction::MoveRight);
+            }
+            ui.separator();
+            for s in &self.sources {
+                let (label, url) = match s.platform {
+                    Platform::Twitch => (format!("Open twitch.tv/{}", s.name), format!("https://www.twitch.tv/{}", s.name)),
+                    Platform::YouTube => {
+                        let url = if s.name.starts_with("http") { s.name.clone() } else { format!("https://www.youtube.com/{}", if s.name.starts_with('@') || s.name.starts_with("UC") { s.name.clone() } else { format!("@{}", s.name) }) };
+                        (format!("Open YouTube {}", s.name), url)
+                    }
+                };
+                if ui.button(label).clicked() {
+                    let _ = open::that(url);
+                }
+            }
+            if let Some(ch) = self.twitch_channel() {
+                if ui.button("Open Twitch popout player").clicked() {
+                    let _ = open::that(format!("https://player.twitch.tv/?channel={ch}&parent=twitch.tv"));
+                }
+            }
+        });
+    }
+
+    fn input_ui(&mut self, ui: &mut Ui, r: Rect, sh: &Shared, actions: &mut Vec<SplitAction>) {
+        let id = egui::Id::unique(("input", self.id));
+        let has_focus = ui.ctx().memory(|m| m.has_focus(id));
+        let channel = self.twitch_channel().unwrap_or("").to_string();
+        if has_focus {
+            // Tab completion for names and emotes.
+            if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Tab)) {
+                self.complete(sh, &channel, false);
+            } else if ui.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::Tab)) {
+                self.complete(sh, &channel, true);
+            }
+            // Message history.
+            if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowUp)) && !self.history.is_empty() {
+                let p = self.history_pos.map(|p| p.saturating_sub(1)).unwrap_or(self.history.len() - 1);
+                self.history_pos = Some(p);
+                self.input = self.history[p].clone();
+            }
+            if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowDown)) {
+                if let Some(p) = self.history_pos {
+                    if p + 1 < self.history.len() {
+                        self.history_pos = Some(p + 1);
+                        self.input = self.history[p + 1].clone();
+                    } else {
+                        self.history_pos = None;
+                        self.input.clear();
+                    }
+                }
+            }
+            if ui.input(|i| i.key_pressed(Key::Escape)) {
+                self.reply_to = None;
+            }
+        }
+        let mut send = false;
+        ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
+            ui.horizontal_centered(|ui| {
+                let len = self.input.chars().count();
+                let counter = if len > 0 { format!("{len}") } else { String::new() };
+                let hint = if sh.logged_in { format!("Send message to #{channel}") } else { "Log in to Twitch to chat (Settings)".to_string() };
+                let te = egui::TextEdit::singleline(&mut self.input)
+                    .id(id)
+                    .hint_text(hint)
+                    .char_limit(500)
+                    .desired_width(ui.available_width() - 34.0)
+                    .frame(egui::Frame::new().fill(Color32::from_rgb(0x22, 0x22, 0x22)).inner_margin(egui::Margin::symmetric(6, 4)).corner_radius(3));
+                let resp = ui.add(te);
+                if self.focus_input {
+                    resp.request_focus();
+                    self.focus_input = false;
+                }
+                if resp.changed() {
+                    if self.completion.as_ref().is_some_and(|c| c.result != self.input) {
+                        self.completion = None;
+                    }
+                }
+                if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                    send = true;
+                    resp.request_focus();
+                }
+                if resp.has_focus() {
+                    actions.push(SplitAction::Focus);
+                }
+                let c = if len > 450 { Color32::from_rgb(0xE0, 0x60, 0x40) } else { THEME.system };
+                ui.label(egui::RichText::new(counter).size(11.0).color(c));
+            });
+        });
+        if send {
+            let text = self.input.trim().to_string();
+            if !text.is_empty() {
+                actions.push(SplitAction::Send { channel, text: text.clone(), reply_to: self.reply_to.take().map(|r| r.0) });
+                self.history.push(text);
+                if self.history.len() > 100 {
+                    self.history.remove(0);
+                }
+                self.history_pos = None;
+                self.input.clear();
+                self.completion = None;
+                self.offset = 0.0;
+            }
+        }
+    }
+
+    fn complete(&mut self, sh: &Shared, channel: &str, back: bool) {
+        if let Some(c) = &mut self.completion {
+            if c.result == self.input && !c.candidates.is_empty() {
+                let n = c.candidates.len();
+                c.idx = if back { (c.idx + n - 1) % n } else { (c.idx + 1) % n };
+                c.result = format!("{}{} ", c.before, c.candidates[c.idx]);
+                self.input = c.result.clone();
+                return;
+            }
+        }
+        let split_at = self.input.rfind(' ').map(|i| i + 1).unwrap_or(0);
+        let before = self.input[..split_at].to_string();
+        let word = &self.input[split_at..];
+        if word.is_empty() {
+            return;
+        }
+        let (at, w) = match word.strip_prefix('@') {
+            Some(w) => (true, w.to_lowercase()),
+            None => (false, word.to_lowercase()),
+        };
+        let mut candidates: Vec<String> = self
+            .chatters
+            .iter()
+            .filter(|c| c.to_lowercase().starts_with(&w))
+            .map(|c| if at || before.is_empty() { format!("{}{c}", if at { "@" } else { "" }) } else { c.clone() })
+            .collect();
+        if !at {
+            candidates.extend((sh.emote_names)(channel).into_iter().filter(|e| e.to_lowercase().starts_with(&w)));
+        }
+        candidates.dedup();
+        if candidates.is_empty() {
+            return;
+        }
+        let idx = if back { candidates.len() - 1 } else { 0 };
+        let result = format!("{before}{} ", candidates[idx]);
+        self.input = result.clone();
+        self.completion = Some(Completion { before, candidates, idx, result });
+    }
+
+    /// Apply a delete / clear event. Returns true if anything changed.
+    pub fn apply(&mut self, ev: &Event) -> bool {
+        match ev {
+            Event::Delete { source, server_id } if self.has(source) => {
+                for e in self.entries.iter().rev().take(2000) {
+                    if e.msg.server_id == *server_id && e.msg.source == *source {
+                        e.msg.deleted.store(true, std::sync::atomic::Ordering::Relaxed);
+                        return true;
+                    }
+                }
+                false
+            }
+            Event::ClearUser { source, user_id, .. } if self.has(source) => {
+                for e in self.entries.iter() {
+                    if e.msg.source == *source && !user_id.is_empty() && e.msg.user_id == *user_id {
+                        e.msg.deleted.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+pub fn paint_cross(p: &egui::Painter, r: Rect, c: Color32) {
+    p.line_segment([r.left_top(), r.right_bottom()], (1.5, c));
+    p.line_segment([r.right_top(), r.left_bottom()], (1.5, c));
+}

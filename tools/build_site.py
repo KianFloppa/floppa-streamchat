@@ -1,0 +1,600 @@
+#!/usr/bin/env python3
+"""Builds the Floppa StreamChat website (https://floppastreamchat.pages.dev) into updates/.
+
+Same design system and standards as floppaboost.pages.dev (fonts, header, footer, security headers,
+counters, sitemap rules), with a purple accent. Facts on the site come from the project itself:
+  - version, date, SHA-256 and size from updates/version.json and updates/FloppaStreamChat.exe
+  - the patch notes from updates/changelog.json (written by release.sh)
+  - the Twitch login redirect address from src/twitch/auth.rs
+It also writes sitemap.xml (lastmod = the day a page really changed, kept in tools/site_lastmod.json),
+robots.txt, llms.txt, feed.xml, security.txt, 404.html and the share picture assets/og.png.
+Page scripts and the stylesheet are copied from tools/site/ into updates/assets/.
+
+Never moves /version.json or /FloppaStreamChat.exe: every installed copy updates itself from those two addresses.
+Usage: python3 tools/build_site.py   (release.sh runs it)
+"""
+import datetime
+import hashlib
+import html
+import io
+import json
+import pathlib
+import re
+import zoneinfo
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+OUT = ROOT / "updates"
+SRC = ROOT / "tools" / "site"
+HOST = "https://floppastreamchat.pages.dev"
+GITHUB = "https://github.com/KianFloppa/floppa-streamchat"
+PATREON = "https://patreon.com/kianfloppa"
+IMPRINT = "https://mein.online-impressum.de/kianfloppa/"
+CONTACT = "https://floppaland.com/contact/"
+DISCORD = "https://discord.gg/eMkAEEGpPB"
+BING = "9A0A752A0233CA00ADC194C65C154B3F"  # same Bing Webmaster code on every KianFloppa site (INDEXING.md)
+INDEXNOW_KEY = "8d3f61a2c94b4e7f9a05b2c7e1d84f60"
+EXE = "FloppaStreamChat.exe"
+TODAY = datetime.datetime.now(zoneinfo.ZoneInfo("Europe/Berlin")).date()
+MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+e = html.escape
+
+
+def nice_date(iso):
+    y, m, d = (int(x) for x in iso.split("-"))
+    return f"{d} {MONTHS[m - 1]} {y}"
+
+
+VERSION = json.loads((OUT / "version.json").read_text(encoding="utf-8"))
+LOG = json.loads((OUT / "changelog.json").read_text(encoding="utf-8"))
+EXE_MB = (OUT / EXE).stat().st_size / 1_000_000
+VER = VERSION["version"]
+UPDATED = nice_date(VERSION.get("date") or LOG[0]["date"])
+SIZE = f"{EXE_MB:.1f} MB"
+AUTH_RS = (ROOT / "src" / "twitch" / "auth.rs").read_text(encoding="utf-8")
+REDIRECT = re.search(r'REDIRECT_URI: &str = "([^"]+)"', AUTH_RS).group(1)
+BUILTIN_LOGIN = bool(re.search(r'BUILTIN_CLIENT_ID: &str = "[^"]+"', AUTH_RS))
+
+
+def asset_v(name):
+    """cache-busting ?v= from the file's content"""
+    return hashlib.sha256((OUT / "assets" / name).read_bytes()).hexdigest()[:10]
+
+
+# ---------------------------------------------------------------- page frame
+
+NAV = [("/features/", "Features"), ("/help/", "Help"), ("/patch-notes/", "Patch notes"), ("/stats/", "Stats")]
+
+
+def header(path):
+    links = "".join(f'<a href="{h}"{" aria-current=\"page\"" if path == h else ""}>{t}</a>' for h, t in NAV)
+    dl_cur = ' aria-current="page"' if path == "/download/" else ""
+    return f"""<header class="top"><div class="wrap">
+<a class="brand" href="/"><img src="/icon.png" alt="" width="32" height="32">FLOPPA <span>STREAMCHAT</span></a>
+<nav aria-label="Main">{links}</nav>
+<a class="top-dl" href="/download/"{dl_cur}>Download</a>
+</div></header>"""
+
+
+FOOTER = f"""<footer class="foot"><div class="wrap">
+<nav class="f-links" aria-label="Legal and more"><a href="{IMPRINT}" rel="noopener">Legal imprint</a><a href="/privacy/">Privacy policy</a><a href="/legal/">Terms and license</a><a href="/contact/">Contact</a><a href="{GITHUB}" rel="noopener">Source code</a><a href="{PATREON}" rel="noopener">Patreon</a></nav>
+<p class="f-sites"><span>My sites:</span><a href="https://kianfloppa.pages.dev" rel="noopener">KianFloppa</a><a href="https://floppaland.com" rel="noopener">Floppaland</a><a href="https://floppamining.com" rel="noopener">Floppa Mining</a><a href="https://felony.floppaland.com" rel="noopener">Floppa Felony</a><a href="https://floppaboost.pages.dev" rel="noopener">Floppa Boost</a><a href="/">Floppa StreamChat</a></p>
+<p>The only official download address is floppastreamchat.pages.dev. A copy of Floppa StreamChat from anywhere else is not from me.</p>
+<p>&copy; 2026 KianFloppa. Not affiliated with Twitch, YouTube, Google or Chatterino. Twitch is a trademark of Twitch Interactive, Inc., YouTube a trademark of Google LLC. Emoji graphics: Twemoji, CC-BY 4.0.</p>
+</div></footer>"""
+
+
+def breadcrumbs(path, name):
+    return {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "Floppa StreamChat", "item": HOST + "/"},
+        {"@type": "ListItem", "position": 2, "name": name, "item": HOST + path}]}
+
+
+PAGES = {}  # path -> html
+
+
+def page(path, title, desc, main, crumb=None, ld=None, scripts=(), noindex=False, extra_head=""):
+    assert len(title) <= 70, title
+    assert 50 <= len(desc) <= 160, (path, len(desc))
+    canonical = HOST + path
+    lds = list(ld or [])
+    if crumb:
+        lds.append(breadcrumbs(path, crumb))
+    ld_html = "".join(f'<script type="application/ld+json">{json.dumps(x, ensure_ascii=False)}</script>\n' for x in lds)
+    js = "".join(f'<script src="/assets/{s}?v={asset_v(s)}" defer></script>\n' for s in scripts)
+    robots = '<meta name="robots" content="noindex">\n' if noindex else ""
+    PAGES[path] = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{e(title)}</title>
+<meta name="description" content="{e(desc)}">
+{robots}<link rel="canonical" href="{canonical}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Floppa StreamChat">
+<meta property="og:title" content="{e(title)}">
+<meta property="og:description" content="{e(desc)}">
+<meta property="og:url" content="{canonical}">
+<meta property="og:image" content="{HOST}/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Floppa StreamChat: Twitch and YouTube chat in one window">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#1a1d21">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="alternate" type="application/rss+xml" title="Floppa StreamChat patch notes" href="/feed.xml">
+<link rel="preload" href="/fonts/chakra-petch-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/atkinson-hyperlegible-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v={asset_v('site.css')}">
+{extra_head}{ld_html}<script src="/assets/live.js?v={asset_v('live.js')}" defer></script>
+{js}</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+{header(path)}
+<main id="main">
+{main}
+</main>
+{FOOTER}
+</body>
+</html>
+"""
+
+
+# ---------------------------------------------------------------- pages
+
+AUTHOR = {"@type": "Person", "name": "KianFloppa", "url": "https://kianfloppa.pages.dev/"}
+SHORT = "Free, open-source Windows app that shows Twitch and YouTube live chat together in one window, Chatterino style, with all the emotes."
+APP_LD = {
+    "@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Floppa StreamChat",
+    "description": SHORT, "applicationCategory": "CommunicationApplication", "operatingSystem": "Windows 10, Windows 11",
+    "softwareVersion": VER, "datePublished": "2026-12-12", "dateModified": VERSION.get("date", ""),
+    "downloadUrl": HOST + "/download/", "fileSize": SIZE, "license": "https://opensource.org/license/mit",
+    "isAccessibleForFree": True, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}, "author": AUTHOR,
+    "url": HOST + "/", "image": HOST + "/assets/og.png", "sameAs": [GITHUB],
+}
+SITE_LD = {"@context": "https://schema.org", "@type": "WebSite", "name": "Floppa StreamChat", "url": HOST + "/", "author": AUTHOR}
+
+# (platform, color class, name, text, extra row class, line above)
+PREVIEW = [
+    ("tw", "c1", "crate_digger", "evening chat", "", ""),
+    ("yt", "c7", "Jonas K", "hi from YouTube", "", ""),
+    ("tw", "c4", "minty_lynx", "that last round was so close", "", ""),
+    ("tw", "c2", "pixel_otter", "@KianFloppa when is the next stream?", "hl", ""),
+    ("yt", "c5", "Mara Lindqvist", "keep it up!", "sc", "Super Chat 5.00 EUR"),
+    ("tw", "c3", "sleepyfrog_", "gg", "", ""),
+    ("tw", "c6", "nightowl88", "both chats in one window is so clean", "", ""),
+    ("yt", "c8", "Ana Ruiz", "what game is next?", "", ""),
+    ("tw", "c5", "lowkey_lava", "one more round", "", ""),
+]
+
+
+def preview_rows():
+    out = []
+    for i, (p, c, name, text, cls, above) in enumerate(PREVIEW):
+        sys = f'<span class="sys">{e(above)}</span>' if above else ""
+        out.append(f'<li{f" class=\"{cls}\"" if cls else ""}>{sys}<time>20:{i + 3:02d}</time><span class="pt {p}">{p.upper()}</span>'
+                   f'<b class="{c}">{e(name)}:</b> {e(text)}</li>')
+    return "".join(out)
+
+
+def home():
+    main = f"""<div class="wrap hero">
+<div class="hero-text">
+<h1>Twitch and YouTube chat. One&nbsp;window.</h1>
+<p class="lede">Floppa StreamChat shows your Twitch and YouTube live chats together, the way Chatterino shows Twitch: every emote from Twitch, BetterTTV, FrankerFaceZ and 7TV, badges, replies, highlights and mod tools. Written in Rust, so it stays light next to your game and your stream.</p>
+<a class="btn-dl" href="/download/">Download for Windows</a>
+<p class="meta">Free and open source. Version {VER}, updated {UPDATED}. Reading chat needs no login; log in to Twitch only to send messages.</p>
+</div>
+<div class="app chat" aria-label="Preview of the Floppa StreamChat app">
+<div class="app-bar"><img src="/icon.png" alt="" width="18" height="18">Floppa StreamChat</div>
+<div class="chat-head"><span><span class="pt tw">TW</span>kianfloppa</span><span><span class="pt yt">YT</span><i class="live"></i>@KianFloppa</span></div>
+<ul class="chat-rows" id="chat">{preview_rows()}</ul>
+<div class="chat-input">Send message to #kianfloppa</div>
+</div>
+</div>
+<div class="wrap"><div class="facts">
+<a class="fact" href="/features/#both"><b>Both chats in one</b><span>Put a Twitch channel and a YouTube channel in one split. A small TW or YT tag shows where each message came from.</span></a>
+<a class="fact" href="/features/#emotes"><b>Every emote</b><span>Twitch, BetterTTV, FrankerFaceZ and 7TV, animated and overlay emotes included, plus YouTube's own emojis.</span></a>
+<a class="fact" href="/features/#light"><b>Light on your PC</b><span>It only redraws when chat changes, at most 25 times a second, and only emotes you can see move.</span></a>
+</div></div>
+<div class="wrap"><div class="support">
+<p><b>Free, no ads, no account.</b> Made by KianFloppa. Support on Patreon means more time for Floppa StreamChat and my other game projects and content.</p>
+<a class="btn-line" href="{PATREON}" rel="noopener">Support on Patreon</a>
+</div></div>"""
+    page("/", "Floppa StreamChat: Twitch and YouTube chat in one window",
+         SHORT, main, ld=[SITE_LD, APP_LD], scripts=["home.js"],
+         extra_head=f'<meta name="msvalidate.01" content="{BING}">\n')
+
+
+def download():
+    main = f"""<div class="wrap narrow">
+<h1>Download Floppa StreamChat</h1>
+<div class="dl-card">
+<a class="btn-dl" href="/{EXE}" download>Download {EXE}</a>
+<p class="meta">Version {VER}, {SIZE}, updated {UPDATED}. For Windows 10 and 11 (64-bit). One file, no installer and no administrator rights: start it and it updates itself.</p>
+</div>
+<div class="warn">
+<h2>Windows will probably warn you once</h2>
+<p>Floppa StreamChat is new and isn't code-signed yet, because a signing certificate costs money every year. So your browser and Windows SmartScreen may say they don't know it. It's a false alarm, and all of the code is <a href="{GITHUB}" rel="noopener">public on GitHub</a>.</p>
+<ol class="steps">
+<li>Your browser says the file isn't commonly downloaded: choose <b>Keep</b>.</li>
+<li>Windows says <b>Windows protected your PC</b>: click <b>More info</b>, then <b>Run anyway</b>.</li>
+<li>Put the file in a folder of your choice (for example Documents) and start it from there. Updates replace it in place.</li>
+</ol>
+</div>
+<h2 class="sub">Stuck? Pick what you see</h2>
+<details><summary>Your browser blocked the download</summary>
+<p><b>Chrome</b> ("suspicious" or "not commonly downloaded"): press Ctrl+J to open your downloads, open the menu next to {EXE}, choose <b>Keep</b> (it may say <b>Download suspicious file</b>) and confirm.</p>
+<p><b>Edge</b>: open the downloads (Ctrl+J), open the menu next to the file, choose <b>Keep</b>, then <b>Show more</b> and <b>Keep anyway</b>.</p>
+<p><b>Firefox</b>: open the downloads list at the top right, right-click the file and choose <b>Allow Download</b>.</p>
+<p>Only keep the file if you downloaded it from floppastreamchat.pages.dev.</p>
+</details>
+<details><summary>Windows blocked it</summary>
+<p><b>Windows protected your PC</b> (SmartScreen): click <b>More info</b>, then <b>Run anyway</b>. It shows because the app is new and not signed yet.</p>
+<p><b>Smart App Control</b> blocked it: the app can't start while Smart App Control is on. Please don't switch Smart App Control off just for this: Windows can't switch it back on later without a reset.</p>
+</details>
+<details><summary>Your antivirus removed it</summary>
+<p><b>Microsoft Defender</b>: open Windows Security, go to <b>Virus &amp; threat protection</b>, then <b>Protection history</b>, open the entry for {EXE} and choose <b>Restore</b> or <b>Allow on device</b>.</p>
+<p>Other antivirus programs have a quarantine list with a restore button. Restore the file and add it as an exception there.</p>
+</details>
+<details><summary>The window stays empty or chat doesn't load</summary>
+<p>The app needs to reach Twitch and YouTube directly. A firewall, VPN or school or work network that blocks them also blocks the app. Each split shows its connection state when you hover over its title bar.</p>
+<p>A YouTube channel only shows chat while it is live; the app checks every minute and connects by itself.</p>
+</details>
+<details id="check"><summary>Check that you got the real file</summary>
+<p>Open a command window in your Downloads folder and run <code>certutil -hashfile {EXE} SHA256</code>. The result must be exactly this (version {VER}):</p>
+<p><code class="hash">{VERSION["sha256"]}</code></p>
+<p>The app's own updater checks the same value before it installs an update.</p>
+</details>
+<p class="small">How to log in to Twitch, add YouTube chat and use the shortcuts is on the <a href="/help/">help page</a>. Every version is in the <a href="/patch-notes/">patch notes</a>.</p>
+</div>"""
+    page("/download/", "Download – Floppa StreamChat",
+         f"Download Floppa StreamChat {VER} for Windows, free and open source, and what to click when your browser or SmartScreen warns you.",
+         main, crumb="Download")
+
+
+def features():
+    main = f"""<div class="wrap narrow">
+<h1>Everything Floppa StreamChat does</h1>
+<p class="lede">The look and feel of Chatterino, plus YouTube. Chat is read without logging in; logging in to Twitch lets you send messages, reply and moderate.</p>
+<h2 class="sub" id="both">Twitch and YouTube together</h2>
+<ul class="ticks">
+<li><b>Merged splits</b><span>A split can hold any mix of Twitch channels and YouTube channels. Messages come in one list in the order they were sent, each with a small TW or YT tag.</span></li>
+<li><b>YouTube without an API key</b><span>Add a channel as @handle, a channel link or a video link. A channel connects by itself whenever it goes live and waits again when the stream ends. YouTube chat is read-only.</span></li>
+<li><b>YouTube extras</b><span>Super Chats and Super Stickers with their color and amount, new members, gifted memberships, member badges, moderator and owner tags, and channel emojis.</span></li>
+<li><b>Twitch without logging in</b><span>Join any channel anonymously. The last 200 messages load when you open a channel, so a split never starts empty.</span></li>
+</ul>
+<h2 class="sub" id="emotes">Emotes and looks</h2>
+<ul class="ticks">
+<li><b>Every emote source</b><span>Twitch, BetterTTV, FrankerFaceZ and 7TV, global and channel emotes, animated ones and overlay (zero-width) emotes stacked on the emote before them.</span></li>
+<li><b>Emoji that look the same everywhere</b><span>Emoji are drawn as Twemoji images instead of your system font.</span></li>
+<li><b>Badges and colors</b><span>Broadcaster, moderator, VIP and more, plus subscriber and channel badges when you're logged in. Name colors that are too dark get brightened so you can read them.</span></li>
+<li><b>Hover and click</b><span>Hover an emote to see it big with its name and source. Click a name for its usercard, a link to open it, an @mention for that person.</span></li>
+<li><b>Your style</b><span>Font size, zoom, timestamps (12 or 24 hours, with seconds), badges on or off, bold names, alternating rows, lines between messages, always on top.</span></li>
+</ul>
+<h2 class="sub">Like Chatterino</h2>
+<ul class="ticks">
+<li><b>Tabs and splits</b><span>As many tabs as you want, each with chats side by side. New messages light up a tab, mentions turn it red.</span></li>
+<li><b>Usercards</b><span>A person's messages in that chat at a glance, with buttons to open their channel, copy their name or mention them.</span></li>
+<li><b>Highlights</b><span>Messages with your name or your own words get a red background, a sound and a flashing taskbar button.</span></li>
+<li><b>Typing</b><span>Tab completes names and emotes, the arrow keys bring back what you sent before, and a counter shows Twitch's 500 character limit.</span></li>
+<li><b>Replies and search</b><span>Reply to a message (right-click it), see what a reply answers above it, and search a split with Ctrl+F.</span></li>
+<li><b>Scrolling that stays put</b><span>Scroll up and the chat holds still while new messages arrive; click the bar at the bottom to catch up. Optional: pause while the mouse is over the chat.</span></li>
+<li><b>Deleted messages</b><span>Timeouts, bans and deleted messages are greyed out instead of vanishing, like in Chatterino.</span></li>
+</ul>
+<h2 class="sub">Moderation</h2>
+<ul class="ticks">
+<li><b>From the usercard</b><span>Timeouts of 1 minute, 10 minutes, 1 hour or 1 day, ban and unban, in channels where you are a moderator.</span></li>
+<li><b>From the message</b><span>Right-click a message to delete it.</span></li>
+</ul>
+<h2 class="sub" id="light">Light on your PC</h2>
+<ul class="ticks">
+<li><b>Redraws only on change</b><span>A quiet chat costs nothing. A busy one redraws at most 25 times a second, with every new message and emote frame on the same beat.</span></li>
+<li><b>Only what you see</b><span>Messages are measured once and only the visible ones are drawn. Emotes animate only while they're on screen.</span></li>
+<li><b>Small and native</b><span>One {SIZE} exe written in Rust, no browser inside. Emotes are cached on disk, so the next start is instant, and images nobody looked at for 5 minutes are freed.</span></li>
+<li><b>Updates itself</b><span>New versions install when the app starts. While it runs, it never restarts on its own in the middle of your stream.</span></li>
+</ul>
+<p class="small">The full technical list is in the <a href="{GITHUB}#readme" rel="noopener">README on GitHub</a>.</p>
+</div>"""
+    page("/features/", "Features – Floppa StreamChat",
+         "Twitch and YouTube chat merged in one split, every emote source, usercards, highlights, moderation, and a light Rust app that stays out of your way.",
+         main, crumb="Features")
+
+
+def help_page():
+    if BUILTIN_LOGIN:
+        login = """<ol class="steps">
+<li>Open <b>Settings</b> (top right, or Ctrl+P) and go to <b>Accounts</b>.</li>
+<li>Click <b>Log in with Twitch</b>. Your browser opens Twitch's own login page.</li>
+<li>Log in and click <b>Authorize</b>. The browser tab says you can close it, and the app is logged in.</li>
+</ol>"""
+    else:
+        login = f"""<ol class="steps">
+<li>Open <a href="https://dev.twitch.tv/console/apps/create" rel="noopener">dev.twitch.tv</a> and register an application: any name, OAuth Redirect URL <code>{REDIRECT}</code>, category <b>Chat Bot</b>, client type <b>Public</b>.</li>
+<li>Copy its <b>Client ID</b>.</li>
+<li>In the app, open <b>Settings</b> (Ctrl+P), go to <b>Accounts</b>, paste the Client ID and click <b>Log in with Twitch</b>.</li>
+<li>Log in on Twitch's own page and click <b>Authorize</b>.</li>
+</ol>"""
+    keys = [("Ctrl+T", "New tab"), ("Ctrl+W", "Close the selected split"), ("Ctrl+F", "Search in the selected split"),
+            ("Ctrl+P", "Settings"), ("Ctrl+Tab", "Next tab (with Shift: previous)"), ("Ctrl+1 to 9", "Go to a tab"),
+            ("Ctrl + and Ctrl -", "Zoom"), ("Tab", "Complete a name or emote (again for the next one)"),
+            ("Up and Down", "Messages you sent before"), ("Esc", "Cancel a reply")]
+    rows = "".join(f"<li><b>{e(k)}</b><span>{e(v)}</span></li>" for k, v in keys)
+    main = f"""<div class="wrap narrow">
+<h1>Help</h1>
+<p class="lede">Getting set up takes a minute: add your channels, and log in to Twitch if you want to write.</p>
+<h2 class="sub">Add your chats</h2>
+<p>Click the <b>+</b> next to the tabs for a new tab, or the <b>+</b> in a split's title bar for a split next to it. Enter a Twitch channel, a YouTube channel, or both: they're merged into one chat. Double-click a split's title to change its channels; separate several channels with commas.</p>
+<p>For YouTube, use your @handle (like @KianFloppa), your channel link, or the link of one live video. With a channel, the app waits until you go live and then connects by itself.</p>
+<h2 class="sub">Log in to Twitch</h2>
+<p>Only needed to send messages, reply and use the moderation buttons. The login happens on Twitch's own website; the app never sees your password.</p>
+{login}
+<p class="small">Twitch's login gives the app a token that is saved on your PC in <code>%APPDATA%\\FloppaStreamChat\\settings.json</code>. <b>Log out</b> in Settings removes it.</p>
+<h2 class="sub">Shortcuts</h2>
+<ul class="ticks">{rows}</ul>
+<h2 class="sub">More</h2>
+<details><summary>Where are my settings?</summary>
+<p>Tabs, channels and settings are in <code>%APPDATA%\\FloppaStreamChat\\settings.json</code>, the emote cache in <code>%LOCALAPPDATA%\\FloppaStreamChat\\images</code> (files are deleted after 30 days). Settings has a button to open the folder under <b>About</b>.</p>
+</details>
+<details><summary>Copying messages</summary>
+<p>Right-click a message: copy the message, the name or the whole line, reply, or open the usercard.</p>
+</details>
+<details><summary>A YouTube chat says offline</summary>
+<p>The channel isn't live right now, or YouTube shows its stream under a different channel. The app checks every minute. A link to the live video always works.</p>
+</details>
+<details><summary>Emotes are missing</summary>
+<p>BetterTTV, FrankerFaceZ and 7TV emotes load when you open a channel. Emotes a channel added while the app was open show after reopening that channel (double-click the title, then OK).</p>
+</details>
+<p class="small">Something else? See the <a href="/contact/">contact page</a>.</p>
+</div>"""
+    page("/help/", "Help – Floppa StreamChat",
+         "How to add Twitch and YouTube chats to Floppa StreamChat, log in to Twitch to write, the keyboard shortcuts, and where settings are saved.",
+         main, crumb="Help")
+
+
+def patch_notes():
+    def item(x, first):
+        vid = "v" + x["version"].replace(".", "-")
+        return (f'<li id="{vid}"{" class=\"newest\"" if first else ""}><div class="ver">Version {e(x["version"])}'
+                f'<small>{nice_date(x["date"]) if x.get("date") else ""}</small></div><p>{e(x["notes"])}</p></li>')
+    newest = "".join(item(x, i == 0) for i, x in enumerate(LOG[:10]))
+    older = "".join(item(x, False) for x in LOG[10:])
+    older_html = f'<details class="older"><summary>Older versions ({len(LOG) - 10})</summary><ul class="notes">{older}</ul></details>' if older else ""
+    main = f"""<div class="wrap narrow">
+<h1>Patch notes</h1>
+<p class="lede">The app installs new versions when it starts and checks every 30 minutes while it runs. The technical changelog is on <a href="{GITHUB}#changelog" rel="noopener">GitHub</a>.</p>
+<ul class="notes">{newest}</ul>
+{older_html}
+</div>"""
+    page("/patch-notes/", "Patch notes – Floppa StreamChat",
+         f"Every Floppa StreamChat version in plain language, newest first. The latest is version {VER} from {UPDATED}; the app updates itself.",
+         main, crumb="Patch notes")
+
+
+def stats():
+    main = """<div class="wrap">
+<h1>Live stats</h1>
+<p class="lede">Who is on this site right now, and how often Floppa StreamChat was downloaded. Only totals are kept.</p>
+<div class="st-grid">
+<section class="card st-now"><h2><span class="dot" id="dot"></span>On this site right now</h2><p class="big" id="total">…</p><p class="muted" id="sub">connecting…</p></section>
+<section class="card"><h2>Downloads from this site</h2><p class="big" id="dl-30">…</p><p class="muted">past 30 days, <b id="dl-all">…</b> all time</p></section>
+<section class="card"><h2>Updates installed by the app</h2><p class="big" id="up-30">…</p><p class="muted">past 30 days, <b id="up-all">…</b> all time</p></section>
+<section class="card"><h2>Visitors, past 30 days</h2><p class="big" id="m-u">…</p><p class="muted"><b id="m-v">…</b> visits, including refreshes</p></section>
+<section class="card"><h2>Most online at once</h2><p class="big" id="r-m">…</p><p class="muted">past 30 days, <b id="r-a">…</b> all time</p></section>
+<section class="card"><h2>Countries right now</h2><div id="countries" class="rows"><p class="muted">…</p></div></section>
+<section class="card"><h2>Pages open right now</h2><div id="pages" class="rows"><p class="muted">…</p></div></section>
+<section class="card wide"><h2>Top countries, past 30 days</h2><div id="rank" class="rows"><p class="muted">…</p></div></section>
+</div>
+<p class="small">Downloads and updates count each device once per day. Visitors are counted the same way, by a one-way code made from the IP address, the browser and a random daily code, which is deleted every day. No IP addresses and no cookies are stored. Details in the <a href="/privacy/">privacy policy</a>.</p>
+</div>"""
+    page("/stats/", "Live stats – Floppa StreamChat",
+         "Live stats for Floppa StreamChat: people on the site right now, downloads, app updates and visitors over the past 30 days. Only totals are kept.",
+         main, crumb="Live stats", scripts=["stats.js"])
+
+
+def privacy():
+    main = f"""<div class="wrap narrow prose">
+<h1>Privacy policy</h1>
+<p class="lede">No cookies, no tracking, no ads, no accounts, and the app sends no telemetry. Last updated 12 December 2026.</p>
+<h2>1. Who is responsible</h2>
+<p>KianFloppa, with address and email in the <a href="{IMPRINT}" rel="noopener">legal imprint</a>. You can also write through the <a href="/contact/">contact page</a>.</p>
+<h2>2. Hosting</h2>
+<p>This website and the app's update files are hosted by Cloudflare, Inc. (San Francisco, USA) with Cloudflare Pages. To deliver a page or a file, Cloudflare processes your IP address, the date and time, the requested address and your browser or app name. Legal basis: Art. 6(1)(f) GDPR (a working, secure website). Transfers to the USA rely on the EU-US Data Privacy Framework and standard contractual clauses.</p>
+<h2>3. Live visitor counter</h2>
+<p>While a page is open, it keeps a connection to the counter that shows how many people are on the site (the <a href="/stats/">live stats</a>). The counter holds your country (as Cloudflare reports it) and the page you're on, only in memory while the page is open. To count each device once per day, it makes a one-way code from your IP address, your browser name and a random code that changes every day; those codes are deleted every day at midnight UTC. Daily totals per country are kept for 30 days, and the record of most people online at once is kept. No IP address, cookie or identifier is stored. Legal basis: Art. 6(1)(f) GDPR; you can object under Art. 21 GDPR.</p>
+<h2>4. Download and update counter</h2>
+<p>When you download {EXE} from this site, or when the app downloads an update of itself, a counter adds one, once per device per day, using the same daily one-way code as above. Only the totals are kept (past 30 days and all time). Legal basis: Art. 6(1)(f) GDPR.</p>
+<h2>5. The app</h2>
+<p>Floppa StreamChat runs on your PC and saves your tabs, channels and settings in <code>%APPDATA%\\FloppaStreamChat</code> and an image cache in <code>%LOCALAPPDATA%\\FloppaStreamChat</code>. If you log in to Twitch, the token Twitch gives the app is saved there too, on your PC only.</p>
+<p>To show chat, the app connects directly from your PC to the services the chats come from: Twitch (chat, emotes and badges, and Twitch's API when you're logged in), YouTube (the live chat of the channels you added), BetterTTV, FrankerFaceZ and 7TV (emotes), recent-messages.robotty.de (the last messages of a Twitch channel when you open it; can be switched off in Settings) and cdn.jsdelivr.net (the Twemoji emoji images). These services receive your IP address and the app's requests, like a browser would, and their own privacy policies apply. Messages you send go to Twitch. Nothing of this passes through me.</p>
+<p>The app also reads <code>/version.json</code> on this website when it starts and every 30 minutes, and downloads updates from here (sections 2 and 4). It sends no telemetry, no crash reports and nothing about your PC or your chats.</p>
+<h2>6. Links to other sites</h2>
+<p>Links to GitHub, Patreon, Discord, Twitch, floppaland.com and the imprint provider send nothing until you click them. Then their own privacy policies apply.</p>
+<h2>7. Email</h2>
+<p>If you email me, I use your address and message only to answer you (Art. 6(1)(b) or (f) GDPR) and delete them when they're no longer needed.</p>
+<h2>8. Your rights</h2>
+<p>You have the right to access (Art. 15 GDPR), rectification (Art. 16), erasure (Art. 17), restriction (Art. 18), data portability (Art. 20) and to object (Art. 21). Write to the email address in the legal imprint. You can also complain to a data protection supervisory authority (Art. 77 GDPR).</p>
+</div>"""
+    page("/privacy/", "Privacy policy – Floppa StreamChat",
+         "Privacy policy of Floppa StreamChat and its website: no cookies, no tracking, no telemetry; which services the app talks to and what stays on your PC.",
+         main, crumb="Privacy policy")
+
+
+def legal():
+    main = f"""<div class="wrap narrow prose">
+<h1>Terms and license</h1>
+<h2>Legal imprint</h2>
+<p>The legal imprint (Impressum) of KianFloppa is at <a href="{IMPRINT}" rel="noopener">mein.online-impressum.de/kianfloppa</a>.</p>
+<h2>License</h2>
+<p>Floppa StreamChat is free and open source under the <a href="{GITHUB}/blob/main/LICENSE" rel="noopener">MIT license</a>. You may use, copy, change and share it; the license text has to stay with it. The fonts on this site are under the SIL Open Font License (<a href="/fonts/OFL-chakra-petch.txt">Chakra Petch</a>, <a href="/fonts/OFL-atkinson-hyperlegible.txt">Atkinson Hyperlegible</a>). The app shows emoji with Twemoji graphics by Twitter, Inc. and other contributors, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC-BY 4.0</a>.</p>
+<h2>Chat content</h2>
+<p>Messages, names and emotes shown in the app come from Twitch, YouTube, BetterTTV, FrankerFaceZ and 7TV and belong to the people who made them. Their terms apply to what you send and to your accounts there.</p>
+<h2>Use at your own risk</h2>
+<p>Floppa StreamChat is given away for free; liability is limited as far as the law allows, which for a free gift under German law means intent and gross negligence (&sect; 521 BGB). Nothing here limits liability where the law doesn't allow it.</p>
+<h2>Trademarks</h2>
+<p>Floppa StreamChat is not affiliated with, endorsed by or connected to Twitch, YouTube, Google or Chatterino. Twitch is a trademark of Twitch Interactive, Inc. YouTube is a trademark of Google LLC. Windows is a trademark of Microsoft Corporation. Other names belong to their owners.</p>
+<h2>Downloads</h2>
+<p>The only official download is on this site. A file from anywhere else may be changed: check it with the SHA-256 value on the <a href="/download/#check">download page</a>.</p>
+</div>"""
+    page("/legal/", "Terms and license – Floppa StreamChat",
+         "Legal imprint, MIT license, Twemoji credit, chat content and trademark notes for Floppa StreamChat, the free Twitch and YouTube chat app.",
+         main, crumb="Terms and license")
+
+
+def contact():
+    main = f"""<div class="wrap narrow prose">
+<h1>Contact</h1>
+<p class="lede">For problems, questions, press and business.</p>
+<div class="two">
+<section><h2>Email</h2><p>My email address is on my <a href="{CONTACT}" rel="noopener">main contact page</a> and in the <a href="{IMPRINT}" rel="noopener">legal imprint</a>. It's for problems, questions, press and business; I usually reply within a few days.</p></section>
+<section><h2>Bugs and ideas</h2><p>Public bug reports and ideas are welcome as <a href="{GITHUB}/issues" rel="noopener">issues on GitHub</a>. For quick questions there's the <a href="{DISCORD}" rel="noopener">Floppa Discord</a>.</p></section>
+</div>
+<h2>A good bug report has</h2>
+<ul class="ticks"><li><b>The Floppa StreamChat version</b><span>It's in Settings under About and on the <a href="/patch-notes/">patch notes</a>.</span></li>
+<li><b>Your Windows version</b><span>Press Windows+R, type winver, press Enter.</span></li>
+<li><b>Which channel</b><span>The Twitch channel or YouTube link of the split, and what its title bar says when you hover over it.</span></li>
+<li><b>What you saw</b><span>A screenshot helps most.</span></li></ul>
+<p class="small">Security problems: please report them privately by email first. What happens with your email is in the <a href="/privacy/">privacy policy</a>.</p>
+</div>"""
+    page("/contact/", "Contact – Floppa StreamChat",
+         "Contact KianFloppa about Floppa StreamChat: email for problems, press and business, GitHub issues for bug reports, and what a good report needs.",
+         main, crumb="Contact")
+
+
+def not_found():
+    main = """<div class="wrap narrow"><h1>Page not found</h1>
+<p class="lede">This address doesn't exist (any more). The site has a <a href="/download/">download page</a>, the <a href="/features/">features</a> and the <a href="/help/">help page</a>.</p></div>"""
+    page("/404/", "Page not found – Floppa StreamChat",
+         "This page of the Floppa StreamChat website doesn't exist. Go to the download page, the features or the help page.",
+         main, noindex=True)
+
+
+# ---------------------------------------------------------------- files around the pages
+
+def write(rel, text):
+    p = OUT / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if not p.exists() or p.read_text(encoding="utf-8") != text:
+        p.write_text(text, encoding="utf-8")
+
+
+def og_image():
+    """1200 x 630 share picture, drawn with the site's own fonts and icon"""
+    from fontTools.ttLib import TTFont
+    from PIL import Image, ImageDraw, ImageFont
+
+    def font(name, size):
+        f = TTFont(str(OUT / "fonts" / name))
+        f.flavor = None
+        b = io.BytesIO()
+        f.save(b)
+        b.seek(0)
+        return ImageFont.truetype(b, size)
+    img = Image.new("RGB", (1200, 630), "#1a1d21")
+    d = ImageDraw.Draw(img)
+    d.rectangle([0, 0, 1200, 8], fill="#a970ff")
+    icon = Image.open(OUT / "icon.png").convert("RGBA").resize((96, 96), Image.LANCZOS)
+    img.paste(icon, (80, 92), icon)
+    big = font("chakra-petch-latin-700-normal.woff2", 64)
+    d.text((196, 104), "FLOPPA", font=big, fill="#eceef0")
+    d.text((196 + d.textlength("FLOPPA ", font=big), 104), "STREAMCHAT", font=big, fill="#a970ff")
+    head = font("chakra-petch-latin-700-normal.woff2", 76)
+    d.text((80, 250), "Twitch and YouTube chat.", font=head, fill="#eceef0")
+    d.text((80, 336), "One window.", font=head, fill="#eceef0")
+    body = font("atkinson-hyperlegible-latin-400-normal.woff2", 34)
+    d.text((80, 470), "Every emote, Chatterino style. Free and open source.", font=body, fill="#a3abb4")
+    d.text((80, 520), "floppastreamchat.pages.dev", font=font("atkinson-hyperlegible-latin-700-normal.woff2", 34), fill="#c9a8ff")
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    p = OUT / "assets" / "og.png"
+    if not p.exists() or p.read_bytes() != buf.getvalue():
+        p.write_bytes(buf.getvalue())
+
+
+def icons():
+    """site icon and favicon from the app's own icon"""
+    from PIL import Image
+    src = Image.open(ROOT / "assets" / "icon_1024.png").convert("RGBA")
+    for name, size in (("icon.png", 128), ("favicon.png", 48)):
+        buf = io.BytesIO()
+        src.resize((size, size), Image.LANCZOS).save(buf, "PNG")
+        p = OUT / name
+        if not p.exists() or p.read_bytes() != buf.getvalue():
+            p.write_bytes(buf.getvalue())
+
+
+def sitemap_and_more():
+    state_p = ROOT / "tools" / "site_lastmod.json"
+    state = json.loads(state_p.read_text()) if state_p.exists() else {}
+    urls = []
+    for path, doc in PAGES.items():
+        if path == "/404/":
+            continue
+        h = hashlib.sha256(doc.encode()).hexdigest()
+        if state.get(path, {}).get("hash") != h:
+            state[path] = {"hash": h, "lastmod": TODAY.isoformat()}
+        img = f"<image:image><image:loc>{HOST}/assets/og.png</image:loc></image:image>" if path == "/" else ""
+        urls.append(f"<url><loc>{HOST}{path}</loc><lastmod>{state[path]['lastmod']}</lastmod>{img}</url>")
+    state_p.write_text(json.dumps(state, indent=1, sort_keys=True) + "\n")
+    write("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
+          'xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n' + "\n".join(urls) + "\n</urlset>\n")
+    write("robots.txt", f"User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: {HOST}/sitemap.xml\n")
+    write(f"{INDEXNOW_KEY}.txt", INDEXNOW_KEY)
+    write(".well-known/security.txt", f"# Security contact for floppastreamchat.pages.dev (RFC 9116). Please report problems privately first.\n"
+          f"Contact: {CONTACT}\nExpires: 2027-11-14T00:00:00.000Z\nPreferred-Languages: en, de\n"
+          f"Canonical: {HOST}/.well-known/security.txt\n")
+    write("llms.txt", f"""# Floppa StreamChat
+
+> Floppa StreamChat is a free, open-source (MIT) Windows chat app by the indie developer KianFloppa. It shows Twitch and YouTube live chat together in one window, in the style of Chatterino: tabs and splits, merged Twitch + YouTube splits with TW/YT tags, Twitch, BetterTTV, FrankerFaceZ and 7TV emotes (animated and zero-width), Twemoji, badges, replies, highlights, usercards and moderation. YouTube chat needs no API key or login and connects by itself when a channel goes live; Twitch chat can be read anonymously and written after logging in. Written in Rust (egui). Newest version: {VER} ({UPDATED}). It updates itself. Not affiliated with Twitch, YouTube, Google or Chatterino.
+
+## Pages
+- [Home]({HOST}/): what Floppa StreamChat does
+- [Download]({HOST}/download/): the download, SHA-256, and what to do about SmartScreen warnings
+- [Features]({HOST}/features/): everything the app does
+- [Help]({HOST}/help/): adding chats, logging in to Twitch, shortcuts
+- [Patch notes]({HOST}/patch-notes/): every version in plain language
+- [Live stats]({HOST}/stats/): visitors, downloads and app updates (totals only)
+- [Privacy policy]({HOST}/privacy/), [Terms and license]({HOST}/legal/), [Contact]({HOST}/contact/)
+
+## Elsewhere
+- Source code and changelog: {GITHUB}
+- Official download address: {HOST}/download/ (anything else is not official)
+- All KianFloppa sites: https://kianfloppa.pages.dev/
+""")
+    items = []
+    for x in LOG[:30]:
+        pub = ""
+        if x.get("date"):
+            dt = datetime.datetime.combine(datetime.date.fromisoformat(x["date"]), datetime.time(12), zoneinfo.ZoneInfo("Europe/Berlin"))
+            pub = dt.strftime("%a, %d %b %Y %H:%M:%S %z")
+        vid = "v" + x["version"].replace(".", "-")
+        items.append(f"<item><title>Floppa StreamChat {e(x['version'])}</title><link>{HOST}/patch-notes/#{vid}</link>"
+                     f"<guid isPermaLink=\"false\">floppastreamchat-{e(x['version'])}</guid><pubDate>{pub}</pubDate><description>{e(x['notes'])}</description></item>")
+    write("feed.xml", f"""<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>Floppa StreamChat patch notes</title><link>{HOST}/patch-notes/</link>
+<description>Every Floppa StreamChat version in plain language.</description><language>en</language>
+{"".join(items)}
+</channel></rss>
+""")
+
+
+def main():
+    (OUT / "assets").mkdir(exist_ok=True)
+    for f in sorted(SRC.iterdir()):  # site.css and the scripts
+        target = OUT / "assets" / f.name
+        data = f.read_bytes()
+        if not target.exists() or target.read_bytes() != data:
+            target.write_bytes(data)
+    icons()
+    og_image()
+    for build in (home, download, features, help_page, patch_notes, stats, privacy, legal, contact, not_found):
+        build()
+    for path, doc in PAGES.items():
+        write("404.html" if path == "/404/" else ("index.html" if path == "/" else path.strip("/") + "/index.html"), doc)
+    sitemap_and_more()
+    print(f"site built: {len(PAGES)} pages, version {VER}")
+
+
+if __name__ == "__main__":
+    main()
