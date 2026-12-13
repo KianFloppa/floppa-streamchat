@@ -14,7 +14,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub const DEFAULT_PORT: u16 = 17564;
-const PAGE: &str = include_str!("overlay.html");
+const PAGE: &str = include_str!("overlay/index.html");
+const CSS: &str = include_str!("overlay/overlay.css");
+const JS: &str = include_str!("overlay/overlay.js");
 
 #[derive(Clone, Default)]
 pub struct Overlay {
@@ -171,14 +173,9 @@ fn serve(stream: TcpStream, clients: Arc<Mutex<Vec<SyncSender<Arc<str>>>>>) {
             clients.lock().unwrap().push(tx);
             events(out, rx);
         }
-        "/" | "/index.html" => {
-            let _ = write!(
-                out,
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                PAGE.len(),
-                PAGE
-            );
-        }
+        "/" | "/index.html" => file(&mut out, "text/html; charset=utf-8", PAGE),
+        "/overlay.css" => file(&mut out, "text/css; charset=utf-8", CSS),
+        "/overlay.js" => file(&mut out, "text/javascript; charset=utf-8", JS),
         _ => {
             let _ = write!(out, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         }
@@ -199,4 +196,12 @@ fn events(mut out: TcpStream, rx: Receiver<Arc<str>>) {
             return; // page closed; the sender is dropped on the next broadcast
         }
     }
+}
+
+fn file(out: &mut TcpStream, kind: &str, body: &str) {
+    let _ = write!(
+        out,
+        "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
 }

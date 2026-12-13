@@ -1,15 +1,15 @@
 {
-  "version": "0.4.0",
-  "sha256": "de5f59c53d71aa92e50dd7bdd954febfbecbd682c1d3ebcfb72a9319575632e1",
+  "version": "0.4.1",
+  "sha256": "6e6a0f91768e9ae920b6f2401409b66a271e17dfbd487731335c88e16ebfe497",
   "file": "FloppaStreamChat.exe",
-  "notes": "OBS chat overlay, viewer totals for every platform, profile pictures and follower counts on user cards, instant restart updates, Linux and Android.",
+  "notes": "Overlay: outline, slide-in, capital letters, hidden commands. Free web overlay maker on the site.",
   "date": "2026-12-13",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "301f1d48afd956858bec299661b4ebcde3d84c790afcf6466ac2ef6fa49fcb8d"
+    "sha256": "27093ccce2987ed18cc489b050dd67a347871b559c5f28f65a090be6cf97b20e"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "7fb2e38c10a185de8f44c29c80d655ab1a701cbe0e02be3a308f83b8513e9205"
+    "sha256": "cd80b000b7da261ae86a19c68bae86da63f4d97d844ad87f9254a5eb8cf4e819"
   }
 }

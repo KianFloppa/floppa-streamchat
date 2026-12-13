@@ -69,7 +69,7 @@ def asset_v(name):
 
 # ---------------------------------------------------------------- page frame
 
-NAV = [("/features/", "Features"), ("/help/", "Help"), ("/patch-notes/", "Patch notes"), ("/stats/", "Stats")]
+NAV = [("/overlay/", "Chat overlay"), ("/features/", "Features"), ("/help/", "Help"), ("/patch-notes/", "Patch notes"), ("/stats/", "Stats")]
 
 
 def header(path):
@@ -592,6 +592,75 @@ def icons():
             p.write_bytes(buf.getvalue())
 
 
+def overlay_maker():
+    fonts = ["Baloo Tammudu", "Segoe UI", "Roboto", "Lato", "Noto Sans", "Source Code Pro", "Impact", "Comfortaa",
+             "Dancing Script", "Indie Flower", "Open Sans", "Alsina"]
+    font_opts = "".join(f'<option value="{i}"{" selected" if i == 11 else ""}>{f}</option>' for i, f in enumerate(fonts, 1))
+    faq = [
+        ("How do I add the chat overlay to OBS?", "Make your link here, click Copy, then in OBS add a Browser source, paste the link as its URL and set the width and height, for example 600 by 1000. The background is transparent."),
+        ("Is it free?", "Yes. The overlay and the Floppa StreamChat app are free and open source (MIT license), with no account, no watermark and no limits."),
+        ("Does it show BetterTTV, FrankerFaceZ and 7TV emotes?", "Yes, all three plus Twitch emotes and badges, in the sharpest size each service has, including animated and zero-width emotes."),
+        ("Can it show TikTok LIVE chat?", "Yes. Add your TikTok name and a free Euler Stream key: TikTok comments and gifts appear in the same overlay as Twitch chat."),
+        ("What about YouTube and Kick chat?", "YouTube and Kick don't let other websites read their chat. The free Floppa StreamChat app can: it shows Twitch, YouTube, Kick and TikTok in one overlay with this same look."),
+        ("Do deleted messages and timeouts disappear?", "Yes. When a moderator deletes a message, times out or bans someone, it is removed from the overlay right away."),
+    ]
+    faq_ld = {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
+        {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in faq]}
+    tool_ld = {"@context": "https://schema.org", "@type": "WebApplication", "name": "Floppa StreamChat chat overlay maker",
+               "url": HOST + "/overlay/", "applicationCategory": "MultimediaApplication", "operatingSystem": "Any (OBS browser source)",
+               "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"},
+               "description": "Free chat overlay for OBS: Twitch and TikTok LIVE chat with BTTV, FFZ and 7TV emotes, fonts, outline, shadow, fade and animations."}
+    faq_html = "".join(f"<details><summary>{e(q)}</summary><p>{e(a)}</p></details>\n" for q, a in faq)
+    main = f"""<section class="hero"><div class="wrap">
+<h1>Free chat overlay for OBS</h1>
+<p class="lede">Put your Twitch chat, and TikTok LIVE chat too, on your stream. Pick the look, copy the link, paste it into OBS as a Browser source. No account, no watermark.</p>
+</div></section>
+<section class="sec"><div class="wrap om">
+<form id="om" class="om-form" autocomplete="off">
+<div class="om-row"><label for="om-twitch">Twitch channel</label><input id="om-twitch" name="twitch" maxlength="25" placeholder="your channel name"></div>
+<div class="om-row"><label for="om-tiktok">TikTok user (optional)</label><input id="om-tiktok" name="tiktok" maxlength="31" placeholder="@name"></div>
+<div class="om-row"><label for="om-key">Euler Stream key, for TikTok</label><input id="om-key" name="key" maxlength="200" type="password" placeholder="free key from eulerstream.com"></div>
+<div class="om-grid">
+<label>Size <select name="size"><option value="1">Small</option><option value="2">Medium</option><option value="3" selected>Large</option></select></label>
+<label>Font <select name="font">{font_opts}</select></label>
+<label>Outline <select name="stroke"><option value="0">Off</option><option value="1">Thin</option><option value="2">Medium</option><option value="3">Thick</option><option value="4">Thicker</option></select></label>
+<label>Shadow <select name="shadow"><option value="0">Off</option><option value="1" selected>Small</option><option value="2">Medium</option><option value="3">Large</option></select></label>
+<label>Fade after <select name="fade"><option value="0">Never</option><option value="15">15 s</option><option value="30" selected>30 s</option><option value="60">60 s</option><option value="120">2 min</option></select></label>
+</div>
+<div class="om-checks">
+<label><input type="checkbox" name="animate"> Slide in new messages</label>
+<label><input type="checkbox" name="caps"> Capital letters</label>
+<label><input type="checkbox" name="commands"> Hide !commands</label>
+<label><input type="checkbox" name="bots"> Hide bots (Nightbot, StreamElements, ...)</label>
+<label><input type="checkbox" name="badges"> Hide badges</label>
+<label><input type="checkbox" name="tags"> Hide platform tags</label>
+</div>
+</form>
+<div class="om-side">
+<p class="small">Preview</p>
+<iframe id="om-preview" class="om-preview" title="Overlay preview" src="/overlay/chat/?demo=1&amp;size=3&amp;font=11&amp;shadow=1&amp;fade=30"></iframe>
+<label class="small" for="om-url">Your link for OBS</label>
+<input id="om-url" class="om-url" readonly value="">
+<p><button type="button" id="om-copy" class="btn-dl">Copy link</button> <a id="om-open" class="btn-line" href="/overlay/chat/" rel="noopener">Open</a></p>
+<p class="small" id="om-msg" role="status"></p>
+</div>
+</div></section>
+<section class="sec"><div class="wrap">
+<h2 class="sub">Better than the usual chat overlays</h2>
+<ul class="ticks">
+<li><b>Twitch and TikTok in one overlay</b><span>Both chats in one list, with a small TW or TT tag if you want it.</span></li>
+<li><b>Every emote, sharp</b><span>Twitch, BetterTTV, FrankerFaceZ and 7TV emotes and badges, loaded in their largest size so they stay crisp on big text. Animated and zero-width emotes work.</span></li>
+<li><b>Moderation shows</b><span>Deleted messages, timeouts and bans disappear from the overlay at once.</span></li>
+<li><b>Your look</b><span>12 fonts, three sizes, outline, shadow, fade-out, slide-in animation, capital letters, hidden commands and bots.</span></li>
+<li><b>All four platforms with the app</b><span>The free <a href="/download/">Floppa StreamChat app</a> has the same overlay built in and adds YouTube and Kick chat, so Twitch, YouTube, Kick and TikTok are on screen together.</span></li>
+</ul>
+<h2 class="sub">Questions</h2>
+{faq_html}</div></section>"""
+    page("/overlay/", "Free OBS Chat Overlay Maker for Twitch and TikTok – Floppa StreamChat",
+         "Make a free chat overlay for OBS: Twitch and TikTok LIVE chat with 7TV, BTTV and FFZ emotes, fonts, outline, shadow and fade. Copy the link, done.",
+         main, crumb="Chat overlay", ld=[tool_ld, faq_ld], scripts=["overlay-maker.js"])
+
+
 def sitemap_and_more():
     state_p = ROOT / "tools" / "site_lastmod.json"
     state = json.loads(state_p.read_text()) if state_p.exists() else {}
@@ -657,10 +726,13 @@ def main():
             target.write_bytes(data)
     icons()
     og_image()
-    for build in (home, download, features, help_page, patch_notes, stats, privacy, legal, contact, not_found):
+    for build in (home, overlay_maker, download, features, help_page, patch_notes, stats, privacy, legal, contact, not_found):
         build()
     for path, doc in PAGES.items():
         write("404.html" if path == "/404/" else ("index.html" if path == "/" else path.strip("/") + "/index.html"), doc)
+    # The overlay page itself (what OBS loads): same files as the app's built-in overlay.
+    for name in ("index.html", "overlay.css", "overlay.js"):
+        write("overlay/chat/" + name, (ROOT / "src" / "overlay" / name).read_text())
     sitemap_and_more()
     print(f"site built: {len(PAGES)} pages, version {VER}")
 

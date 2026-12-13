@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.4.1",
+  "date": "2026-12-13",
+  "notes": "Overlay: outline, slide-in, capital letters, hidden commands. Free web overlay maker on the site."
+ },
+ {
   "version": "0.4.0",
   "date": "2026-12-13",
   "notes": "OBS chat overlay, viewer totals for every platform, profile pictures and follower counts on user cards, instant restart updates, Linux and Android."

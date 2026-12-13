@@ -55,6 +55,10 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.4.1 (2026-12-13)
+- Free web chat overlay maker on the site (`/overlay/`): Twitch chat straight from the browser (anonymous IRC WebSocket) and TikTok LIVE through Euler Stream, BTTV/FFZ/7TV emotes and badges (ivr.fi), live preview, copy-link. YouTube and Kick need the app (their chat can't be read by other websites).
+- Overlay options for app and web: outline (`stroke=1-4`), slide-in (`animate=1`), capital letters (`caps=1`), hide !commands (`commands=0`), hide users (`hide=a,b`), max lines (`max=`). The overlay is now shared files (`src/overlay/`) used by the app and the site.
+
 ### 0.4.0 (2026-12-13)
 - Viewer counts for every platform: YouTube ("watching now" through `updated_metadata`), Kick (channel info every 2 minutes), TikTok (room viewer count), Twitch (Helix, when logged in). A split with several live chats shows one total (option in Appearance, on by default) with the breakdown in the tooltip.
 - Updates found while the app runs are downloaded and checked in the background; the bar then shows **Restart now**, which only swaps the files and restarts.

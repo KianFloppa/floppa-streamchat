@@ -253,3 +253,17 @@ details > p, details > ul { margin: 0 0 14px; color: var(--soft); }
   .switch, .switch::after, .bar i, details > summary::after { transition: none; }
   .chat-rows li.new { animation: none; }
 }
+
+/* chat overlay maker */
+.om { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+@media (max-width: 860px) { .om { grid-template-columns: 1fr; } }
+.om-form input, .om-form select, .om-url { width: 100%; box-sizing: border-box; padding: 9px 10px; border-radius: 6px; border: 1px solid #3a3f46; background: #121418; color: #eceef0; font: inherit; }
+.om-row { margin-bottom: 12px; }
+.om-row label { display: block; font-size: .9em; margin-bottom: 4px; color: #b8bec6; }
+.om-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 14px 0; }
+.om-grid label { font-size: .9em; color: #b8bec6; display: flex; flex-direction: column; gap: 4px; }
+.om-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 14px; }
+.om-checks label { display: flex; gap: 8px; align-items: center; }
+.om-checks input { width: auto; }
+.om-preview { width: 100%; height: 360px; border: 1px solid #2c3036; border-radius: 8px; background: #3a4a5c; }
+.om-url { margin: 4px 0 10px; }

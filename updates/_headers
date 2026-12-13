@@ -24,6 +24,18 @@
   Content-Type: application/octet-stream
   Content-Disposition: attachment; filename="FloppaStreamChat-linux-x86_64"
 
+# Chat overlay maker: the preview frame shows our own overlay page.
+/overlay/
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' wss://floppastreamchat.pages.dev; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests
+
+# The overlay OBS loads: Twitch chat, TikTok via Euler Stream, emote and badge services, Google Fonts.
+/overlay/chat/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' wss://irc-ws.chat.twitch.tv wss://ws.eulerstream.com https://api.ivr.fi https://api.betterttv.net https://api.frankerfacez.com https://7tv.io; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; upgrade-insecure-requests
+  Cache-Control: no-cache
+  Referrer-Policy: no-referrer
+
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 /assets/og.png

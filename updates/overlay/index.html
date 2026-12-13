@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Free OBS Chat Overlay Maker for Twitch and TikTok – Floppa StreamChat</title>
+<meta name="description" content="Make a free chat overlay for OBS: Twitch and TikTok LIVE chat with 7TV, BTTV and FFZ emotes, fonts, outline, shadow and fade. Copy the link, done.">
+<link rel="canonical" href="https://floppastreamchat.pages.dev/overlay/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Floppa StreamChat">
+<meta property="og:title" content="Free OBS Chat Overlay Maker for Twitch and TikTok – Floppa StreamChat">
+<meta property="og:description" content="Make a free chat overlay for OBS: Twitch and TikTok LIVE chat with 7TV, BTTV and FFZ emotes, fonts, outline, shadow and fade. Copy the link, done.">
+<meta property="og:url" content="https://floppastreamchat.pages.dev/overlay/">
+<meta property="og:image" content="https://floppastreamchat.pages.dev/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Floppa StreamChat: Twitch, YouTube, Kick and TikTok chat in one window">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#1a1d21">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="alternate" type="application/rss+xml" title="Floppa StreamChat patch notes" href="/feed.xml">
+<link rel="preload" href="/fonts/chakra-petch-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/atkinson-hyperlegible-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css?v=115c1000fa">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Floppa StreamChat chat overlay maker", "url": "https://floppastreamchat.pages.dev/overlay/", "applicationCategory": "MultimediaApplication", "operatingSystem": "Any (OBS browser source)", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}, "description": "Free chat overlay for OBS: Twitch and TikTok LIVE chat with BTTV, FFZ and 7TV emotes, fonts, outline, shadow, fade and animations."}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How do I add the chat overlay to OBS?", "acceptedAnswer": {"@type": "Answer", "text": "Make your link here, click Copy, then in OBS add a Browser source, paste the link as its URL and set the width and height, for example 600 by 1000. The background is transparent."}}, {"@type": "Question", "name": "Is it free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The overlay and the Floppa StreamChat app are free and open source (MIT license), with no account, no watermark and no limits."}}, {"@type": "Question", "name": "Does it show BetterTTV, FrankerFaceZ and 7TV emotes?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, all three plus Twitch emotes and badges, in the sharpest size each service has, including animated and zero-width emotes."}}, {"@type": "Question", "name": "Can it show TikTok LIVE chat?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Add your TikTok name and a free Euler Stream key: TikTok comments and gifts appear in the same overlay as Twitch chat."}}, {"@type": "Question", "name": "What about YouTube and Kick chat?", "acceptedAnswer": {"@type": "Answer", "text": "YouTube and Kick don't let other websites read their chat. The free Floppa StreamChat app can: it shows Twitch, YouTube, Kick and TikTok in one overlay with this same look."}}, {"@type": "Question", "name": "Do deleted messages and timeouts disappear?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. When a moderator deletes a message, times out or bans someone, it is removed from the overlay right away."}}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Floppa StreamChat", "item": "https://floppastreamchat.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "Chat overlay", "item": "https://floppastreamchat.pages.dev/overlay/"}]}</script>
+<script src="/assets/live.js?v=cf0c22c487" defer></script>
+<script src="/assets/overlay-maker.js?v=3a150249da" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap">
+<a class="brand" href="/"><img src="/icon.png" alt="" width="32" height="32">FLOPPA <span>STREAMCHAT</span></a>
+<nav aria-label="Main"><a href="/overlay/" aria-current="page">Chat overlay</a><a href="/features/">Features</a><a href="/help/">Help</a><a href="/patch-notes/">Patch notes</a><a href="/stats/">Stats</a></nav>
+<a class="top-dl" href="/download/">Download</a>
+</div></header>
+<main id="main">
+<section class="hero"><div class="wrap">
+<h1>Free chat overlay for OBS</h1>
+<p class="lede">Put your Twitch chat, and TikTok LIVE chat too, on your stream. Pick the look, copy the link, paste it into OBS as a Browser source. No account, no watermark.</p>
+</div></section>
+<section class="sec"><div class="wrap om">
+<form id="om" class="om-form" autocomplete="off">
+<div class="om-row"><label for="om-twitch">Twitch channel</label><input id="om-twitch" name="twitch" maxlength="25" placeholder="your channel name"></div>
+<div class="om-row"><label for="om-tiktok">TikTok user (optional)</label><input id="om-tiktok" name="tiktok" maxlength="31" placeholder="@name"></div>
+<div class="om-row"><label for="om-key">Euler Stream key, for TikTok</label><input id="om-key" name="key" maxlength="200" type="password" placeholder="free key from eulerstream.com"></div>
+<div class="om-grid">
+<label>Size <select name="size"><option value="1">Small</option><option value="2">Medium</option><option value="3" selected>Large</option></select></label>
+<label>Font <select name="font"><option value="1">Baloo Tammudu</option><option value="2">Segoe UI</option><option value="3">Roboto</option><option value="4">Lato</option><option value="5">Noto Sans</option><option value="6">Source Code Pro</option><option value="7">Impact</option><option value="8">Comfortaa</option><option value="9">Dancing Script</option><option value="10">Indie Flower</option><option value="11" selected>Open Sans</option><option value="12">Alsina</option></select></label>
+<label>Outline <select name="stroke"><option value="0">Off</option><option value="1">Thin</option><option value="2">Medium</option><option value="3">Thick</option><option value="4">Thicker</option></select></label>
+<label>Shadow <select name="shadow"><option value="0">Off</option><option value="1" selected>Small</option><option value="2">Medium</option><option value="3">Large</option></select></label>
+<label>Fade after <select name="fade"><option value="0">Never</option><option value="15">15 s</option><option value="30" selected>30 s</option><option value="60">60 s</option><option value="120">2 min</option></select></label>
+</div>
+<div class="om-checks">
+<label><input type="checkbox" name="animate"> Slide in new messages</label>
+<label><input type="checkbox" name="caps"> Capital letters</label>
+<label><input type="checkbox" name="commands"> Hide !commands</label>
+<label><input type="checkbox" name="bots"> Hide bots (Nightbot, StreamElements, ...)</label>
+<label><input type="checkbox" name="badges"> Hide badges</label>
+<label><input type="checkbox" name="tags"> Hide platform tags</label>
+</div>
+</form>
+<div class="om-side">
+<p class="small">Preview</p>
+<iframe id="om-preview" class="om-preview" title="Overlay preview" src="/overlay/chat/?demo=1&amp;size=3&amp;font=11&amp;shadow=1&amp;fade=30"></iframe>
+<label class="small" for="om-url">Your link for OBS</label>
+<input id="om-url" class="om-url" readonly value="">
+<p><button type="button" id="om-copy" class="btn-dl">Copy link</button> <a id="om-open" class="btn-line" href="/overlay/chat/" rel="noopener">Open</a></p>
+<p class="small" id="om-msg" role="status"></p>
+</div>
+</div></section>
+<section class="sec"><div class="wrap">
+<h2 class="sub">Better than the usual chat overlays</h2>
+<ul class="ticks">
+<li><b>Twitch and TikTok in one overlay</b><span>Both chats in one list, with a small TW or TT tag if you want it.</span></li>
+<li><b>Every emote, sharp</b><span>Twitch, BetterTTV, FrankerFaceZ and 7TV emotes and badges, loaded in their largest size so they stay crisp on big text. Animated and zero-width emotes work.</span></li>
+<li><b>Moderation shows</b><span>Deleted messages, timeouts and bans disappear from the overlay at once.</span></li>
+<li><b>Your look</b><span>12 fonts, three sizes, outline, shadow, fade-out, slide-in animation, capital letters, hidden commands and bots.</span></li>
+<li><b>All four platforms with the app</b><span>The free <a href="/download/">Floppa StreamChat app</a> has the same overlay built in and adds YouTube and Kick chat, so Twitch, YouTube, Kick and TikTok are on screen together.</span></li>
+</ul>
+<h2 class="sub">Questions</h2>
+<details><summary>How do I add the chat overlay to OBS?</summary><p>Make your link here, click Copy, then in OBS add a Browser source, paste the link as its URL and set the width and height, for example 600 by 1000. The background is transparent.</p></details>
+<details><summary>Is it free?</summary><p>Yes. The overlay and the Floppa StreamChat app are free and open source (MIT license), with no account, no watermark and no limits.</p></details>
+<details><summary>Does it show BetterTTV, FrankerFaceZ and 7TV emotes?</summary><p>Yes, all three plus Twitch emotes and badges, in the sharpest size each service has, including animated and zero-width emotes.</p></details>
+<details><summary>Can it show TikTok LIVE chat?</summary><p>Yes. Add your TikTok name and a free Euler Stream key: TikTok comments and gifts appear in the same overlay as Twitch chat.</p></details>
+<details><summary>What about YouTube and Kick chat?</summary><p>YouTube and Kick don&#x27;t let other websites read their chat. The free Floppa StreamChat app can: it shows Twitch, YouTube, Kick and TikTok in one overlay with this same look.</p></details>
+<details><summary>Do deleted messages and timeouts disappear?</summary><p>Yes. When a moderator deletes a message, times out or bans someone, it is removed from the overlay right away.</p></details>
+</div></section>
+</main>
+<footer class="foot"><div class="wrap">
+<nav class="f-links" aria-label="Legal and more"><a href="https://mein.online-impressum.de/kianfloppa/" rel="noopener">Legal imprint</a><a href="/privacy/">Privacy policy</a><a href="/legal/">Terms and license</a><a href="/contact/">Contact</a><a href="https://github.com/KianFloppa/floppa-streamchat" rel="noopener">Source code</a><a href="https://patreon.com/kianfloppa" rel="noopener">Patreon</a></nav>
+<p class="f-sites"><span>My sites:</span><a href="https://kianfloppa.pages.dev" rel="noopener">KianFloppa</a><a href="https://floppaland.com" rel="noopener">Floppaland</a><a href="https://floppamining.com" rel="noopener">Floppa Mining</a><a href="https://felony.floppaland.com" rel="noopener">Floppa Felony</a><a href="https://floppaboost.pages.dev" rel="noopener">Floppa Boost</a><a href="/">Floppa StreamChat</a></p>
+<p>The only official download address is floppastreamchat.pages.dev. A copy of Floppa StreamChat from anywhere else is not from me.</p>
+<p>&copy; 2026 KianFloppa. Not affiliated with Twitch, YouTube, Google, Kick, TikTok, Euler Stream or Chatterino. Twitch is a trademark of Twitch Interactive, Inc., YouTube a trademark of Google LLC, TikTok a trademark of ByteDance Ltd. Emoji graphics: Twemoji, CC-BY 4.0.</p>
+</div></footer>
+</body>
+</html>
