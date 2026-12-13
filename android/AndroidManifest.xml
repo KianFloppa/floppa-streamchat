@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Floppa StreamChat for Android: a NativeActivity that loads libfloppa_streamchat.so (src/lib.rs android_main). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="pages.dev.floppastreamchat"
+    android:versionCode="@VERSION_CODE@"
+    android:versionName="@VERSION_NAME@">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application
+        android:label="Floppa StreamChat"
+        android:icon="@mipmap/ic_launcher"
+        android:hasCode="false"
+        android:extractNativeLibs="true"
+        android:allowBackup="false"
+        android:theme="@android:style/Theme.Black.NoTitleBar">
+        <activity
+            android:name="android.app.NativeActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|uiMode|density|smallestScreenSize">
+            <meta-data android:name="android.app.lib_name" android:value="floppa_streamchat" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

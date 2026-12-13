@@ -105,6 +105,15 @@ fn find_live(url: &str) -> Result<Option<(String, String)>, String> {
     if let Some(c) = string_after(&html, "<link rel=\"canonical\" href=\"https://www.youtube.com/watch?v=") {
         return Ok(Some((c, String::new())));
     }
+    // Some page variants have neither: the watch page data still names the current video
+    // and marks it live in its view count ("1,234 watching now").
+    if let Some(i) = html.find("\"currentVideoEndpoint\":") {
+        if html.contains("\"isLive\":true") {
+            if let Some(id) = string_after(&html[i..], "\"videoId\":\"").filter(|v| v.len() == 11) {
+                return Ok(Some((id, String::new())));
+            }
+        }
+    }
     Ok(None)
 }
 
@@ -145,15 +154,28 @@ fn continuation(conts: &Value) -> Option<(String, u64)> {
 }
 
 fn poll(chat: &Chat, token: &str) -> Result<Value, String> {
-    let url = match &chat.key {
-        Some(k) => format!("https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?key={k}&prettyPrint=false"),
-        None => "https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?prettyPrint=false".into(),
-    };
-    let body = serde_json::json!({
-        "context": { "client": { "clientName": "WEB", "clientVersion": chat.client_version, "hl": "en" } },
-        "continuation": token,
+    innertube(chat, "live_chat/get_live_chat", serde_json::json!({ "continuation": token }))
+}
+
+/// "watching now" count of a live video (the number youtube.com shows under the player).
+fn viewers(chat: &Chat, video: &str) -> Option<u64> {
+    let v = innertube(chat, "updated_metadata", serde_json::json!({ "videoId": video })).ok()?;
+    v["actions"].as_array()?.iter().find_map(|a| {
+        let r = &a["updateViewershipAction"]["viewCount"]["videoViewCountRenderer"];
+        if r["isLive"].as_bool() != Some(true) {
+            return None;
+        }
+        r["originalViewCount"].as_str()?.parse().ok()
     })
-    .to_string();
+}
+
+fn innertube(chat: &Chat, endpoint: &str, mut body: Value) -> Result<Value, String> {
+    let url = match &chat.key {
+        Some(k) => format!("https://www.youtube.com/youtubei/v1/{endpoint}?key={k}&prettyPrint=false"),
+        None => format!("https://www.youtube.com/youtubei/v1/{endpoint}?prettyPrint=false"),
+    };
+    body["context"] = serde_json::json!({ "client": { "clientName": "WEB", "clientVersion": chat.client_version, "hl": "en" } });
+    let body = body.to_string();
     let mut resp = net::agent()
         .post(&url)
         .header("Content-Type", "application/json")
@@ -401,9 +423,17 @@ fn run(source: Source, store: Arc<Store>, events: Sender<Event>, ctx: egui::Cont
         ctx.request_repaint();
         let mut token = chat.continuation.clone();
         let mut errors = 0;
+        let mut last_viewers: Option<std::time::Instant> = None;
         while let Some(t) = token.clone() {
             if stop.load(Ordering::Relaxed) {
                 return;
+            }
+            if last_viewers.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
+                last_viewers = Some(std::time::Instant::now());
+                if let Some(n) = viewers(&chat, &video) {
+                    let _ = events.send(Event::Viewers { source: source.clone(), viewers: Some(n) });
+                    ctx.request_repaint();
+                }
             }
             match poll(&chat, &t) {
                 Ok(v) => {
@@ -435,6 +465,7 @@ fn run(source: Source, store: Arc<Store>, events: Sender<Event>, ctx: egui::Cont
                 }
             }
         }
+        let _ = events.send(Event::Viewers { source: source.clone(), viewers: None });
         let _ = events.send(Event::Message(Arc::new(Message::system(source.clone(), "Stream ended or chat closed."))));
         status("Offline. Checking again every minute.", false);
         if sleep_unless(&stop, Duration::from_secs(30)) {

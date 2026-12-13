@@ -18,7 +18,17 @@ use std::time::{Duration, Instant, SystemTime};
 /// One shared clock for every redraw: chat updates and animation frames all
 /// land on the same 40 ms ticks, so the window repaints at most 25 times per
 /// second (and not at all when nothing changes).
-pub const TICK_MS: u64 = 40;
+/// Shared repaint tick: 40 ms (25 fps) normally, 80 ms (12.5 fps) while the window is in the
+/// background and "slower animations in the background" is on, so chat takes less GPU from games.
+static TICK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(40);
+
+pub fn set_background(slow: bool) {
+    TICK.store(if slow { 80 } else { 40 }, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn tick_ms() -> u64 {
+    TICK.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 fn clock_ms() -> u64 {
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
@@ -29,7 +39,8 @@ fn clock_ms() -> u64 {
 pub fn until_tick() -> Duration {
     // +5 ms slack: a frame that wakes a little early must not schedule an extra one.
     let now = clock_ms();
-    Duration::from_millis(((now + 5) / TICK_MS + 1) * TICK_MS - now)
+    let t = tick_ms();
+    Duration::from_millis(((now + 5) / t + 1) * t - now)
 }
 
 /// Ask for a repaint on the next shared tick.
@@ -63,7 +74,8 @@ impl Frames {
         let left = self.ends_ms[idx].saturating_sub(pos);
         let now = clock_ms();
         let due = now + left.max(5);
-        let tick = due.div_ceil(TICK_MS) * TICK_MS;
+        let t = tick_ms();
+        let tick = due.div_ceil(t) * t;
         (&self.frames[idx], Some(Duration::from_millis((tick - now).max(1))))
     }
 }

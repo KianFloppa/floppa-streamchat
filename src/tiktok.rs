@@ -324,13 +324,17 @@ fn handle(kind: &str, d: &Value, source: &Source, store: &Store, events: &Sender
         "RoomUserSeqMessage" => {
             let viewers = s(&d["total"]);
             if !viewers.is_empty() && viewers != "0" {
-                status(format!("Live: {viewers} viewers"), true);
+                status(format!("Live: {viewers} {}", if viewers == "1" { "viewer" } else { "viewers" }), true);
+                if let Ok(n) = viewers.parse() {
+                    let _ = events.send(Event::Viewers { source: source.clone(), viewers: Some(n) });
+                }
             }
         }
         "ControlMessage" => {
             // action 3 = stream ended
             if d["action"].as_u64() == Some(3) {
                 status("Stream ended".into(), false);
+                let _ = events.send(Event::Viewers { source: source.clone(), viewers: None });
             }
         }
         "room.status" => match d["state"].as_str() {

@@ -20,6 +20,8 @@ pub struct Split {
     pub entries: VecDeque<Entry>,
     row_counter: usize,
     new_count: usize,
+    /// Touch screens: speed of a flick (points per second) that keeps scrolling after the finger lifts.
+    fling: f32,
     /// Distance from the bottom in points. 0 = following new messages.
     pub offset: f32,
     pub input: String,
@@ -58,6 +60,9 @@ pub struct Shared<'a> {
     pub colors: &'a HashMap<String, Color32>,
     pub statuses: &'a HashMap<Source, (String, bool)>,
     pub live: &'a HashMap<String, (String, u64, String)>,
+    /// Viewers of every live source (Twitch, YouTube, Kick, TikTok).
+    pub viewers: &'a HashMap<Source, u64>,
+    pub total_viewers: bool,
     pub emote_names: &'a dyn Fn(&str) -> Vec<String>,
     pub alternate: bool,
     pub separator: bool,
@@ -77,6 +82,7 @@ impl Split {
             row_counter: 0,
             new_count: 0,
             offset: 0.0,
+            fling: 0.0,
             input: String::new(),
             reply_to: None,
             search: None,
@@ -233,6 +239,24 @@ impl Split {
             let dy = ui.input(|i| i.smooth_scroll_delta.y);
             self.offset += dy;
         }
+        // Finger scrolling (phones, touch screens): drag moves the chat, a flick keeps it gliding.
+        let touch = ui.input(|i| i.any_touches());
+        if touch && resp.dragged() {
+            let d = resp.drag_delta().y;
+            self.offset += d;
+            let dt = ui.input(|i| i.stable_dt).max(0.001);
+            self.fling = self.fling * 0.5 + (d / dt) * 0.5;
+        } else if self.fling.abs() > 20.0 {
+            let dt = ui.input(|i| i.stable_dt).min(0.05);
+            self.offset += self.fling * dt;
+            self.fling *= (1.0 - 4.0 * dt).max(0.0);
+            ui.ctx().request_repaint();
+        } else {
+            self.fling = 0.0;
+        }
+        if touch && resp.drag_started() {
+            self.fling = 0.0;
+        }
         let max_off = (total - chat.height()).max(0.0);
         self.offset = self.offset.clamp(0.0, max_off);
 
@@ -350,7 +374,7 @@ impl Split {
                 match action {
                     Some(Action::User) => actions.push(SplitAction::UserCard(msg.clone())),
                     Some(Action::Link(url)) => {
-                        let _ = open::that(url);
+                        let _ = crate::platform::open_url(url);
                     }
                     Some(Action::Mention(login)) => actions.push(SplitAction::UserCardByName(login)),
                     None => {}
@@ -442,6 +466,20 @@ impl Split {
         let cy = r.center().y;
         let mut tip = String::new();
         let max_x = r.right() - buttons - 6.0;
+        let counts: Vec<u64> = self.sources.iter().filter_map(|s| sh.viewers.get(s).copied()).collect();
+        let total: u64 = counts.iter().sum();
+        // With more than one live chat, one total at the end (if wanted); otherwise a count per chat.
+        let show_total = sh.total_viewers && counts.len() > 1;
+        let viewers_text = |n: u64| format!("{} {}", fmt_count(n), if n == 1 { "viewer" } else { "viewers" });
+        if show_total {
+            let mut lines: Vec<String> = Vec::new();
+            for s in &self.sources {
+                if let Some(n) = sh.viewers.get(s) {
+                    lines.push(format!("{} {}: {}", s.platform.name(), s.label(), viewers_text(*n)));
+                }
+            }
+            tip.push_str(&format!("{} in total\n{}\n", viewers_text(total), lines.join("\n")));
+        }
         for s in &self.sources {
             if x > max_x - 20.0 {
                 break;
@@ -461,15 +499,22 @@ impl Split {
             let name_g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(s.label(), FontId::proportional(13.0), THEME.text));
             tp.galley(pos2(x, cy - name_g.size().y / 2.0), name_g.clone(), THEME.text);
             x += name_g.size().x + 6.0;
-            if let Some((title, viewers, game)) = tw_live {
-                let t = format!("{viewers} viewers");
-                let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(t, FontId::proportional(11.0), THEME.system));
+            if let (Some(n), false) = (sh.viewers.get(s), show_total) {
+                let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(viewers_text(*n), FontId::proportional(11.0), THEME.system));
                 tp.galley(pos2(x, cy - g.size().y / 2.0), g.clone(), THEME.system);
                 x += g.size().x + 10.0;
+            } else {
+                x += 4.0;
+            }
+            if let Some((title, _, game)) = tw_live {
                 tip.push_str(&format!("{}: {title}\n{game}\n", s.name));
             } else if !status.is_empty() {
-                tip.push_str(&format!("{}: {status}\n", s.name));
+                tip.push_str(&format!("{}: {status}\n", s.label()));
             }
+        }
+        if show_total && x < max_x - 20.0 {
+            let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(format!("{} total", fmt_count(total)), FontId::proportional(11.0), THEME.text));
+            tp.galley(pos2(x + 2.0, cy - g.size().y / 2.0), g, THEME.text);
         }
         let hr = ui.interact(Rect::from_min_max(r.min, pos2(max_x, r.bottom())), egui::Id::unique(("hdr", self.id)), Sense::click());
         if !tip.is_empty() {
@@ -550,12 +595,12 @@ impl Split {
                     Platform::TikTok => (format!("Open TikTok @{}", s.name), format!("https://www.tiktok.com/@{}/live", s.name)),
                 };
                 if ui.button(label).clicked() {
-                    let _ = open::that(url);
+                    let _ = crate::platform::open_url(url);
                 }
             }
             if let Some(ch) = self.twitch_channel() {
                 if ui.button("Open Twitch popout player").clicked() {
-                    let _ = open::that(format!("https://player.twitch.tv/?channel={ch}&parent=twitch.tv"));
+                    let _ = crate::platform::open_url(format!("https://player.twitch.tv/?channel={ch}&parent=twitch.tv"));
                 }
             }
         });
@@ -725,4 +770,17 @@ impl Split {
 pub fn paint_cross(p: &egui::Painter, r: Rect, c: Color32) {
     p.line_segment([r.left_top(), r.right_bottom()], (1.5, c));
     p.line_segment([r.right_top(), r.left_bottom()], (1.5, c));
+}
+
+/// 1234 -> "1,234"
+fn fmt_count(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }

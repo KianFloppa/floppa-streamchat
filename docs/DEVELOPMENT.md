@@ -10,7 +10,9 @@ A Chatterino-style chat app in Rust (egui/eframe, glow renderer) that shows Twit
 
 | Path | What it is |
 |---|---|
-| `src/main.rs` | Window setup, crypto provider (ring: builds for Windows without cmake/nasm) |
+| `src/lib.rs` | Shared library: modules, desktop start (`run_desktop`: window setup, wgpu with OpenGL fallback, crypto provider ring) and `android_main` |
+| `src/main.rs` | Desktop program, calls `run_desktop` |
+| `android/`, `tools/build_apk.sh` | Android: manifest (NativeActivity, minSdk 26), launcher icons, APK build (cargo-ndk, aapt2, zipalign, apksigner). The release key is never in this repo: `APK_KEYSTORE` / `APK_KEYPASS` point to it. Losing it means users must uninstall before the next update. |
 | `src/app.rs` | Main window: tabs, dialogs (add channels, rename, usercard, settings, emote picker), event pump, shortcuts, saving |
 | `src/split.rs` | One chat column: header, bottom-anchored scrolling, scrollbar, hover/click/tooltip, context menu, input with completion and history |
 | `src/layout.rs` | Message layout and painting: `measure` (width independent, text shaped once) and `place` (wrapping), theme colors |
@@ -22,6 +24,7 @@ A Chatterino-style chat app in Rust (egui/eframe, glow renderer) that shows Twit
 | `src/youtube.rs` | YouTube live chat via the chat popout's own endpoints (`live_chat` page + `youtubei/v1/live_chat/get_live_chat`), live detection from the channel's `/live` page |
 | `src/kick.rs` | Kick chat: channel info from `kick.com/api/v2/channels/{slug}`, anonymous token from `web.kick.com/api/v1/realtime/auth/connection`, socket address from `.../realtime/channels/{id}/chat/connection`, Centrifugo JSON protocol (`connect`, `subscribe chatrooms.{id}.v2`, reply `{}` to `{}` pings), `App\Events\*` pushes (ChatMessage, MessageDeleted, UserBanned, ChatroomClear, Subscription, GiftedSubscriptions, StreamHost). Tests: `cargo test kick`, live: `KICK_CHATROOM=<id> cargo test live_kick_socket -- --ignored --nocapture` |
 | `src/tiktok.rs` | TikTok LIVE chat via Euler Stream: `wss://ws.eulerstream.com?uniqueId=NAME&apiKey=KEY`, JSON frames `{"messages":[{"type":"WebcastChatMessage","data":{...}}]}` (TikTok's protobuf as JSON, schema in the npm package `tiktok-live-proto`), close codes 4404 not live / 4401 bad key / 4429 too many. Parser test: `cargo test tiktok` |
+| `src/overlay.rs`, `src/overlay.html` | OBS overlay: local HTTP server on 127.0.0.1:17564, `/` serves the page (embedded with `include_str!`), `/events` is a Server-Sent Events stream of message JSON (`message_json`), deletes (`del`), user clears (`clearUser`) and chat clears (`clear`). A page that stops reading is dropped, never blocks the chat. |
 | `src/net.rs` | One shared HTTP agent (ureq, platform certificate verifier, honors HTTPS_PROXY), TLS socket helper, 1x/2x image choice |
 | `src/store.rs` | Emotes, badges, account and highlight words shared between threads |
 | `src/update.rs` | Self-update (version.json, SHA-256 check, swap and restart; automatic only at start, a bar while running) |

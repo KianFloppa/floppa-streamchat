@@ -2,7 +2,7 @@
 
 Twitch, **YouTube, Kick and TikTok** live chat in one window, in the style of [Chatterino](https://chatterino.com), written in Rust.
 
-**Download: https://floppastreamchat.pages.dev** (Windows 10/11, one `.exe`, no installer, no admin rights, updates itself).
+**Download: https://floppastreamchat.pages.dev** (Windows 10/11: one `.exe`, no installer, no admin rights. Linux x86-64: one file built against glibc 2.28, X11 and Wayland, adds itself to the app menu. Android 8+: an APK for 64-bit phones. All of them update themselves).
 
 ## Features
 
@@ -11,6 +11,7 @@ Twitch, **YouTube, Kick and TikTok** live chat in one window, in the style of [C
 - **YouTube**: no API key and no quota. Add a channel as `@handle`, channel link or `UC...` id and it connects by itself whenever the channel goes live (checks every minute), or paste a video link. Read-only. Super Chats, Super Stickers, memberships, gifted memberships, member badges, owner/moderator tags, channel emojis, deleted messages.
 - **Kick**: no login. Add a channel by name or kick.com link. Reads Kick's realtime chat (the same service kick.com uses: an anonymous connection token, then the channel's chatroom). Kick emotes, 7TV emotes for Kick accounts, subscriber badges with the channel's own images, moderator/VIP/OG/founder badges, name colors, replies, subs, gifted subs, hosts, deleted messages, bans and chat clears. Read-only.
 - **TikTok LIVE**: add a user as `@name` or a tiktok.com link. TikTok has no public chat API, so chat is read through [Euler Stream](https://www.eulerstream.com)'s WebSocket service with the user's own free API key (Settings, Accounts). Comments with emotes and badges, gifts with their diamond value (one line per finished streak), subscriptions, follows, deleted comments and the viewer count. Read-only.
+- **OBS chat overlay**: the app serves a transparent chat page on `http://localhost:17564/` (local only) and pushes every new message to it (Server-Sent Events). Add it as an OBS Browser source. Same look and link options as [ChatIS](https://chatis.is2511.com) (`fade`, `size` 1-3, `font` 1-12, `shadow` 0-3), plus `tags=0`, `badges=0`, `bots=0`, `demo=1`. Set up and copy the link in Settings, OBS overlay; it can show every tab or one tab's chats. Deletes, timeouts and clears are removed from the overlay too.
 - **Merged splits**: any mix of Twitch, YouTube, Kick and TikTok sources in one split, ordered by time, with small `TW` / `YT` / `KK` / `TT` tags.
 
 **Looks like Chatterino**
@@ -53,6 +54,19 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 - `%LOCALAPPDATA%\FloppaStreamChat\images\`: emote and badge cache (files older than 30 days are deleted)
 
 ## Changelog
+
+### 0.4.0 (2026-12-13)
+- Viewer counts for every platform: YouTube ("watching now" through `updated_metadata`), Kick (channel info every 2 minutes), TikTok (room viewer count), Twitch (Helix, when logged in). A split with several live chats shows one total (option in Appearance, on by default) with the breakdown in the tooltip.
+- Updates found while the app runs are downloaded and checked in the background; the bar then shows **Restart now**, which only swaps the files and restarts.
+- Less GPU while gaming: emote animations run at 12.5 fps instead of 25 while the window isn't focused (Behavior, on by default).
+- YouTube live detection also reads page variants without the player data block.
+- Fixed: one-word Twitch messages (sent without the IRC `:` marker, like `PRIVMSG #chan gg`) showed only the name.
+- New: Android APK (arm64, Android 8+): the same Rust app as a NativeActivity (`android_main` in `src/lib.rs`), OpenGL ES renderer, finger scrolling with flick, margins that keep the UI out of rounded screen corners, links through an Android intent, Mozilla root certificates (webpki-roots), "Update now" opens the new APK. Built by `tools/build_apk.sh`.
+- The app is now a library (`src/lib.rs`) used by the desktop program (`src/main.rs`) and the Android app.
+- New: Linux build (`FloppaStreamChat-linux-x86_64`, glibc 2.28 via cargo-zigbuild, X11 + Wayland), with self-update (`linux` entry in version.json), desktop entry and icon, notification sound through canberra/paplay.
+- New: welcome window on first start: new users pick their own chats; KianFloppa's chat is only an optional "try it" link. Existing settings are kept.
+- Update bar: one short line ("Update X ready, you have Y") with the buttons always visible and the notes on hover. Settings is a gear icon; the account name moved into its tooltip. "1 viewer" instead of "1 viewers".
+- New: OBS chat overlay (Settings, OBS overlay). A local web page (127.0.0.1 only) with the merged chat of every platform, styled like ChatIS (Open Sans 800, size/font/shadow presets with the same numbers, fade-out), larger emote and badge files on the overlay with fallback, zero-width emotes stacked, deletes and bans removed live, optional bot filter, demo mode for placing it.
 
 ### 0.3.0 (2026-12-12)
 - New: Kick chat. Channel lookup (chatroom id, subscriber badges, live state and viewers every 2 minutes), anonymous realtime token, chat socket with automatic reconnect (tokens last about 45 minutes). `[emote:ID:NAME]` codes become Kick emote images; 7TV emotes of the Kick account load too.

@@ -230,6 +230,10 @@ pub enum Event {
     ClearChat { source: Source },
     /// Connection / live status for a source, shown in the split header.
     Status { source: Source, text: String, live: bool },
+    /// Current viewer count of a live source (None = offline / unknown).
+    Viewers { source: Source, viewers: Option<u64> },
+    /// The update was downloaded and checked in the background: "Restart now" can swap it in.
+    UpdateReady(String),
     /// What the logged-in Twitch user is in a channel (for sending + mod buttons).
     UserState { channel: String, color: Option<Color32>, badges: Vec<Badge>, is_mod: bool },
     RoomId { channel: String, room_id: String },

@@ -266,3 +266,27 @@ fn check(mut resp: ureq::http::Response<ureq::Body>) -> Result<(), String> {
         .unwrap_or_else(|| format!("HTTP {status}"));
     Err(msg)
 }
+
+/// Profile shown on a user card: picture, follower count, account creation date.
+#[derive(Clone, Default)]
+pub struct Profile {
+    pub avatar: Option<std::sync::Arc<str>>,
+    pub followers: Option<u64>,
+    pub created: Option<String>,
+}
+
+pub fn profile(store: &Store, user_id: &str, login: &str) -> Option<Profile> {
+    let acc = store.account.read().unwrap().clone()?;
+    let q = if user_id.is_empty() { format!("login={}", net::urlenc(login)) } else { format!("id={}", net::urlenc(user_id)) };
+    let v = helix(&format!("users?{q}"), &acc.token, &acc.client_id).ok()?;
+    let u = v["data"].get(0)?;
+    let id = u["id"].as_str().unwrap_or(user_id).to_string();
+    let followers = helix(&format!("channels/followers?broadcaster_id={id}&first=1"), &acc.token, &acc.client_id)
+        .ok()
+        .and_then(|f| f["total"].as_u64());
+    let created = u["created_at"]
+        .as_str()
+        .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+        .map(|t| t.format("%-d %B %Y").to_string());
+    Some(Profile { avatar: u["profile_image_url"].as_str().map(std::sync::Arc::from), followers, created })
+}

@@ -16,7 +16,7 @@ pub fn agent() -> &'static ureq::Agent {
     AGENT.get_or_init(|| {
         let tls = ureq::tls::TlsConfig::builder()
             .provider(ureq::tls::TlsProvider::Rustls)
-            .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+            .root_certs(if cfg!(target_os = "android") { ureq::tls::RootCerts::WebPki } else { ureq::tls::RootCerts::PlatformVerifier })
             .build();
         ureq::Agent::config_builder()
             .tls_config(tls)
@@ -71,8 +71,16 @@ pub fn get_bytes(url: &str) -> Result<Vec<u8>, String> {
 fn tls_config() -> Arc<rustls::ClientConfig> {
     static CFG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
     CFG.get_or_init(|| {
-        use rustls_platform_verifier::ConfigVerifierExt;
-        Arc::new(rustls::ClientConfig::with_platform_verifier().expect("TLS setup"))
+        #[cfg(not(target_os = "android"))]
+        {
+            use rustls_platform_verifier::ConfigVerifierExt;
+            Arc::new(rustls::ClientConfig::with_platform_verifier().expect("TLS setup"))
+        }
+        #[cfg(target_os = "android")]
+        {
+            let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+            Arc::new(rustls::ClientConfig::builder().with_root_certificates(roots).with_no_client_auth())
+        }
     })
     .clone()
 }

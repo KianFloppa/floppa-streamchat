@@ -51,6 +51,12 @@ EXE_MB = (OUT / EXE).stat().st_size / 1_000_000
 VER = VERSION["version"]
 UPDATED = nice_date(VERSION.get("date") or LOG[0]["date"])
 SIZE = f"{EXE_MB:.1f} MB"
+LINUX = VERSION.get("linux") or {}
+LINUX_FILE = LINUX.get("file", "")
+ANDROID = VERSION.get("android") or {}
+APK = ANDROID.get("file", "")
+APK_SIZE = f"{(OUT / APK).stat().st_size / 1_000_000:.1f} MB" if APK and (OUT / APK).exists() else ""
+LINUX_SIZE = f"{(OUT / LINUX_FILE).stat().st_size / 1_000_000:.1f} MB" if LINUX_FILE and (OUT / LINUX_FILE).exists() else ""
 AUTH_RS = (ROOT / "src" / "twitch" / "auth.rs").read_text(encoding="utf-8")
 REDIRECT = re.search(r'REDIRECT_URI: &str = "([^"]+)"', AUTH_RS).group(1)
 BUILTIN_LOGIN = bool(re.search(r'BUILTIN_CLIENT_ID: &str = "[^"]+"', AUTH_RS))
@@ -144,10 +150,10 @@ def page(path, title, desc, main, crumb=None, ld=None, scripts=(), noindex=False
 # ---------------------------------------------------------------- pages
 
 AUTHOR = {"@type": "Person", "name": "KianFloppa", "url": "https://kianfloppa.pages.dev/"}
-SHORT = "Free, open-source Windows app that shows Twitch, YouTube, Kick and TikTok live chat together in one window, Chatterino style, with all the emotes."
+SHORT = "Free, open-source app for Windows, Linux and Android: Twitch, YouTube, Kick and TikTok live chat in one window, Chatterino style, with every emote."
 APP_LD = {
     "@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Floppa StreamChat",
-    "description": SHORT, "applicationCategory": "CommunicationApplication", "operatingSystem": "Windows 10, Windows 11",
+    "description": SHORT, "applicationCategory": "CommunicationApplication", "operatingSystem": "Windows 10, Windows 11, Linux, Android 8+",
     "softwareVersion": VER, "datePublished": "2026-12-12", "dateModified": VERSION.get("date", ""),
     "downloadUrl": HOST + "/download/", "fileSize": SIZE, "license": "https://opensource.org/license/mit",
     "isAccessibleForFree": True, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}, "author": AUTHOR,
@@ -183,8 +189,8 @@ def home():
 <div class="hero-text">
 <h1>All your stream chats. One&nbsp;window.</h1>
 <p class="lede">Floppa StreamChat shows your Twitch, YouTube, Kick and TikTok live chats together, the way Chatterino shows Twitch: every emote from Twitch, BetterTTV, FrankerFaceZ and 7TV, badges, replies, highlights and mod tools. Written in Rust, so it stays light next to your game and your stream.</p>
-<a class="btn-dl" href="/download/">Download for Windows</a>
-<p class="meta">Free and open source. Version {VER}, updated {UPDATED}. Reading chat needs no login; log in to Twitch only to send messages.</p>
+<a class="btn-dl" href="/download/">Download for Windows</a> <a class="btn-line" href="/download/#linux">Linux</a> <a class="btn-line" href="/download/#android">Android</a>
+<p class="meta">Free and open source (MIT). Version {VER}, updated {UPDATED}. Reading chat needs no login; log in to Twitch only to send messages.</p>
 </div>
 <div class="app chat" aria-label="Preview of the Floppa StreamChat app">
 <div class="app-bar"><img src="/icon.png" alt="" width="18" height="18">Floppa StreamChat</div>
@@ -196,6 +202,7 @@ def home():
 <div class="wrap"><div class="facts">
 <a class="fact" href="/features/#both"><b>Both chats in one</b><span>Put Twitch, YouTube, Kick and TikTok chats in one split. A small TW, YT, KK or TT tag shows where each message came from.</span></a>
 <a class="fact" href="/features/#emotes"><b>Every emote</b><span>Twitch, BetterTTV, FrankerFaceZ and 7TV, animated and overlay emotes included, plus YouTube, Kick and TikTok emotes.</span></a>
+<a class="fact" href="/features/#overlay"><b>Chat overlay for OBS</b><span>Show the merged chat of every platform on your stream. Same look and link options as ChatIS, built in.</span></a>
 <a class="fact" href="/features/#light"><b>Light on your PC</b><span>It only redraws when chat changes, at most 25 times a second, and only emotes you can see move.</span></a>
 </div></div>
 <div class="wrap"><div class="support">
@@ -205,6 +212,37 @@ def home():
     page("/", "Floppa StreamChat: Twitch, YouTube, Kick and TikTok chat in one window",
          SHORT, main, ld=[SITE_LD, APP_LD], scripts=["home.js"],
          extra_head=f'<meta name="msvalidate.01" content="{BING}">\n')
+
+
+def linux_block():
+    if not LINUX_FILE:
+        return ""
+    return f"""<h2 class="sub" id="linux">Linux</h2>
+<div class="dl-card">
+<a class="btn-line" href="/{LINUX_FILE}" download>Download for Linux (x86-64)</a>
+<p class="meta">Version {VER}, {LINUX_SIZE}. One file for Ubuntu 20.04 and newer, Debian 10 and newer, Fedora, Arch, Linux Mint, SteamOS and other 64-bit distributions, on X11 and Wayland. It updates itself too.</p>
+</div>
+<ol class="steps">
+<li>Make the file runnable: right-click it, Properties, Permissions, allow running it as a program. Or in a terminal: <code>chmod +x {LINUX_FILE}</code></li>
+<li>Start it. The first start adds Floppa StreamChat to your app menu.</li>
+<li>Settings are saved in <code>~/.config/FloppaStreamChat</code>. Check the file with <code>sha256sum {LINUX_FILE}</code>: <code class="hash">{LINUX.get("sha256", "")}</code></li>
+</ol>"""
+
+
+def android_block():
+    if not APK:
+        return ""
+    return f"""<h2 class="sub" id="android">Android</h2>
+<div class="dl-card">
+<a class="btn-line" href="/{APK}" download>Download for Android (APK)</a>
+<p class="meta">Version {VER}, {APK_SIZE}. For Android 8 and newer on 64-bit phones and tablets. Reading chat works like on the PC; the OBS overlay is a PC feature.</p>
+</div>
+<ol class="steps">
+<li>Open the downloaded file. Android asks whether your browser may install apps: allow it for this once.</li>
+<li>Tap <b>Install</b>. Google Play Protect may say it doesn't know the app because it isn't on the Play Store; choose <b>Install anyway</b>.</li>
+<li>When a new version is out, the app shows <b>Update now</b>: it downloads the new APK and Android installs it over the old one. Your chats and settings stay.</li>
+</ol>
+<p class="small">Check the file: SHA-256 <code class="hash">{ANDROID.get("sha256", "")}</code></p>"""
 
 
 def download():
@@ -223,6 +261,8 @@ def download():
 <li>Put the file in a folder of your choice (for example Documents) and start it from there. Updates replace it in place.</li>
 </ol>
 </div>
+{linux_block()}
+{android_block()}
 <h2 class="sub">Stuck? Pick what you see</h2>
 <details><summary>Your browser blocked the download</summary>
 <p><b>Chrome</b> ("suspicious" or "not commonly downloaded"): press Ctrl+J to open your downloads, open the menu next to {EXE}, choose <b>Keep</b> (it may say <b>Download suspicious file</b>) and confirm.</p>
@@ -261,6 +301,7 @@ def features():
 <h2 class="sub" id="both">Every platform together</h2>
 <ul class="ticks">
 <li><b>Merged splits</b><span>A split can hold any mix of Twitch, YouTube, Kick and TikTok chats. Messages come in one list in the order they were sent, each with a small TW, YT, KK or TT tag.</span></li>
+<li><b>Viewers of every platform</b><span>The split header shows the viewers of each live chat, or one total for Twitch, YouTube, Kick and TikTok together, with the breakdown when you hover.</span></li>
 <li><b>YouTube without an API key</b><span>Add a channel as @handle, a channel link or a video link. A channel connects by itself whenever it goes live and waits again when the stream ends. YouTube chat is read-only.</span></li>
 <li><b>YouTube extras</b><span>Super Chats and Super Stickers with their color and amount, new members, gifted memberships, member badges, moderator and owner tags, and channel emojis.</span></li>
 <li><b>Kick chat</b><span>Add a Kick channel by name or link. No login needed. Kick emotes, 7TV emotes, subscriber and moderator badges, name colors, replies, subs, gifted subs and hosts. Deleted messages and bans are shown like on Twitch. Read-only.</span></li>
@@ -286,6 +327,12 @@ def features():
 <li><b>Replies and search</b><span>Reply to a message (right-click it), see what a reply answers above it, and search a split with Ctrl+F.</span></li>
 <li><b>Scrolling that stays put</b><span>Scroll up and the chat holds still while new messages arrive; click the bar at the bottom to catch up. Optional: pause while the mouse is over the chat.</span></li>
 <li><b>Deleted messages</b><span>Timeouts, bans and deleted messages are greyed out instead of vanishing, like in Chatterino.</span></li>
+</ul>
+<h2 class="sub" id="overlay">Chat overlay for OBS</h2>
+<ul class="ticks">
+<li><b>Every platform on stream</b><span>The app runs a transparent chat page on your own PC. Add it to OBS as a Browser source and your viewers see Twitch, YouTube, Kick and TikTok chat together, with emotes, badges and optional TW, YT, KK and TT tags.</span></li>
+<li><b>ChatIS look</b><span>Bold text, a soft shadow, messages that fade out after a set time. Size, font and shadow use the same link options as ChatIS, so a link like <code>?fade=30&amp;size=3&amp;font=11&amp;shadow=1</code> looks the same.</span></li>
+<li><b>Set up in Settings</b><span>Pick the look and which tab's chats to show, then copy the link. Deleted messages and timeouts disappear from the overlay too. Common bots can be hidden.</span></li>
 </ul>
 <h2 class="sub">Moderation</h2>
 <ul class="ticks">
@@ -335,6 +382,9 @@ def help_page():
 <p>For YouTube, use your @handle (like @KianFloppa), your channel link, or the link of one live video. With a channel, the app waits until you go live and then connects by itself.</p>
 <p>For Kick, use the channel name (like kianfloppa) or its kick.com link. No login needed.</p>
 <p>For TikTok, use the @name or the tiktok.com link. TikTok chat needs a free Euler Stream key: create an account on eulerstream.com, copy your API key, and paste it in Settings, Accounts. The key stays on your PC.</p>
+<h2 class="sub" id="overlay">Chat overlay in OBS</h2>
+<p>Open Settings, OBS overlay. Choose the size, font, shadow and fade time, then click <b>Copy</b>. In OBS add a <b>Browser</b> source, paste the link as its URL, and set the width and height (for example 600 by 1000). The background is transparent. The overlay works while the app is open.</p>
+<p>When you change the look, copy the link again and paste it into the browser source. <b>Open preview in browser</b> shows sample messages so you can place it.</p>
 <h2 class="sub">Log in to Twitch</h2>
 <p>Only needed to send messages, reply and use the moderation buttons. The login happens on Twitch's own website; the app never sees your password.</p>
 {login}
@@ -425,6 +475,7 @@ def privacy():
 <h2>5. The app</h2>
 <p>Floppa StreamChat runs on your PC and saves your tabs, channels, settings and a small log of starts, updates and errors (no chat content) in <code>%APPDATA%\\FloppaStreamChat</code> and an image cache in <code>%LOCALAPPDATA%\\FloppaStreamChat</code>. If you log in to Twitch, the token Twitch gives the app is saved there too, on your PC only.</p>
 <p>To show chat, the app connects directly from your PC to the services the chats come from: Twitch (chat, emotes and badges, and Twitch's API when you're logged in), YouTube (the live chat of the channels you added), Kick (channel info and chat of the Kick channels you added), Euler Stream at eulerstream.com (only if you add a TikTok chat: it receives the TikTok user name and your own Euler API key and passes the TikTok LIVE chat back), BetterTTV, FrankerFaceZ and 7TV (emotes), recent-messages.robotty.de (the last messages of a Twitch channel when you open it; can be switched off in Settings) and cdn.jsdelivr.net (the Twemoji emoji images). These services receive your IP address and the app's requests, like a browser would, and their own privacy policies apply. Messages you send go to Twitch. Nothing of this passes through me.</p>
+<p>The OBS chat overlay is a page served by the app on your own PC (127.0.0.1); nothing else on your network or the internet can open it. When it shows a web font (like Open Sans), the page that OBS opens loads that font from Google Fonts, and the emote and badge images from the services above.</p>
 <p>The app also reads <code>/version.json</code> on this website when it starts and every 30 minutes, and downloads updates from here (sections 2 and 4). It sends no telemetry, no crash reports and nothing about your PC or your chats.</p>
 <h2>6. Links to other sites</h2>
 <p>Links to GitHub, Patreon, Discord, Twitch, floppaland.com and the imprint provider send nothing until you click them. Then their own privacy policies apply.</p>
@@ -469,7 +520,7 @@ def contact():
 </div>
 <h2>A good bug report has</h2>
 <ul class="ticks"><li><b>The Floppa StreamChat version</b><span>It's in Settings under About and on the <a href="/patch-notes/">patch notes</a>.</span></li>
-<li><b>Your Windows version</b><span>Press Windows+R, type winver, press Enter.</span></li>
+<li><b>Your system</b><span>Windows: press Windows+R, type winver, press Enter. Linux: your distribution and whether you use X11 or Wayland.</span></li>
 <li><b>Which channel</b><span>The channels of the split (Twitch, YouTube, Kick or TikTok), and what its title bar says when you hover over it.</span></li>
 <li><b>What you saw</b><span>A screenshot helps most.</span></li></ul>
 <p class="small">Security problems: please report them privately by email first. What happens with your email is in the <a href="/privacy/">privacy policy</a>.</p>
@@ -564,7 +615,7 @@ def sitemap_and_more():
           f"Canonical: {HOST}/.well-known/security.txt\n")
     write("llms.txt", f"""# Floppa StreamChat
 
-> Floppa StreamChat is a free, open-source (MIT) Windows chat app by the indie developer KianFloppa. It shows Twitch, YouTube, Kick and TikTok live chat together in one window, in the style of Chatterino: tabs and splits, merged splits with TW/YT/KK/TT tags, Twitch, BetterTTV, FrankerFaceZ and 7TV emotes (animated and zero-width), Twemoji, badges, replies, highlights, usercards and moderation. YouTube and Kick chat need no API key or login; TikTok LIVE chat is read through Euler Stream with the user's own free key; Twitch chat can be read anonymously and written after logging in. Written in Rust (egui). Newest version: {VER} ({UPDATED}). It updates itself. Not affiliated with Twitch, YouTube, Google, Kick, TikTok or Chatterino.
+> Floppa StreamChat is a free, open-source (MIT) chat app for Windows, Linux and Android by the indie developer KianFloppa. It shows Twitch, YouTube, Kick and TikTok live chat together in one window, in the style of Chatterino: tabs and splits, merged splits with TW/YT/KK/TT tags, Twitch, BetterTTV, FrankerFaceZ and 7TV emotes (animated and zero-width), Twemoji, badges, replies, highlights, usercards and moderation. YouTube and Kick chat need no API key or login; TikTok LIVE chat is read through Euler Stream with the user's own free key; Twitch chat can be read anonymously and written after logging in. Written in Rust (egui). Newest version: {VER} ({UPDATED}). It updates itself. Not affiliated with Twitch, YouTube, Google, Kick, TikTok or Chatterino.
 
 ## Pages
 - [Home]({HOST}/): what Floppa StreamChat does

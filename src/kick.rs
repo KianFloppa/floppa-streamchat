@@ -351,8 +351,12 @@ fn run(source: Source, store: Arc<Store>, events: Sender<Event>, ctx: egui::Cont
             }
         };
         backoff = 2;
-        let live_text = |i: &ChannelInfo| if i.live { format!("Live: {} viewers. {}", i.viewers, i.title) } else { "Offline (chat still works)".to_string() };
+        let send_viewers = |i: &ChannelInfo| {
+            let _ = events.send(Event::Viewers { source: source.clone(), viewers: i.live.then_some(i.viewers) });
+        };
+        let live_text = |i: &ChannelInfo| if i.live { format!("Live: {} {}. {}", i.viewers, if i.viewers == 1 { "viewer" } else { "viewers" }, i.title) } else { "Offline (chat still works)".to_string() };
         status(live_text(&info), info.live);
+        send_viewers(&info);
         if !announced {
             let _ = events.send(Event::Message(Arc::new(Message::system(source.clone(), format!("Kick chat connected (#{slug})")))));
             announced = true;
@@ -372,6 +376,7 @@ fn run(source: Source, store: Arc<Store>, events: Sender<Event>, ctx: egui::Cont
                     info.viewers = i.viewers;
                     info.title = i.title;
                     status(live_text(&info), info.live);
+                    send_viewers(&info);
                 }
             }
             let frame = match ws.read() {

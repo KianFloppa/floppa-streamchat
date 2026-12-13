@@ -1,4 +1,17 @@
-//! Small Windows-only helpers.
+//! Platform helpers: links, notification sound, Windows window placement, Linux menu entry, Android glue.
+
+/// Open a link or file in the system's default app (browser, text editor).
+pub fn open_url(target: impl AsRef<std::ffi::OsStr>) -> std::io::Result<()> {
+    #[cfg(target_os = "android")]
+    {
+        android::open_url(&target.as_ref().to_string_lossy())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        open::that(target)
+    }
+}
+
 
 /// Play the Windows "new message" notification sound.
 pub fn play_highlight_sound() {
@@ -10,6 +23,51 @@ pub fn play_highlight_sound() {
             PlaySoundW(name.as_ptr(), std::ptr::null_mut(), SND_ALIAS | SND_ASYNC | SND_NODEFAULT);
         }
     }
+    #[cfg(target_os = "linux")]
+    {
+        // The desktop's own notification sound, through whichever player is installed.
+        std::thread::spawn(|| {
+            let ok = std::process::Command::new("canberra-gtk-play")
+                .args(["-i", "message-new-instant"])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success());
+            if !ok {
+                for f in ["/usr/share/sounds/freedesktop/stereo/message-new-instant.oga", "/usr/share/sounds/freedesktop/stereo/message.oga"] {
+                    if std::path::Path::new(f).exists() {
+                        let _ = std::process::Command::new("paplay").arg(f).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+                        break;
+                    }
+                }
+            }
+        });
+    }
+}
+
+/// Linux: add a menu entry and icon for the app (once, or after it moved), so it shows up in the
+/// desktop's app launcher like an installed program.
+#[cfg(target_os = "linux")]
+pub fn install_desktop_entry() {
+    let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else { return };
+    let Ok(exe) = std::env::current_exe() else { return };
+    let data = std::env::var_os("XDG_DATA_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".local/share"));
+    let icon_dir = data.join("icons/hicolor/256x256/apps");
+    let icon = icon_dir.join("floppa-streamchat.png");
+    let entry = data.join("applications/floppa-streamchat.desktop");
+    let text = format!(
+        "[Desktop Entry]\nType=Application\nName=Floppa StreamChat\nComment=Twitch, YouTube, Kick and TikTok chat in one window\nExec=\"{}\"\nIcon=floppa-streamchat\nTerminal=false\nCategories=Network;Chat;\nStartupWMClass=floppa-streamchat\n",
+        exe.display()
+    );
+    if std::fs::read_to_string(&entry).ok().as_deref() == Some(text.as_str()) {
+        return;
+    }
+    let _ = std::fs::create_dir_all(&icon_dir);
+    let _ = std::fs::write(&icon, include_bytes!("../assets/icon.png"));
+    if let Some(dir) = entry.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(&entry, text);
 }
 
 /// Window placement on Windows, in real screen pixels. Positions saved in points break with
@@ -112,5 +170,44 @@ pub mod win {
         let x = w.left + (ww - width) / 2;
         let y = w.top + (wh - height) / 2;
         unsafe { SetWindowPos(hwnd as HWND, std::ptr::null_mut(), x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE) };
+    }
+}
+
+/// Android glue: links open through an ACTION_VIEW intent (JNI), and the app knows its activity.
+#[cfg(target_os = "android")]
+pub mod android {
+    use std::sync::OnceLock;
+    use winit::platform::android::activity::AndroidApp;
+
+    static APP: OnceLock<AndroidApp> = OnceLock::new();
+
+    pub fn init(app: &AndroidApp) {
+        let _ = APP.set(app.clone());
+    }
+
+    pub fn app() -> Option<&'static AndroidApp> {
+        APP.get()
+    }
+
+    pub fn open_url(url: &str) -> std::io::Result<()> {
+        let err = |e: jni::errors::Error| std::io::Error::other(e.to_string());
+        let app = APP.get().ok_or_else(|| std::io::Error::other("no activity"))?;
+        let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr() as *mut _) }.map_err(err)?;
+        let mut env = vm.attach_current_thread().map_err(err)?;
+        let activity = unsafe { jni::objects::JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject) };
+        let jurl = env.new_string(url).map_err(err)?;
+        let uri = env
+            .call_static_method("android/net/Uri", "parse", "(Ljava/lang/String;)Landroid/net/Uri;", &[(&jurl).into()])
+            .and_then(|v| v.l())
+            .map_err(err)?;
+        let action = env.new_string("android.intent.action.VIEW").map_err(err)?;
+        let intent = env
+            .new_object("android/content/Intent", "(Ljava/lang/String;Landroid/net/Uri;)V", &[(&action).into(), (&uri).into()])
+            .map_err(err)?;
+        // FLAG_ACTIVITY_NEW_TASK
+        env.call_method(&intent, "addFlags", "(I)Landroid/content/Intent;", &[0x1000_0000.into()]).map_err(err)?;
+        env.call_method(&activity, "startActivity", "(Landroid/content/Intent;)V", &[(&intent).into()]).map_err(err)?;
+        std::mem::forget(activity); // owned by android-activity
+        Ok(())
     }
 }

@@ -36,6 +36,8 @@ struct SourceDialog {
     kick: String,
     tiktok: String,
     focus: bool,
+    /// First start: show the welcome text.
+    welcome: bool,
 }
 
 struct UserCard {
@@ -43,6 +45,8 @@ struct UserCard {
     entries: Vec<Entry>,
     tab: usize,
     split: usize,
+    /// Twitch profile, filled in by a background request.
+    profile: Arc<std::sync::Mutex<Option<crate::twitch::api::Profile>>>,
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -51,6 +55,7 @@ enum Page {
     Appearance,
     Highlights,
     Behavior,
+    Overlay,
     About,
 }
 
@@ -64,6 +69,8 @@ pub struct App {
     readers: HashMap<Source, Box<dyn std::any::Any>>,
     /// Euler key the running TikTok readers use; a changed key restarts them.
     applied_euler_key: String,
+    overlay: crate::overlay::Overlay,
+    overlay_error: Option<String>,
     joined: HashSet<String>,
     tx: Sender<Event>,
     rx: Receiver<Event>,
@@ -74,6 +81,7 @@ pub struct App {
     style_gen: u64,
     colors: HashMap<String, Color32>,
     statuses: HashMap<Source, (String, bool)>,
+    viewers: HashMap<Source, u64>,
     mod_channels: HashSet<String>,
     live: HashMap<String, (String, u64, String)>,
     dialog: Option<SourceDialog>,
@@ -83,6 +91,9 @@ pub struct App {
     toast: Option<(String, f64)>,
     update: Option<UpdateInfo>,
     updating: bool,
+    /// Version that is downloaded and checked, ready for an instant restart.
+    update_ready: Option<String>,
+    update_preparing: bool,
     cjk: bool,
     save_at: Option<f64>,
     login_busy: bool,
@@ -149,6 +160,8 @@ impl App {
             twitch,
             readers: HashMap::new(),
             applied_euler_key: settings.euler_api_key.clone(),
+            overlay: crate::overlay::Overlay::default(),
+            overlay_error: None,
             joined: HashSet::new(),
             tx,
             rx,
@@ -159,6 +172,7 @@ impl App {
             style_gen: 1,
             colors: HashMap::new(),
             statuses: HashMap::new(),
+            viewers: HashMap::new(),
             mod_channels: HashSet::new(),
             live: HashMap::new(),
             dialog: None,
@@ -166,8 +180,18 @@ impl App {
             settings_open: false,
             page: Page::Accounts,
             toast: None,
-            update: None,
+            // FLOPPA_TEST_UPDATE=1 shows the update bar without a real update (for testing the layout)
+            update: std::env::var_os("FLOPPA_TEST_UPDATE").map(|_| UpdateInfo {
+                version: "9.9.9".into(),
+                sha256: String::new(),
+                file: String::new(),
+                notes: "Kick and TikTok LIVE chat: add them to any split next to Twitch and YouTube. A long note to test cutting off.".into(),
+                linux: None,
+                android: None,
+            }),
             updating: false,
+            update_ready: None,
+            update_preparing: false,
             cjk: false,
             save_at: None,
             login_busy: false,
@@ -204,6 +228,12 @@ impl App {
         app.selected = app.selected.min(app.tabs.len() - 1);
         app.update_highlights();
         app.sync_sources();
+        if app.settings.first_start {
+            app.open_dialog(DialogTarget::NewSplit(0));
+            if let Some(d) = &mut app.dialog {
+                d.welcome = true;
+            }
+        }
         if std::env::args().any(|a| a == "--after-update") {
             app.toast(&ctx, format!("Updated to {}. {}", crate::update::VERSION, crate::update::WHATS_NEW));
         }
@@ -339,6 +369,9 @@ impl App {
         while let Ok(ev) = self.rx.try_recv() {
             match ev {
                 Event::Message(m) => {
+                    if self.settings.overlay_enabled && self.overlay_wants(&m.source) {
+                        self.overlay.message(&m);
+                    }
                     if !m.user_login.is_empty() {
                         self.colors.insert(m.user_login.clone(), m.color);
                     }
@@ -371,7 +404,8 @@ impl App {
                         }
                     }
                 }
-                Event::ClearUser { ref source, ref text, .. } => {
+                Event::ClearUser { ref source, ref text, ref user_id } => {
+                    self.overlay.clear_user(source, user_id);
                     let msg: MessageRef = Arc::new(crate::model::Message::system(source.clone(), text.clone()));
                     for t in &mut self.tabs {
                         for s in &mut t.splits {
@@ -381,7 +415,8 @@ impl App {
                         }
                     }
                 }
-                Event::Delete { .. } => {
+                Event::Delete { ref source, ref server_id } => {
+                    self.overlay.delete(source, server_id);
                     for t in &mut self.tabs {
                         for s in &mut t.splits {
                             s.apply(&ev);
@@ -389,6 +424,7 @@ impl App {
                     }
                 }
                 Event::ClearChat { source } => {
+                    self.overlay.clear(&source);
                     let msg: MessageRef = Arc::new(crate::model::Message::system(source.clone(), "Chat has been cleared by a moderator."));
                     for t in &mut self.tabs {
                         for s in t.splits.iter_mut().filter(|s| s.has(&source)) {
@@ -400,8 +436,23 @@ impl App {
                     if source.platform != Platform::Twitch && !text.starts_with("Checking") {
                         self.live_changed(ctx, &source, live);
                     }
+                    if !live && source.platform != Platform::Twitch {
+                        self.viewers.remove(&source);
+                    }
                     self.statuses.insert(source, (text, live));
                 }
+                Event::UpdateReady(v) => {
+                    self.update_preparing = false;
+                    self.update_ready = Some(v);
+                }
+                Event::Viewers { source, viewers } => match viewers {
+                    Some(n) => {
+                        self.viewers.insert(source, n);
+                    }
+                    None => {
+                        self.viewers.remove(&source);
+                    }
+                },
                 Event::UserState { channel, color, is_mod, .. } => {
                     if is_mod {
                         self.mod_channels.insert(channel);
@@ -451,7 +502,7 @@ impl App {
                 }
                 Event::UpdateAvailable(info, at_start) => {
                     crate::log::log(format!("update {} available (at start: {at_start}, auto: {})", info.version, self.settings.auto_update));
-                    if at_start && self.settings.auto_update && !self.updating {
+                    if at_start && self.settings.auto_update && !self.updating && !cfg!(target_os = "android") {
                         self.updating = true;
                         self.save_now(ctx);
                         let tx = self.tx.clone();
@@ -462,6 +513,20 @@ impl App {
                             }
                         });
                     } else {
+                        // Download in the background right away, so "Restart now" is instant.
+                        if !cfg!(target_os = "android") && self.update_ready.as_deref() != Some(info.version.as_str()) && !self.update_preparing {
+                            self.update_preparing = true;
+                            let (tx, i2, c) = (self.tx.clone(), info.clone(), ctx.clone());
+                            std::thread::spawn(move || {
+                                match crate::update::prepare(&i2) {
+                                    Ok(()) => {
+                                        let _ = tx.send(Event::UpdateReady(i2.version.clone()));
+                                    }
+                                    Err(e) => crate::log::log(format!("update download failed: {e}")),
+                                }
+                                c.request_repaint();
+                            });
+                        }
                         self.update = Some(info);
                     }
                 }
@@ -469,6 +534,10 @@ impl App {
                     let joined: Vec<String> = self.joined.iter().cloned().collect();
                     for ch in joined {
                         self.live_changed(ctx, &Source::twitch(&ch), map.contains_key(&ch));
+                    }
+                    self.viewers.retain(|s, _| s.platform != Platform::Twitch);
+                    for (ch, (_, n, _)) in &map {
+                        self.viewers.insert(Source::twitch(ch), *n);
                     }
                     self.live = map;
                 }
@@ -613,7 +682,7 @@ impl App {
 
     fn open_dialog(&mut self, target: DialogTarget) {
         let edit = if let DialogTarget::Edit(t, s) = target { Some((t, s)) } else { None };
-        let mut d = SourceDialog { target, twitch: String::new(), youtube: String::new(), kick: String::new(), tiktok: String::new(), focus: true };
+        let mut d = SourceDialog { target, twitch: String::new(), youtube: String::new(), kick: String::new(), tiktok: String::new(), focus: true, welcome: false };
         if let Some((t, s)) = edit {
             if let Some(sp) = self.tabs.get(t).and_then(|t| t.splits.get(s)) {
                 let list = |p: Platform| sp.sources.iter().filter(|s| s.platform == p).map(|s| s.name.clone()).collect::<Vec<_>>().join(", ");
@@ -645,7 +714,7 @@ impl App {
             return t.title.clone();
         }
         if t.splits.is_empty() {
-            return "Empty".into();
+            return "New tab".into();
         }
         t.splits.iter().map(|s| s.title()).collect::<Vec<_>>().join(", ")
     }
@@ -717,12 +786,18 @@ impl App {
                 self.open_dialog(DialogTarget::NewTab);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(6.0);
-                if ui.add(egui::Button::new("Settings").frame(false)).on_hover_text("Ctrl+P").clicked() {
-                    self.settings_open = !self.settings_open;
+                let (r, resp) = ui.allocate_exact_size(vec2(32.0, 28.0), Sense::click());
+                if resp.hovered() || self.settings_open {
+                    ui.painter().rect_filled(r, 0.0, Color32::from_rgb(0x1C, 0x1C, 0x1C));
                 }
-                if let Some(a) = &self.settings.account {
-                    ui.label(egui::RichText::new(&a.login).color(Color32::from_gray(120)).size(12.0));
+                let c = if resp.hovered() || self.settings_open { Color32::WHITE } else { Color32::from_gray(150) };
+                paint_gear(ui.painter(), r.center(), 7.0, c, Color32::from_rgb(0x0E, 0x0E, 0x0E));
+                let tip = match &self.settings.account {
+                    Some(a) => format!("Settings (Ctrl+P)\nLogged in as {}", a.login),
+                    None => "Settings (Ctrl+P)".to_string(),
+                };
+                if resp.on_hover_text(tip).clicked() {
+                    self.settings_open = !self.settings_open;
                 }
             });
         });
@@ -744,15 +819,60 @@ impl App {
 
     fn update_bar(&mut self, ui: &mut Ui) {
         let Some(info) = self.update.clone() else { return };
-        let r = ui.available_rect_before_wrap();
-        ui.painter().rect_filled(Rect::from_min_size(r.min, vec2(r.width(), 30.0)), 0.0, Color32::from_rgb(0x00, 0x4F, 0x6E));
-        ui.horizontal(|ui| {
-            ui.add_space(8.0);
-            ui.label(egui::RichText::new(format!("Version {} is available. {}", info.version, info.notes)).color(Color32::WHITE));
-            if self.updating {
-                ui.label("Downloading...");
-            } else if ui.button("Update now").clicked() {
-                self.updating = true;
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
+        let p = ui.painter_at(r);
+        p.rect_filled(r, 0.0, Color32::from_rgb(0x2B, 0x1F, 0x45));
+        p.rect_filled(Rect::from_min_size(r.left_bottom() - vec2(0.0, 1.0), vec2(r.width(), 1.0)), 0.0, THEME.accent);
+        // buttons from the right, so they never get pushed out of the window
+        let mut x = r.right() - 6.0;
+        let mut clicked = None;
+        let ready = self.update_ready.as_deref() == Some(info.version.as_str());
+        let now_label = if self.updating {
+            "Updating..."
+        } else if ready {
+            "Restart now"
+        } else if self.update_preparing {
+            "Downloading..."
+        } else {
+            "Update now"
+        };
+        for (id, label) in [("later", "Later"), ("now", now_label)] {
+            let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.into(), egui::FontId::proportional(12.0), Color32::WHITE));
+            let br = Rect::from_min_size(pos2(x - g.size().x - 16.0, r.top() + 4.0), vec2(g.size().x + 16.0, 18.0));
+            let resp = ui.interact(br, ui.id().with(("upd", id)), Sense::click());
+            let bg = if id == "now" { THEME.accent } else if resp.hovered() { Color32::from_gray(70) } else { Color32::from_gray(50) };
+            p.rect_filled(br, 3.0, if resp.hovered() && id == "now" { THEME.accent.gamma_multiply(1.2) } else { bg });
+            p.galley(br.center() - g.size() / 2.0, g, Color32::WHITE);
+            if resp.clicked() {
+                clicked = Some(id);
+            }
+            x = br.left() - 6.0;
+        }
+        let text = if ready || cfg!(target_os = "android") {
+            format!("Update {} ready (you have {})", info.version, crate::update::VERSION)
+        } else {
+            format!("Update {} found (you have {})", info.version, crate::update::VERSION)
+        };
+        let mut job = egui::text::LayoutJob::simple_singleline(text, egui::FontId::proportional(12.5), Color32::WHITE);
+        job.wrap = egui::text::TextWrapping::truncate_at_width((x - r.left() - 16.0).max(10.0));
+        let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
+        let tr = Rect::from_min_size(pos2(r.left() + 10.0, r.center().y - g.size().y / 2.0), g.size());
+        p.galley(tr.min, g, Color32::WHITE);
+        ui.interact(tr, ui.id().with("upd_text"), Sense::hover()).on_hover_text(&info.notes);
+        match clicked {
+            Some("now") if !self.updating && ready => {
+                // Already downloaded and checked: swap the files and restart, no waiting.
+                self.save_now(ui.ctx());
+                if let Err(e) = crate::update::install(&info) {
+                    crate::log::log(format!("instant update failed: {e}"));
+                    self.update_ready = None;
+                    let c = ui.ctx().clone();
+                    self.toast(&c, format!("Update failed: {e}"));
+                }
+            }
+            Some("now") if !self.updating => {
+                // Android only opens the download, so the button stays usable.
+                self.updating = !cfg!(target_os = "android");
                 self.save_now(ui.ctx());
                 let tx = self.tx.clone();
                 std::thread::spawn(move || {
@@ -761,10 +881,9 @@ impl App {
                     }
                 });
             }
-            if ui.button("Later").clicked() {
-                self.update = None;
-            }
-        });
+            Some("later") => self.update = None,
+            _ => {}
+        }
     }
 
     fn splits_ui(&mut self, ui: &mut Ui) {
@@ -816,6 +935,8 @@ impl App {
                 colors: &self.colors,
                 statuses: &self.statuses,
                 live: &self.live,
+                viewers: &self.viewers,
+                total_viewers: self.settings.total_viewers,
                 emote_names: &emote_names,
                 alternate: self.settings.alternate_rows,
                 separator: self.settings.separator_lines,
@@ -892,7 +1013,7 @@ impl App {
                     Some(m) => self.open_usercard(m, t, i),
                     None => {
                         if self.tabs[t].splits[i].twitch_channel().is_some() {
-                            let _ = open::that(format!("https://www.twitch.tv/{login}"));
+                            let _ = crate::platform::open_url(format!("https://www.twitch.tv/{login}"));
                         }
                     }
                 }
@@ -1021,7 +1142,17 @@ impl App {
             .filter(|e| e.msg.source == msg.source && ((!msg.user_id.is_empty() && e.msg.user_id == msg.user_id) || e.msg.user_login == msg.user_login))
             .map(|e| Entry::new(e.msg.clone()))
             .collect();
-        self.usercard = Some(UserCard { msg, entries, tab, split });
+        let profile = Arc::new(std::sync::Mutex::new(None));
+        if msg.source.platform == Platform::Twitch && self.settings.account.is_some() {
+            let (p, store, id, login, c) = (profile.clone(), self.store.clone(), msg.user_id.clone(), msg.user_login.clone(), self.ctx.clone());
+            std::thread::spawn(move || {
+                if let Some(info) = crate::twitch::api::profile(&store, &id, &login) {
+                    *p.lock().unwrap() = Some(info);
+                    c.request_repaint();
+                }
+            });
+        }
+        self.usercard = Some(UserCard { msg, entries, tab, split, profile });
     }
 
     fn usercard_ui(&mut self, ctx: &egui::Context) {
@@ -1035,6 +1166,11 @@ impl App {
         let mut unban = false;
         let is_mod = msg.source.platform == Platform::Twitch && self.mod_channels.contains(&msg.source.name);
         let style_gen = self.style_gen + 1000;
+        let profile = card.profile.lock().unwrap().clone();
+        let avatar = profile.as_ref().and_then(|p| p.avatar.clone()).and_then(|u| match self.images.get(&u) {
+            crate::images::Status::Ready(f) => Some(f),
+            _ => None,
+        });
         egui::Window::new(egui::RichText::new(&name).strong())
             .id(egui::Id::unique("usercard"))
             .open(&mut open)
@@ -1043,15 +1179,31 @@ impl App {
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
+                    if let Some(f) = &avatar {
+                        let (r, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
+                        egui::Image::new((f.frames[0].id(), r.size())).corner_radius(28).paint_at(ui, r);
+                    }
+                    ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
                     let c = crate::model::readable(msg.color, THEME.bg);
                     ui.label(egui::RichText::new(&name).color(c).size(18.0).strong());
                     let (r, _) = ui.allocate_exact_size(vec2(26.0, 16.0), Sense::hover());
                     ui.painter().rect_filled(r, 2.0, msg.source.platform.color());
                     ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, msg.source.platform.tag(), egui::FontId::new(10.0, egui::FontFamily::Name("bold".into())), msg.source.platform.tag_text());
                 });
+                if let Some(p) = &profile {
+                    if let Some(n) = p.followers {
+                        ui.label(egui::RichText::new(format!("{n} followers")).color(THEME.text).size(13.0));
+                    }
+                    if let Some(d) = &p.created {
+                        ui.label(egui::RichText::new(format!("Joined Twitch on {d}")).color(THEME.system).size(12.0));
+                    }
+                }
                 if !msg.user_id.is_empty() {
                     ui.label(egui::RichText::new(format!("ID: {}", msg.user_id)).color(THEME.system).size(11.0));
                 }
+                    });
+                });
                 ui.horizontal_wrapped(|ui| {
                     let plain = name.split(" (").next().unwrap_or("").to_string();
                     if ui.button("Open channel").clicked() {
@@ -1061,7 +1213,7 @@ impl App {
                             Platform::Kick => format!("https://kick.com/{}", msg.user_login),
                             Platform::TikTok => format!("https://www.tiktok.com/@{}", msg.user_login),
                         };
-                        let _ = open::that(url);
+                        let _ = crate::platform::open_url(url);
                     }
                     if ui.button("Copy name").clicked() {
                         ui.ctx().copy_text(plain.clone());
@@ -1142,6 +1294,7 @@ impl App {
         let mut open = true;
         let mut ok = false;
         let title = match d.target {
+            _ if d.welcome => "Welcome to Floppa StreamChat",
             DialogTarget::Edit(..) => "Change channels",
             _ => "Add channels",
         };
@@ -1152,6 +1305,10 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .default_width(360.0)
             .show(ctx, |ui| {
+                if d.welcome {
+                    ui.label(egui::RichText::new("Which chats do you want to read? Enter your own channel, or any streamer you watch.").strong());
+                    ui.add_space(2.0);
+                }
                 ui.label("Fill in any of the chats below. Everything you add is merged into one chat.");
                 ui.add_space(6.0);
                 ui.label(egui::RichText::new("Twitch channel").strong());
@@ -1185,6 +1342,14 @@ impl App {
                 ui.horizontal(|ui| {
                     if ui.button("  OK  ").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                         ok = true;
+                    }
+                    if d.welcome {
+                        ui.add_space(8.0);
+                        if ui.link("Just looking? Try it with KianFloppa's chat").on_hover_text("The developer's own Twitch and YouTube chat").clicked() {
+                            d.twitch = "kianfloppa".into();
+                            d.youtube = "@KianFloppa".into();
+                            ok = true;
+                        }
                     }
                 });
             });
@@ -1285,8 +1450,12 @@ impl App {
                             (Page::Appearance, "Appearance"),
                             (Page::Highlights, "Highlights"),
                             (Page::Behavior, "Behavior"),
+                            (Page::Overlay, "OBS overlay"),
                             (Page::About, "About"),
                         ] {
+                            if p == Page::Overlay && cfg!(target_os = "android") {
+                                continue;
+                            }
                             if ui.selectable_label(self.page == p, label).clicked() {
                                 self.page = p;
                             }
@@ -1300,6 +1469,7 @@ impl App {
                             Page::Appearance => self.page_appearance(ui),
                             Page::Highlights => self.page_highlights(ui),
                             Page::Behavior => self.page_behavior(ui),
+                            Page::Overlay => self.page_overlay(ui),
                             Page::About => page_about(ui),
                         });
                     });
@@ -1315,6 +1485,115 @@ impl App {
             }));
             self.mark_dirty();
         }
+    }
+
+    /// Start the overlay server when it is switched on (port errors are shown on its page).
+    fn ensure_overlay(&mut self) {
+        if self.settings.overlay_enabled && !cfg!(target_os = "android") && self.overlay.port().is_none() && self.overlay_error.is_none() {
+            self.overlay_error = self.overlay.start(self.settings.overlay_port).err();
+            if let Some(e) = &self.overlay_error {
+                crate::log::log(format!("overlay: {e}"));
+            }
+        }
+    }
+
+    fn overlay_wants(&self, source: &Source) -> bool {
+        match usize::try_from(self.settings.overlay_tab) {
+            Ok(i) => self.tabs.get(i).is_some_and(|t| t.splits.iter().any(|s| s.has(source))),
+            Err(_) => true,
+        }
+    }
+
+    fn overlay_url(&self, demo: bool) -> String {
+        let s = &self.settings;
+        let port = self.overlay.port().unwrap_or(s.overlay_port);
+        let mut url = format!("http://localhost:{port}/?fade={}&size={}&font={}&shadow={}", s.overlay_fade, s.overlay_size, s.overlay_font, s.overlay_shadow);
+        if !s.overlay_tags {
+            url.push_str("&tags=0");
+        }
+        if !s.overlay_badges {
+            url.push_str("&badges=0");
+        }
+        if s.overlay_hide_bots {
+            url.push_str("&bots=0");
+        }
+        if demo {
+            url.push_str("&demo=1");
+        }
+        url
+    }
+
+    fn page_overlay(&mut self, ui: &mut Ui) {
+        ui.heading("Chat overlay for OBS");
+        ui.label(egui::RichText::new(
+            "Shows the merged chat on your stream. In OBS add a Browser source, paste the link below as its URL, and set the size (for example 600 x 1000). The background is transparent.",
+        )
+        .color(THEME.system));
+        ui.add_space(6.0);
+        ui.checkbox(&mut self.settings.overlay_enabled, "Overlay on");
+        self.ensure_overlay();
+        if let Some(e) = &self.overlay_error {
+            ui.label(egui::RichText::new(format!("Could not start the overlay ({e}). Another program uses this port; pick another one below and restart the app.")).color(Color32::from_rgb(0xFF, 0x80, 0x80)));
+        } else if self.settings.overlay_enabled {
+            let n = self.overlay.viewers();
+            ui.label(egui::RichText::new(format!("Running. {n} overlay page{} connected.", if n == 1 { "" } else { "s" })).color(THEME.system));
+        }
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new("Link for the OBS browser source").strong());
+        let url = self.overlay_url(false);
+        ui.horizontal(|ui| {
+            let mut shown = url.clone();
+            ui.add(egui::TextEdit::singleline(&mut shown).desired_width(330.0));
+            if ui.button("Copy").clicked() {
+                ui.ctx().copy_text(url.clone());
+                let c = ui.ctx().clone();
+                self.toast(&c, "Overlay link copied");
+            }
+        });
+        if ui.button("Open preview in browser").clicked() {
+            let _ = crate::platform::open_url(self.overlay_url(true));
+        }
+        ui.add_space(10.0);
+        ui.label(egui::RichText::new("Look").strong());
+        let s = &mut self.settings;
+        let tab_names: Vec<String> = self.tabs.iter().map(Self::tab_title).collect();
+        let current = usize::try_from(s.overlay_tab).ok().and_then(|i| tab_names.get(i).cloned()).unwrap_or_else(|| "All tabs".into());
+        egui::ComboBox::from_label("Chats shown").selected_text(current).show_ui(ui, |ui| {
+            ui.selectable_value(&mut s.overlay_tab, -1, "All tabs");
+            for (i, n) in tab_names.iter().enumerate() {
+                ui.selectable_value(&mut s.overlay_tab, i as i32, format!("Tab: {n}"));
+            }
+        });
+        ui.add(egui::Slider::new(&mut s.overlay_fade, 0..=300).text("Fade out after seconds (0 = never)"));
+        egui::ComboBox::from_label("Size").selected_text(["Small", "Medium", "Large"][(s.overlay_size.clamp(1, 3) - 1) as usize]).show_ui(ui, |ui| {
+            ui.selectable_value(&mut s.overlay_size, 1, "Small");
+            ui.selectable_value(&mut s.overlay_size, 2, "Medium");
+            ui.selectable_value(&mut s.overlay_size, 3, "Large");
+        });
+        const FONTS: [&str; 12] = [
+            "Baloo Tammudu", "Segoe UI", "Roboto", "Lato", "Noto Sans", "Source Code Pro", "Impact", "Comfortaa", "Dancing Script", "Indie Flower", "Open Sans", "Alsina",
+        ];
+        let fname = FONTS.get((s.overlay_font as usize).wrapping_sub(1)).copied().unwrap_or("Default");
+        egui::ComboBox::from_label("Font").selected_text(fname).show_ui(ui, |ui| {
+            for (i, f) in FONTS.iter().enumerate() {
+                ui.selectable_value(&mut s.overlay_font, i as u8 + 1, *f);
+            }
+        });
+        egui::ComboBox::from_label("Shadow").selected_text(["None", "Small", "Medium", "Large"][s.overlay_shadow.min(3) as usize]).show_ui(ui, |ui| {
+            for (i, n) in ["None", "Small", "Medium", "Large"].iter().enumerate() {
+                ui.selectable_value(&mut s.overlay_shadow, i as u8, *n);
+            }
+        });
+        ui.checkbox(&mut s.overlay_tags, "Show platform tags (TW, YT, KK, TT)");
+        ui.checkbox(&mut s.overlay_badges, "Show badges");
+        ui.checkbox(&mut s.overlay_hide_bots, "Hide common bots (Nightbot, StreamElements, ...)");
+        ui.add_space(6.0);
+        ui.label(egui::RichText::new("Changing the look changes the link: copy it again and paste it into OBS. The same link options as ChatIS work (fade, size, font, shadow).").size(11.0).color(THEME.system));
+        ui.horizontal(|ui| {
+            ui.label("Port");
+            ui.add(egui::DragValue::new(&mut s.overlay_port).range(1024..=65535));
+            ui.label(egui::RichText::new("(after a change: restart the app)").size(11.0).color(THEME.system));
+        });
     }
 
     fn page_accounts(&mut self, ui: &mut Ui) {
@@ -1362,7 +1641,7 @@ impl App {
                     ui.add(egui::TextEdit::singleline(&mut self.settings.twitch_client_id).desired_width(260.0));
                 });
                 if ui.link("Open dev.twitch.tv").clicked() {
-                    let _ = open::that("https://dev.twitch.tv/console/apps/create");
+                    let _ = crate::platform::open_url("https://dev.twitch.tv/console/apps/create");
                 }
             });
             ui.add_space(10.0);
@@ -1398,7 +1677,7 @@ impl App {
             }
         });
         if ui.link("Open eulerstream.com").clicked() {
-            let _ = open::that("https://www.eulerstream.com/");
+            let _ = crate::platform::open_url("https://www.eulerstream.com/");
         }
     }
 
@@ -1421,6 +1700,8 @@ impl App {
         ui.checkbox(&mut s.bold_usernames, "Bold usernames");
         ui.checkbox(&mut s.readable_colors, "Make dark name colors readable");
         ui.checkbox(&mut s.alternate_rows, "Alternate message backgrounds");
+        ui.checkbox(&mut s.total_viewers, "Add up the viewers of all platforms in a split (one total)");
+        ui.checkbox(&mut s.slow_background, "Slower emote animations while the window is in the background (less GPU use while gaming)");
         ui.checkbox(&mut s.separator_lines, "Lines between messages");
         ui.heading("Emotes");
         ui.checkbox(&mut s.animate_emotes, "Animate emotes");
@@ -1534,13 +1815,13 @@ fn page_about(ui: &mut Ui) {
     ui.label("Twitch and YouTube chat in one window, written in Rust.");
     ui.add_space(6.0);
     if ui.link("Source code and docs on GitHub").clicked() {
-        let _ = open::that("https://github.com/KianFloppa/floppa-streamchat");
+        let _ = crate::platform::open_url("https://github.com/KianFloppa/floppa-streamchat");
     }
     if ui.link("Open log file").clicked() {
-        let _ = open::that(crate::log::path());
+        let _ = crate::platform::open_url(crate::log::path());
     }
     if ui.link("Open settings folder").clicked() {
-        let _ = open::that(crate::settings::config_dir());
+        let _ = crate::platform::open_url(crate::settings::config_dir());
     }
 }
 
@@ -1568,6 +1849,8 @@ thread_local! {
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.ensure_overlay();
+        crate::images::set_background(self.settings.slow_background && !ctx.input(|i| i.focused));
         if std::env::var_os("FLOPPA_DEBUG").is_some() {
             DEBUG_FRAMES.with(|f| {
                 let (n, t) = f.get();
@@ -1622,14 +1905,19 @@ impl eframe::App for App {
                 }
             }
         }
+        // Phones: keep the tab bar, chat input and buttons away from the rounded screen corners.
+        let side = if cfg!(target_os = "android") { 10 } else { 0 };
+        let bottom = if cfg!(target_os = "android") { 14 } else { 0 };
         egui::Panel::top("tabs")
             .exact_size(28.0)
-            .frame(egui::Frame::new().fill(Color32::from_rgb(0x0E, 0x0E, 0x0E)))
+            .frame(egui::Frame::new().fill(Color32::from_rgb(0x0E, 0x0E, 0x0E)).inner_margin(egui::Margin::symmetric(side, 0)))
             .show(ui, |ui| self.tab_bar(ui));
         if self.update.is_some() {
-            egui::Panel::top("update").exact_size(30.0).frame(egui::Frame::new()).show(ui, |ui| self.update_bar(ui));
+            egui::Panel::top("update").exact_size(26.0).frame(egui::Frame::new()).show(ui, |ui| self.update_bar(ui));
         }
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(THEME.bg)).show(ui, |ui| self.splits_ui(ui));
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(THEME.bg).inner_margin(egui::Margin { left: side, right: side, top: 0, bottom }))
+            .show(ui, |ui| self.splits_ui(ui));
         self.dialog_ui(&ctx);
         self.usercard_ui(&ctx);
         self.picker_ui(&ctx);
@@ -1678,4 +1966,15 @@ impl eframe::App for App {
     fn persist_egui_memory(&self) -> bool {
         false
     }
+}
+
+/// Gear icon drawn with shapes (no font glyphs): 8 teeth, a ring and a hole.
+fn paint_gear(p: &egui::Painter, c: egui::Pos2, r: f32, color: Color32, bg: Color32) {
+    for i in 0..8 {
+        let a = i as f32 * std::f32::consts::TAU / 8.0;
+        let d = vec2(a.cos(), a.sin());
+        p.line_segment([c + d * (r * 0.55), c + d * (r * 1.12)], egui::Stroke::new(r * 0.42, color));
+    }
+    p.circle_filled(c, r * 0.82, color);
+    p.circle_filled(c, r * 0.36, bg);
 }

@@ -31,6 +31,9 @@ pub struct TabConfig {
 #[serde(default)]
 pub struct Settings {
     pub tabs: Vec<TabConfig>,
+    /// True when there was no settings file yet (first start): the app shows its welcome window.
+    #[serde(skip)]
+    pub first_start: bool,
     pub selected_tab: usize,
     pub account: Option<Account>,
     pub twitch_client_id: String,
@@ -46,6 +49,12 @@ pub struct Settings {
     pub show_badges: bool,
     pub show_platform_tags: bool,
     pub alternate_rows: bool,
+    /// Split header: one total of the viewers of all live chats in the split, instead of a count per chat.
+    #[serde(default = "yes")]
+    pub total_viewers: bool,
+    /// Animations at 12.5 fps instead of 25 while the window isn't focused (less GPU while gaming).
+    #[serde(default = "yes")]
+    pub slow_background: bool,
     pub separator_lines: bool,
     pub animate_emotes: bool,
     pub bold_usernames: bool,
@@ -64,6 +73,19 @@ pub struct Settings {
     pub notify_live: bool,
     pub auto_update: bool,
     pub always_on_top: bool,
+
+    // OBS overlay
+    pub overlay_enabled: bool,
+    pub overlay_port: u16,
+    /// -1 = chats of every tab, otherwise only the chats of this tab
+    pub overlay_tab: i32,
+    pub overlay_fade: u32,
+    pub overlay_size: u8,
+    pub overlay_font: u8,
+    pub overlay_shadow: u8,
+    pub overlay_tags: bool,
+    pub overlay_badges: bool,
+    pub overlay_hide_bots: bool,
     /// "auto" (DirectX/Vulkan through wgpu, OpenGL if that fails) or "opengl".
     pub renderer: String,
 
@@ -76,10 +98,9 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            tabs: vec![TabConfig {
-                title: String::new(),
-                splits: vec![SplitConfig { sources: vec![Source::twitch("kianfloppa"), Source::youtube("@KianFloppa")], weight: 1.0 }],
-            }],
+            // New users start with one empty tab and pick their own chats in the welcome window.
+            tabs: vec![TabConfig { title: String::new(), splits: Vec::new() }],
+            first_start: false,
             selected_tab: 0,
             account: None,
             twitch_client_id: String::new(),
@@ -92,6 +113,8 @@ impl Default for Settings {
             show_badges: true,
             show_platform_tags: true,
             alternate_rows: false,
+            total_viewers: true,
+            slow_background: true,
             separator_lines: false,
             animate_emotes: true,
             bold_usernames: true,
@@ -108,6 +131,16 @@ impl Default for Settings {
             notify_live: true,
             auto_update: true,
             always_on_top: false,
+            overlay_enabled: true,
+            overlay_port: crate::overlay::DEFAULT_PORT,
+            overlay_tab: -1,
+            overlay_fade: 30,
+            overlay_size: 3,
+            overlay_font: 11,
+            overlay_shadow: 1,
+            overlay_tags: true,
+            overlay_badges: true,
+            overlay_hide_bots: false,
             renderer: "auto".into(),
             window_size: None,
             window_rect_px: None,
@@ -116,7 +149,17 @@ impl Default for Settings {
     }
 }
 
+static DATA_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Android: the app's private storage (set at start); desktop systems use APPDATA / ~/.config.
+pub fn set_data_dir(dir: PathBuf) {
+    let _ = DATA_DIR.set(dir);
+}
+
 pub fn config_dir() -> PathBuf {
+    if let Some(d) = DATA_DIR.get() {
+        return d.join("FloppaStreamChat");
+    }
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
@@ -125,6 +168,9 @@ pub fn config_dir() -> PathBuf {
 }
 
 pub fn cache_dir() -> PathBuf {
+    if let Some(d) = DATA_DIR.get() {
+        return d.join("FloppaStreamChat").join("images");
+    }
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
@@ -135,10 +181,10 @@ pub fn cache_dir() -> PathBuf {
 impl Settings {
     pub fn load() -> Self {
         let path = config_dir().join("settings.json");
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        match std::fs::read_to_string(path) {
+            Ok(s) => serde_json::from_str(&s).unwrap_or_default(),
+            Err(_) => Settings { first_start: true, ..Default::default() },
+        }
     }
 
     pub fn save(&self) {
@@ -152,4 +198,8 @@ impl Settings {
             }
         }
     }
+}
+
+fn yes() -> bool {
+    true
 }

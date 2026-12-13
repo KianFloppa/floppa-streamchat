@@ -9,16 +9,26 @@ cargo test --release --target x86_64-unknown-linux-gnu --quiet
 # no emoji or symbol glyphs in the app's UI text (same rule as the other KianFloppa apps)
 python3 tools/glyph_check.py
 cargo build --release --target x86_64-pc-windows-gnu
+# Linux: built against glibc 2.28 with zig (pip install ziglang; cargo install cargo-zigbuild),
+# so one file runs on Ubuntu 20.04+, Debian 10+, Fedora, Arch, SteamOS. GUI libraries load at runtime.
+cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.28
 VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
 mkdir -p updates
 cp target/x86_64-pc-windows-gnu/release/FloppaStreamChat.exe updates/FloppaStreamChat.exe
+cp target/x86_64-unknown-linux-gnu/release/FloppaStreamChat updates/FloppaStreamChat-linux-x86_64
+# Android APK, signed with the release key (kept outside the repo, see tools/build_apk.sh)
+./tools/build_apk.sh
+ASHA=$(sha256sum updates/FloppaStreamChat.apk | cut -d' ' -f1)
 SHA=$(sha256sum updates/FloppaStreamChat.exe | cut -d' ' -f1)
+LSHA=$(sha256sum updates/FloppaStreamChat-linux-x86_64 | cut -d' ' -f1)
 NOTES=${1:-""}
 DATE=$(TZ=Europe/Berlin date +%F)
-python3 - "$VER" "$SHA" "$NOTES" "$DATE" <<'PY'
+python3 - "$VER" "$SHA" "$NOTES" "$DATE" "$LSHA" "$ASHA" <<'PY'
 import json, sys, os
-v, sha, notes, date = sys.argv[1:5]
-json.dump({"version": v, "sha256": sha, "file": "FloppaStreamChat.exe", "notes": notes, "date": date}, open("updates/version.json", "w"), indent=2)
+v, sha, notes, date, lsha, asha = sys.argv[1:7]
+json.dump({"version": v, "sha256": sha, "file": "FloppaStreamChat.exe", "notes": notes, "date": date,
+           "linux": {"file": "FloppaStreamChat-linux-x86_64", "sha256": lsha},
+           "android": {"file": "FloppaStreamChat.apk", "sha256": asha}}, open("updates/version.json", "w"), indent=2)
 path = "updates/changelog.json"
 log = json.load(open(path)) if os.path.exists(path) else []
 log = [e for e in log if e.get("version") != v]

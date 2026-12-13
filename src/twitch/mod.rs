@@ -100,7 +100,15 @@ pub fn parse_line(line: &str) -> Option<IrcMsg<'_>> {
     };
     let mut parts = head.split(' ').filter(|s| !s.is_empty());
     let command = parts.next()?;
-    Some(IrcMsg { tags, nick, command, params: parts.collect(), trailing })
+    let mut params: Vec<&str> = parts.collect();
+    // The last parameter may come without the ':' when it is a single word
+    // ("PRIVMSG #chan gg"); it is the same trailing text either way.
+    let trailing = match trailing {
+        Some(t) => Some(t),
+        None if params.len() >= 2 => params.pop(),
+        None => None,
+    };
+    Some(IrcMsg { tags, nick, command, params, trailing })
 }
 
 // ---------------------------------------------------------------- message building
@@ -573,5 +581,21 @@ fn fmt_duration(s: u64) -> String {
         60..=3599 => format!("{}m", s / 60),
         3600..=86399 => format!("{}h", s / 3600),
         _ => format!("{}d", s / 86400),
+    }
+}
+
+#[cfg(test)]
+mod parse_tests {
+    use super::parse_line;
+    #[test]
+    fn single_word_without_colon() {
+        let m = parse_line("@id=1 :a!a@a.tmi.twitch.tv PRIVMSG #kaicenat Kaaaai").unwrap();
+        assert_eq!(m.params, vec!["#kaicenat"]);
+        assert_eq!(m.trailing, Some("Kaaaai"));
+        let m = parse_line(":a!a@a.tmi.twitch.tv PRIVMSG #kaicenat :two words").unwrap();
+        assert_eq!(m.trailing, Some("two words"));
+        let m = parse_line(":tmi.twitch.tv ROOMSTATE #kaicenat").unwrap();
+        assert_eq!(m.params, vec!["#kaicenat"]);
+        assert_eq!(m.trailing, None);
     }
 }

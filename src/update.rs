@@ -17,7 +17,7 @@ use std::time::Duration;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BASE: &str = "https://floppastreamchat.pages.dev";
 /// Shown once after the app updated itself.
-pub const WHATS_NEW: &str = "Kick and TikTok LIVE chat: add them to any split next to Twitch and YouTube.";
+pub const WHATS_NEW: &str = "New: chat overlay for OBS with every platform in one chat. Settings, OBS overlay.";
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct UpdateInfo {
@@ -26,6 +26,18 @@ pub struct UpdateInfo {
     pub file: String,
     #[serde(default)]
     pub notes: String,
+    /// Linux build (file name + hash); "file"/"sha256" above stay the Windows exe for older versions.
+    #[serde(default)]
+    pub linux: Option<PlatformFile>,
+    /// Android APK: "Update now" opens its download, Android's installer does the rest.
+    #[serde(default)]
+    pub android: Option<PlatformFile>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct PlatformFile {
+    pub file: String,
+    pub sha256: String,
 }
 
 fn parse(v: &str) -> Vec<u64> {
@@ -39,7 +51,16 @@ pub fn is_newer(remote: &str, local: &str) -> bool {
 pub fn check() -> Result<Option<UpdateInfo>, String> {
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let v = crate::net::get_json(&format!("{BASE}/version.json?t={t}"), &[])?;
-    let info: UpdateInfo = serde_json::from_value(v).map_err(|e| e.to_string())?;
+    #[allow(unused_mut)]
+    let mut info: UpdateInfo = serde_json::from_value(v).map_err(|e| e.to_string())?;
+    #[cfg(not(windows))]
+    {
+        // Non-Windows builds update from their own file; no file for this system means no update yet.
+        let own = if cfg!(target_os = "android") { info.android.clone() } else { info.linux.clone() };
+        let Some(l) = own else { return Ok(None) };
+        info.file = l.file;
+        info.sha256 = l.sha256;
+    }
     Ok(if is_newer(&info.version, VERSION) { Some(info) } else { None })
 }
 
@@ -71,27 +92,68 @@ fn exe_path() -> Result<PathBuf, String> {
 }
 
 /// Download, verify and swap in the new exe, then restart.
+/// Download, check and update right away (used at start and when nothing was prepared).
 pub fn apply(info: &UpdateInfo) -> Result<(), String> {
+    if cfg!(target_os = "android") {
+        // Apps can't replace themselves on Android: open the new APK, Android asks to install it.
+        check_name(info)?;
+        return crate::platform::open_url(format!("{BASE}/{}", info.file)).map_err(|e| e.to_string());
+    }
+    prepare(info)?;
+    install(info)
+}
+
+fn check_name(info: &UpdateInfo) -> Result<(), String> {
     if info.file.contains('/') || info.file.contains('\\') || info.file.contains("..") {
         return Err("bad file name in version.json".into());
     }
+    Ok(())
+}
+
+fn sha_hex(data: &[u8]) -> String {
+    Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Download and check the new version in the background and keep it next to the program,
+/// so "Restart now" only has to swap two files.
+pub fn prepare(info: &UpdateInfo) -> Result<(), String> {
+    check_name(info)?;
+    let exe = exe_path()?;
+    let (new, _) = side_files(&exe);
+    if std::fs::read(&new).is_ok_and(|d| sha_hex(&d).eq_ignore_ascii_case(info.sha256.trim())) {
+        return Ok(()); // already downloaded
+    }
     let data = crate::net::get_bytes(&format!("{BASE}/{}", info.file))?;
-    let hex: String = Sha256::digest(&data).iter().map(|b| format!("{b:02x}")).collect();
-    if !hex.eq_ignore_ascii_case(info.sha256.trim()) {
+    if !sha_hex(&data).eq_ignore_ascii_case(info.sha256.trim()) {
         return Err("download check failed (hash mismatch), nothing was changed".into());
     }
-    if data.len() < 1 << 20 || &data[..2] != b"MZ" {
-        return Err("download is not a valid exe, nothing was changed".into());
+    let magic: &[u8] = if cfg!(windows) { b"MZ" } else { b"\x7fELF" };
+    if data.len() < 1 << 20 || !data.starts_with(magic) {
+        return Err("download is not a valid program file, nothing was changed".into());
     }
-    let exe = exe_path()?;
-    let new = exe.with_extension("new.exe");
-    let old = exe.with_extension("old.exe");
     std::fs::write(&new, &data).map_err(|e| format!("could not save the update: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755));
+    }
+    crate::log::log(format!("update {} downloaded and checked", info.version));
+    Ok(())
+}
+
+/// Swap in the prepared version and restart (a fraction of a second).
+pub fn install(info: &UpdateInfo) -> Result<(), String> {
+    let exe = exe_path()?;
+    let (new, old) = side_files(&exe);
+    // Never install a file that doesn't match what version.json promised.
+    if !std::fs::read(&new).is_ok_and(|d| sha_hex(&d).eq_ignore_ascii_case(info.sha256.trim())) {
+        return Err("the downloaded update is missing or damaged".into());
+    }
     let _ = std::fs::remove_file(&old);
-    std::fs::rename(&exe, &old).map_err(|e| format!("could not replace the exe: {e}"))?;
+    std::fs::rename(&exe, &old).map_err(|e| format!("could not replace the program: {e}"))?;
     if let Err(e) = std::fs::rename(&new, &exe) {
         let _ = std::fs::rename(&old, &exe);
-        return Err(format!("could not replace the exe: {e}"));
+        return Err(format!("could not replace the program: {e}"));
     }
     crate::log::log(format!("updated to {}, restarting", info.version));
     if let Err(e) = std::process::Command::new(&exe).arg("--after-update").spawn() {
@@ -100,10 +162,20 @@ pub fn apply(info: &UpdateInfo) -> Result<(), String> {
     std::process::exit(0);
 }
 
+/// Where the downloaded and the previous version are kept during an update.
+fn side_files(exe: &std::path::Path) -> (PathBuf, PathBuf) {
+    if cfg!(windows) {
+        (exe.with_extension("new.exe"), exe.with_extension("old.exe"))
+    } else {
+        let s = exe.as_os_str().to_string_lossy();
+        (PathBuf::from(format!("{s}.new")), PathBuf::from(format!("{s}.old")))
+    }
+}
+
 /// Remove the previous version left over from the last update.
 pub fn cleanup_old() {
     if let Ok(exe) = exe_path() {
-        let old = exe.with_extension("old.exe");
+        let (_, old) = side_files(&exe);
         for _ in 0..20 {
             if !old.exists() || std::fs::remove_file(&old).is_ok() {
                 break;

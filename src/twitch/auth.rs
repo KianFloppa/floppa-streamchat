@@ -88,7 +88,7 @@ fn browser_login(client_id: &str) -> Result<Account, String> {
         crate::net::urlenc(REDIRECT_URI),
         crate::net::urlenc(SCOPES)
     );
-    open::that(&url).map_err(|e| format!("Could not open the browser: {e}"))?;
+    crate::platform::open_url(&url).map_err(|e| format!("Could not open the browser: {e}"))?;
     let deadline = Instant::now() + Duration::from_secs(300);
     while Instant::now() < deadline {
         let (mut stream, _) = match listener.accept() {

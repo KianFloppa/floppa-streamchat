@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Floppa StreamChat overlay</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+html, body { margin: 0; height: 100vh; overflow: hidden; background: transparent; }
+#chat { position: absolute; bottom: 0; left: 0; width: calc(100% - 20px); padding: 10px; overflow: hidden;
+  color: #fff; font-weight: 800; word-break: break-word; font-family: 'Segoe UI', 'Open Sans', sans-serif; }
+.line { transition: opacity .4s ease; }
+.line.out { opacity: 0; }
+.info { display: inline-block; }
+.badge { vertical-align: middle; border-radius: 10%; object-fit: contain; }
+.lbadge { display: inline-block; vertical-align: middle; border-radius: 4px; font-size: .42em; line-height: 1;
+  padding: .32em .4em; text-align: center; font-weight: 800; letter-spacing: .02em; }
+.tag { display: inline-block; vertical-align: middle; border-radius: 4px; font-size: .42em; line-height: 1;
+  padding: .32em .38em; font-weight: 800; letter-spacing: .03em; }
+.emote { vertical-align: middle; }
+.ec { display: inline-block; position: relative; vertical-align: middle; }
+.ec .zw { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.sys { display: block; font-size: .55em; line-height: 1.5; color: #d9d0ff; }
+.notice .msg { color: #e9e3ff; }
+
+/* sizes, same values as ChatIS size 1-3 */
+.s1 #chat { font-size: 20px; } .s1 .line { line-height: 30px; }
+.s1 .badge, .s1 .lbadge { width: 16px; height: 16px; margin-right: 2px; margin-bottom: 3px; } .s1 .tag { margin-right: 3px; margin-bottom: 3px; }
+.s1 .colon { margin-right: 8px; } .s1 .emote { max-width: 75px; max-height: 25px; margin-right: -3px; }
+.s2 #chat { font-size: 34px; } .s2 .line { line-height: 55px; }
+.s2 .badge { width: 28px; height: 28px; margin-right: 4px; margin-bottom: 6px; } .s2 .tag { margin-right: 6px; margin-bottom: 6px; }
+.s2 .colon { margin-right: 14px; } .s2 .emote { max-width: 128px; max-height: 42px; margin-right: -6px; }
+.s3 #chat { font-size: 48px; } .s3 .line { line-height: 75px; }
+.s3 .badge { width: 40px; height: 40px; margin-right: 5px; margin-bottom: 8px; } .s3 .tag { margin-right: 8px; margin-bottom: 8px; }
+.s3 .colon { margin-right: 20px; } .s3 .emote { max-width: 180px; max-height: 60px; margin-right: -8px; }
+.lbadge { width: auto !important; height: auto !important; }
+/* shadows, same as ChatIS shadow 1-3 */
+.sh1 #chat { filter: drop-shadow(2px 2px .2rem black); }
+.sh2 #chat { filter: drop-shadow(2px 2px .35rem black); }
+.sh3 #chat { filter: drop-shadow(2px 2px .5rem black); }
+</style>
+</head>
+<body>
+<div id="chat"></div>
+<script>
+(function () {
+  "use strict";
+  var q = new URLSearchParams(location.search);
+  function num(k, d) { var v = parseInt(q.get(k), 10); return isNaN(v) ? d : v; }
+  var fade = num("fade", 0), size = num("size", 3), font = num("font", 0), shadow = num("shadow", 0);
+  var showTags = num("tags", 1) !== 0, showBadges = num("badges", 1) !== 0, hideBots = num("bots", 1) === 0;
+  var MAX = 100;
+  // Font list in ChatIS order, so font=11 means the same here.
+  var FONTS = [
+    ["Baloo Tammudu 2", "Baloo+Tammudu+2:wght@400;800"], ["Segoe UI", ""], ["Roboto", "Roboto:wght@400;900"],
+    ["Lato", "Lato:wght@400;900"], ["Noto Sans JP", "Noto+Sans+JP:wght@400;800"], ["Source Code Pro", "Source+Code+Pro:wght@400;800"],
+    ["Impact", ""], ["Comfortaa", "Comfortaa:wght@400;700"], ["Dancing Script", "Dancing+Script:wght@400;700"],
+    ["Indie Flower", "Indie+Flower"], ["Open Sans", "Open+Sans:wght@400;800"], ["Alsina", ""]
+  ];
+  var BOTS = ["nightbot", "streamelements", "streamlabs", "moobot", "fossabot", "wizebot", "botrixoficial", "kicklet", "sery_bot"];
+  document.body.className = "s" + Math.min(3, Math.max(1, size)) + (shadow >= 1 && shadow <= 3 ? " sh" + shadow : "");
+  var chat = document.getElementById("chat");
+  if (q.get("fontCustom")) {
+    chat.style.fontFamily = "'" + q.get("fontCustom").replace(/'/g, "") + "', sans-serif";
+  } else if (font >= 1 && font <= 12) {
+    var f = FONTS[font - 1];
+    if (f[1]) {
+      var l = document.createElement("link");
+      l.rel = "stylesheet";
+      l.href = "https://fonts.googleapis.com/css2?family=" + f[1] + "&display=swap";
+      document.head.appendChild(l);
+    }
+    chat.style.fontFamily = "'" + f[0] + "', sans-serif";
+  }
+
+  // Bigger emote and badge files for the large overlay; falls back to the original if missing.
+  function big(u) {
+    return u
+      .replace(/(cdn\.7tv\.app\/emote\/[^/]+\/)[12]x\.webp$/, "$14x.webp")
+      .replace(/(cdn\.betterttv\.net\/emote\/[^/]+\/)[12]x$/, "$13x")
+      .replace(/(cdn\.frankerfacez\.com\/emote\/\d+\/)[12]$/, "$14")
+      .replace(/(static-cdn\.jtvnw\.net\/emoticons\/v2\/[^/]+\/[^/]+\/dark\/)[12]\.0$/, "$13.0")
+      .replace(/(static-cdn\.jtvnw\.net\/badges\/v1\/[^/]+\/)[12]$/, "$13");
+  }
+  function img(cls, url, alt) {
+    var i = el("img", cls);
+    var b = size >= 2 ? big(url) : url;
+    if (b !== url) i.onerror = function () { i.onerror = null; i.src = url; };
+    i.src = b; i.alt = alt || "";
+    return i;
+  }
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function add(m) {
+    if (hideBots && BOTS.indexOf((m.user || "").toLowerCase()) >= 0) return;
+    var line = el("div", "line" + (m.notice ? " notice" : ""));
+    line.dataset.id = m.id || "";
+    line.dataset.uid = m.uid || "";
+    line.dataset.src = m.src || "";
+    line.dataset.time = Date.now();
+    if (m.sys) line.appendChild(el("span", "sys", m.sys));
+    var hasBody = m.parts && m.parts.length;
+    if (m.name && (hasBody || !m.sys)) {
+      var info = el("span", "info");
+      if (showTags && m.tag) {
+        var t = el("span", "tag", m.tag);
+        t.style.background = m.tagBg; t.style.color = m.tagFg;
+        info.appendChild(t);
+      }
+      if (showBadges) (m.badges || []).forEach(function (b) {
+        if (b.u) info.appendChild(img("badge", b.u, ""));
+        else if (b.l) { var s = el("span", "lbadge badge", b.l); s.style.background = b.c; info.appendChild(s); }
+      });
+      var name = el("span", "name", m.name);
+      name.style.color = m.color;
+      info.appendChild(name);
+      line.appendChild(info);
+      if (hasBody) line.appendChild(el("span", "colon", m.me ? " " : ":"));
+    }
+    if (hasBody) {
+      var msg = el("span", "msg");
+      if (m.me) msg.style.color = m.color;
+      var glue = false, lastEmote = null;
+      m.parts.forEach(function (p) {
+        if (p.g) { glue = true; return; }
+        if (!glue && msg.childNodes.length) msg.appendChild(document.createTextNode(" "));
+        glue = false;
+        if (p.e) {
+          var im = img("emote", p.e, p.n);
+          if (p.z && lastEmote) { im.className = "emote zw"; lastEmote.appendChild(im); return; }
+          var c = el("span", "ec"); c.appendChild(im); msg.appendChild(c); lastEmote = c;
+        } else {
+          msg.appendChild(document.createTextNode(p.t)); lastEmote = null;
+        }
+      });
+      line.appendChild(msg);
+    }
+    chat.appendChild(line);
+    while (chat.children.length > MAX) chat.removeChild(chat.firstChild);
+  }
+
+  function removeWhere(fn) {
+    Array.prototype.slice.call(chat.children).forEach(function (l) { if (fn(l)) l.remove(); });
+  }
+
+  function handle(d) {
+    if (d.del) return removeWhere(function (l) { return l.dataset.id === d.del && l.dataset.src === d.src; });
+    if (d.clearUser) return removeWhere(function (l) { return l.dataset.uid === d.clearUser && l.dataset.src === d.src; });
+    if (d.clear) return removeWhere(function (l) { return l.dataset.src === d.clear; });
+    add(d);
+  }
+
+  if (fade > 0) setInterval(function () {
+    var now = Date.now();
+    Array.prototype.forEach.call(chat.children, function (l) {
+      if (!l.classList.contains("out") && now - l.dataset.time >= fade * 1000) {
+        l.classList.add("out");
+        setTimeout(function () { l.remove(); }, 450);
+      }
+    });
+  }, 200);
+
+  if (q.get("demo") === "1") {
+    var demo = [
+      {tag: "TW", tagBg: "#9146ff", tagFg: "#ffffff", name: "pixel_otter", color: "#ff7f50", badges: [{l: "MOD", c: "#2f9e44"}], parts: [{t: "that"}, {t: "clutch"}, {t: "was"}, {t: "clean"}]},
+      {tag: "YT", tagBg: "#e51a1a", tagFg: "#ffffff", name: "Mara Lindqvist", color: "#7fd1ff", badges: [], parts: [{t: "hello"}, {t: "from"}, {t: "YouTube!"}]},
+      {tag: "KK", tagBg: "#53fc18", tagFg: "#101010", name: "sleepyfrog_", color: "#c18cff", badges: [{l: "SUB", c: "#2e8b57"}], parts: [{t: "gg"}, {t: "from"}, {t: "kick"}]},
+      {tag: "TT", tagBg: "#25f4ee", tagFg: "#101010", name: "nightowl88", color: "#ffd54f", badges: [], parts: [{t: "watching"}, {t: "on"}, {t: "tiktok"}]},
+      {tag: "TW", tagBg: "#9146ff", tagFg: "#ffffff", name: "crate_digger", color: "#00ff7f", badges: [], parts: [{t: "LETS"}, {t: "GO"}]}
+    ];
+    var i = 0;
+    (function next() { add(demo[i % demo.length]); i++; setTimeout(next, 1500); })();
+    return;
+  }
+
+  var es = new EventSource("/events");
+  es.onmessage = function (ev) { try { handle(JSON.parse(ev.data)); } catch (e) { /* ignore bad frames */ } };
+})();
+</script>
+</body>
+</html>
