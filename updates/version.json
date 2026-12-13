@@ -1,15 +1,15 @@
 {
-  "version": "0.4.1",
-  "sha256": "6e6a0f91768e9ae920b6f2401409b66a271e17dfbd487731335c88e16ebfe497",
+  "version": "0.4.2",
+  "sha256": "55342d2719ad042d81db737ce460586c5088f0aa50f0c32cefa5694458657001",
   "file": "FloppaStreamChat.exe",
-  "notes": "Overlay: outline, slide-in, capital letters, hidden commands. Free web overlay maker on the site.",
+  "notes": "Twitch viewer counts and user card profiles now work without logging in.",
   "date": "2026-12-13",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "27093ccce2987ed18cc489b050dd67a347871b559c5f28f65a090be6cf97b20e"
+    "sha256": "ae86f6d29d129b6f84b019510f3153665a7fabd13e707925649852c2b505a20e"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "cd80b000b7da261ae86a19c68bae86da63f4d97d844ad87f9254a5eb8cf4e819"
+    "sha256": "0ef4b6e667ec02065bd1e5ab07a989f8e64bc8501fbe8cba6c272bfe5c0b9aee"
   }
 }

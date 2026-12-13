@@ -185,7 +185,7 @@ pub fn load_channel_badges(store: &Store, channel: &str, room_id: &str) {
 
 /// Live status of several channels (needs login). Returns login -> (title, viewers, game).
 pub fn live_streams(store: &Store, logins: &[String]) -> Option<HashMap<String, (String, u64, String)>> {
-    let acc = store.account.read().unwrap().clone()?;
+    let Some(acc) = store.account.read().unwrap().clone() else { return ivr_live(logins) };
     let mut out = HashMap::new();
     for chunk in logins.chunks(100) {
         let q: Vec<String> = chunk.iter().map(|l| format!("user_login={}", net::urlenc(l))).collect();
@@ -276,7 +276,7 @@ pub struct Profile {
 }
 
 pub fn profile(store: &Store, user_id: &str, login: &str) -> Option<Profile> {
-    let acc = store.account.read().unwrap().clone()?;
+    let Some(acc) = store.account.read().unwrap().clone() else { return ivr_profile(user_id, login) };
     let q = if user_id.is_empty() { format!("login={}", net::urlenc(login)) } else { format!("id={}", net::urlenc(user_id)) };
     let v = helix(&format!("users?{q}"), &acc.token, &acc.client_id).ok()?;
     let u = v["data"].get(0)?;
@@ -289,4 +289,44 @@ pub fn profile(store: &Store, user_id: &str, login: &str) -> Option<Profile> {
         .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
         .map(|t| t.format("%-d %B %Y").to_string());
     Some(Profile { avatar: u["profile_image_url"].as_str().map(std::sync::Arc::from), followers, created })
+}
+
+// Without a Twitch login: the public ivr.fi Twitch API (same data, no account needed).
+
+fn ivr_users(query: &str) -> Option<Vec<Value>> {
+    net::get_json(&format!("https://api.ivr.fi/v2/twitch/user?{query}"), &[]).ok()?.as_array().cloned()
+}
+
+fn ivr_live(logins: &[String]) -> Option<HashMap<String, (String, u64, String)>> {
+    let mut out = HashMap::new();
+    for chunk in logins.chunks(25) {
+        let list: Vec<String> = chunk.iter().map(|l| net::urlenc(l)).collect();
+        for u in ivr_users(&format!("login={}", list.join(",")))? {
+            let s = &u["stream"];
+            if s.is_object() {
+                out.insert(
+                    u["login"].as_str().unwrap_or_default().to_lowercase(),
+                    (
+                        s["title"].as_str().unwrap_or_default().to_string(),
+                        s["viewersCount"].as_u64().unwrap_or(0),
+                        s["game"]["displayName"].as_str().unwrap_or_default().to_string(),
+                    ),
+                );
+            }
+        }
+    }
+    Some(out)
+}
+
+fn ivr_profile(user_id: &str, login: &str) -> Option<Profile> {
+    let q = if user_id.is_empty() { format!("login={}", net::urlenc(login)) } else { format!("id={}", net::urlenc(user_id)) };
+    let u = ivr_users(&q)?.into_iter().next()?;
+    Some(Profile {
+        avatar: u["logo"].as_str().map(std::sync::Arc::from),
+        followers: u["followers"].as_u64(),
+        created: u["createdAt"]
+            .as_str()
+            .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+            .map(|t| t.format("%-d %B %Y").to_string()),
+    })
 }

@@ -55,6 +55,9 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.4.2 (2026-12-13)
+- Without a Twitch login, viewer counts (with title and game) and user card profiles (picture, followers, join date) come from the public ivr.fi Twitch API; with a login, from Helix as before.
+
 ### 0.4.1 (2026-12-13)
 - Free web chat overlay maker on the site (`/overlay/`): Twitch chat straight from the browser (anonymous IRC WebSocket) and TikTok LIVE through Euler Stream, BTTV/FFZ/7TV emotes and badges (ivr.fi), live preview, copy-link. YouTube and Kick need the app (their chat can't be read by other websites).
 - Overlay options for app and web: outline (`stroke=1-4`), slide-in (`animate=1`), capital letters (`caps=1`), hide !commands (`commands=0`), hide users (`hide=a,b`), max lines (`max=`). The overlay is now shared files (`src/overlay/`) used by the app and the site.

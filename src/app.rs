@@ -609,7 +609,7 @@ impl App {
 
     fn poll_live(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
-        if self.settings.account.is_none() || now - self.last_live_poll < 60.0 {
+        if now - self.last_live_poll < 60.0 {
             return;
         }
         self.last_live_poll = now;
@@ -1143,7 +1143,7 @@ impl App {
             .map(|e| Entry::new(e.msg.clone()))
             .collect();
         let profile = Arc::new(std::sync::Mutex::new(None));
-        if msg.source.platform == Platform::Twitch && self.settings.account.is_some() {
+        if msg.source.platform == Platform::Twitch {
             let (p, store, id, login, c) = (profile.clone(), self.store.clone(), msg.user_id.clone(), msg.user_login.clone(), self.ctx.clone());
             std::thread::spawn(move || {
                 if let Some(info) = crate::twitch::api::profile(&store, &id, &login) {

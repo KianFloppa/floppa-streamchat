@@ -17,7 +17,7 @@ use std::time::Duration;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BASE: &str = "https://floppastreamchat.pages.dev";
 /// Shown once after the app updated itself.
-pub const WHATS_NEW: &str = "Overlay: outline, slide-in animation, capital letters and hidden !commands. Free web overlay maker on the site.";
+pub const WHATS_NEW: &str = "Twitch viewer counts and user card profiles now work without logging in.";
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct UpdateInfo {
