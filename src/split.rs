@@ -614,23 +614,14 @@ impl Split {
         let buttons = 3.0 * 24.0;
         let mut x = r.left() + 8.0;
         let cy = r.center().y;
-        let mut tip = String::new();
         let max_x = r.right() - buttons - 6.0;
         let counts: Vec<u64> = self.sources.iter().filter_map(|s| sh.viewers.get(s).copied()).collect();
         let total: u64 = counts.iter().sum();
-        // With more than one live chat, one total at the end (if wanted); otherwise a count per chat.
+        // every live chat shows its own viewers in its platform's color next to its tag, and with more than one
+        // (and the setting on) the total comes at the end (Kian 2026-12-14: "color coded, easy to see how many where")
         let show_total = sh.total_viewers && counts.len() > 1;
         let viewers_text = |n: u64| format!("{} {}", fmt_count(n), if n == 1 { "viewer" } else { "viewers" });
-        if show_total {
-            let mut lines: Vec<String> = Vec::new();
-            for s in &self.sources {
-                if let Some(n) = sh.viewers.get(s) {
-                    lines.push(format!("{} {}: {}", s.platform.name(), s.label(), viewers_text(*n)));
-                }
-            }
-            tip.push_str(&format!("{} in total\n{}\n", viewers_text(total), lines.join("\n")));
-        }
-        // chats with the same name on several platforms share one name: [TT][TW][YT] kianfloppa (Kian 2026-12-14)
+        // chats with the same name on several platforms share one name: [TT 2][TW 2][YT 3] kianfloppa (Kian 2026-12-14)
         let key = |s: &Source| s.label().trim_start_matches('@').to_lowercase();
         let mut groups: Vec<Vec<&Source>> = Vec::new();
         for s in &self.sources {
@@ -639,38 +630,33 @@ impl Split {
                 None => groups.push(vec![s]),
             }
         }
+        let tag_font = FontId::new(10.0, egui::FontFamily::Name("bold".into()));
+        let count_font = FontId::new(11.5, egui::FontFamily::Name("bold".into()));
         for g in &groups {
             if x > max_x - 20.0 {
                 break;
             }
             let mut any_live = false;
-            let mut group_viewers: Option<u64> = None;
             for s in g {
-                let tag_font = FontId::new(10.0, egui::FontFamily::Name("bold".into()));
-                let tg = ui.ctx().fonts_mut(|f| f.layout_no_wrap(s.platform.tag().into(), tag_font, s.platform.tag_text()));
+                let tg = ui.ctx().fonts_mut(|f| f.layout_no_wrap(s.platform.tag().into(), tag_font.clone(), s.platform.tag_text()));
                 let tr = Rect::from_min_size(pos2(x, cy - 8.0), vec2(tg.size().x + 8.0, 16.0));
                 // a chat that is not connected: its tag is dimmed and outlined
                 let off = sh.attention.contains_key(*s);
                 tp.rect_filled(tr, 2.0, if off { s.platform.color().gamma_multiply(0.35) } else { s.platform.color() });
                 if off {
                     tp.rect_stroke(tr, 2.0, Stroke::new(1.0, Color32::from_rgb(0xF0, 0xA0, 0x20)), egui::StrokeKind::Inside);
-                    tip.push_str(&format!("{} {}: not connected yet (see the note above the chat)\n", s.platform.name(), s.label()));
                 }
                 tp.galley(tr.center() - tg.size() / 2.0, tg, if off { Color32::from_gray(200) } else { s.platform.tag_text() });
                 x = tr.right() + 3.0;
-                let (status, live) = sh.statuses.get(s).cloned().unwrap_or_default();
-                let tw_live = if s.platform == Platform::Twitch { sh.live.get(&s.name) } else { None };
-                any_live |= live || tw_live.is_some();
-                if let Some(n) = sh.viewers.get(s) {
-                    group_viewers = Some(group_viewers.unwrap_or(0) + *n);
+                if let Some(n) = sh.viewers.get(*s) {
+                    let cg = ui.ctx().fonts_mut(|f| f.layout_no_wrap(fmt_count(*n), count_font.clone(), s.platform.text_color()));
+                    tp.galley(pos2(x, cy - cg.size().y / 2.0), cg.clone(), s.platform.text_color());
+                    x += cg.size().x + 6.0;
                 }
-                if let Some((title, _, game)) = tw_live {
-                    tip.push_str(&format!("{}: {title}\n{game}\n", s.name));
-                } else if !status.is_empty() {
-                    tip.push_str(&format!("{} {}: {status}\n", s.platform.name(), s.label()));
-                }
+                let (_, live) = sh.statuses.get(s).cloned().unwrap_or_default();
+                any_live |= live || (s.platform == Platform::Twitch && sh.live.contains_key(&s.name));
             }
-            x += 2.0;
+            x += 1.0;
             if any_live {
                 tp.circle_filled(pos2(x + 4.0, cy), 4.0, Color32::from_rgb(0xE9, 0x19, 0x16));
                 x += 12.0;
@@ -679,23 +665,39 @@ impl Split {
             let label = if g.len() > 1 { g[0].label().trim_start_matches('@').to_string() } else { g[0].label() };
             let name_g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(label, FontId::proportional(13.0), THEME.text));
             tp.galley(pos2(x, cy - name_g.size().y / 2.0), name_g.clone(), THEME.text);
-            x += name_g.size().x + 6.0;
-            if let (Some(n), false) = (group_viewers, show_total) {
-                let vg = ui.ctx().fonts_mut(|f| f.layout_no_wrap(viewers_text(n), FontId::proportional(11.0), THEME.system));
-                tp.galley(pos2(x, cy - vg.size().y / 2.0), vg.clone(), THEME.system);
-                x += vg.size().x + 10.0;
-            } else {
-                x += 4.0;
-            }
+            x += name_g.size().x + 10.0;
         }
         if show_total && x < max_x - 20.0 {
-            let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(format!("{} total", fmt_count(total)), FontId::proportional(11.0), THEME.text));
-            tp.galley(pos2(x + 2.0, cy - g.size().y / 2.0), g, THEME.text);
+            let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(format!("{} total", fmt_count(total)), count_font.clone(), Color32::WHITE));
+            tp.galley(pos2(x, cy - g.size().y / 2.0), g, Color32::WHITE);
         }
         let hr = ui.interact(Rect::from_min_max(r.min, pos2(max_x, r.bottom())), egui::Id::unique(("hdr", self.id)), Sense::click());
-        if !tip.is_empty() {
-            hr.clone().on_hover_text(tip.trim_end().to_string());
-        }
+        // the tooltip: the total, then one colored line per chat with its viewers and what it says (title, status)
+        let hr = hr.on_hover_ui(|ui| {
+            ui.set_max_width(420.0);
+            if counts.len() > 1 {
+                ui.label(egui::RichText::new(format!("{} in total", viewers_text(total))).strong().color(Color32::WHITE));
+                ui.add_space(2.0);
+            }
+            for s in &self.sources {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    ui.label(egui::RichText::new(format!(" {} ", s.platform.tag())).strong().size(11.0).color(s.platform.tag_text()).background_color(s.platform.color()));
+                    let n = sh.viewers.get(s).copied();
+                    ui.label(egui::RichText::new(n.map(viewers_text).unwrap_or_else(|| "offline".into())).strong().color(if n.is_some() { s.platform.text_color() } else { THEME.system }));
+                    ui.label(egui::RichText::new(s.label()).color(THEME.text));
+                });
+                let (status, _) = sh.statuses.get(s).cloned().unwrap_or_default();
+                let line = match (s.platform, sh.live.get(&s.name)) {
+                    (Platform::Twitch, Some((title, _, game))) => format!("{title}  ({game})"),
+                    _ if sh.attention.contains_key(s) => "Not connected yet (see the note above the chat)".to_string(),
+                    _ => status,
+                };
+                if !line.is_empty() {
+                    ui.label(egui::RichText::new(line).size(11.5).color(THEME.system));
+                }
+            }
+        });
         if hr.double_clicked() {
             actions.push(SplitAction::Edit);
         } else if hr.clicked() {

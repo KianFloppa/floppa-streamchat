@@ -17,7 +17,7 @@ use std::time::Duration;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BASE: &str = "https://floppastreamchat.pages.dev";
 /// Shown once after the app updated itself.
-pub const WHATS_NEW: &str = "The version now shows in the window title and next to the gear (click it for what is new). TikTok without a key works again.";
+pub const WHATS_NEW: &str = "Viewers are color-coded per platform next to each tag, with the total at the end, and TikTok gifts show in the chat (also without a key).";
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct UpdateInfo {

@@ -48,9 +48,59 @@
     push({ t: kind === "chat-message" ? "chat" : "event", kind, name, text: body });
   }
 
+  // gifts: TikTok gives gift rows no marker of their own (checked 2026-12-14: its page code only names chat-message,
+  // social-message and enter-message), so a row in the chat with a name that is none of those is taken as a gift.
+  // A gift streak counts up in the same row ("x1", "x2", ...): it is sent once it stopped changing for 3 seconds.
+  const giftWait = new Map(); // row -> {sig, data, t}
+  function readGift(row, nameEl) {
+    const name = txt(nameEl);
+    const all = txt(row);
+    const box = nameEl.parentElement && nameEl.parentElement !== row && row.contains(nameEl.parentElement) ? nameEl.parentElement : nameEl;
+    const head = txt(box);
+    let text = head && all.indexOf(head) >= 0 && head.length < all.length ? all.slice(all.indexOf(head) + head.length) : all.replace(name, "");
+    text = text.replace(/^[\s:]+/, "").trim();
+    // the gift's name from its picture (pictures are not downloaded, their alt text is still there)
+    let gift = "";
+    row.querySelectorAll("img[alt]").forEach((im) => { const a = (im.getAttribute("alt") || "").trim(); if (a && a !== name && !gift) gift = a; });
+    const sig = name + "\n" + text + "\n" + gift;
+    const was = giftWait.get(row);
+    if (lastOfRow.get(row) === sig) return;
+    lastOfRow.set(row, sig);
+    if (!ready || (!name && !text)) return;
+    // only rows that look like a gift (a gift picture, "x5", or "sent" in a few languages) count as gifts; any other
+    // unmarked row (a like, a follow) is a normal notice
+    const isGift = !!gift || /(^|\s)x\s?\d+\b/i.test(text) || /\b(sent|gesendet|envi[oó]|envoy|inviat|enviou|gönderdi)/i.test(text);
+    if (!was || was.sig !== sig) giftWait.set(row, { sig, t: Date.now(), data: { t: isGift ? "gift" : "event", kind: isGift ? "gift" : "other", name, text, gift } });
+  }
+  function flushGifts(all) {
+    const now = Date.now();
+    for (const [row, g] of giftWait) {
+      if (all || now - g.t >= 3000 || !row.isConnected) {
+        giftWait.delete(row);
+        const key = "gift\n" + g.sig;
+        if (recent.has(key) && now - recent.get(key) < 30000) continue;
+        recent.set(key, now);
+        push(g.data);
+      }
+    }
+  }
+
   function scan() {
     try {
       document.querySelectorAll('[data-e2e="chat-message"], [data-e2e="social-message"]').forEach(readRow);
+      const chat = document.querySelector('[data-e2e="live-chat-container"]');
+      if (chat) chat.querySelectorAll('[data-e2e="message-owner-name"]').forEach((n) => {
+        if (n.closest('[data-e2e="chat-message"], [data-e2e="social-message"], [data-e2e="enter-message"]')) return;
+        // the row: the outermost box around the name that is still one line of the chat list
+        let row = n;
+        for (let i = 0; i < 6 && row.parentElement && row.parentElement !== chat; i++) {
+          const up = row.parentElement;
+          // the list itself (several rows, or another message's name inside) is too far
+          if (up.children.length > 3 || up.querySelectorAll('[data-e2e="message-owner-name"]').length > 1) break;
+          row = row.parentElement;
+        }
+        readGift(row, n);
+      });
     } catch (e) { error = String(e && e.message || e); }
   }
 
@@ -120,6 +170,7 @@
     // called by the app every 1.5 s: new lines since the last call, then the page's state
     take() {
       if (!started) start();
+      flushGifts(false);
       const out = queue.splice(0);
       const st = state();
       out.push({ t: "tick", live: st === "live", state: st, viewers: st === "live" ? viewers() : null, started, error });

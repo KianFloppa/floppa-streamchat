@@ -234,6 +234,13 @@ impl Pages {
                     let viewers = if live { v["viewers"].as_u64() } else { None };
                     let _ = events.send(Event::Viewers { source: s.clone(), viewers });
                 }
+                "gift" => {
+                    let name = v["name"].as_str().unwrap_or("").trim();
+                    let text = v["text"].as_str().unwrap_or("").trim();
+                    if let Some(m) = crate::tiktok::page_gift(&s, name, text, v["gift"].as_str().unwrap_or("").trim()) {
+                        let _ = events.send(Event::Message(Arc::new(m)));
+                    }
+                }
                 "chat" | "event" => {
                     let name = v["name"].as_str().unwrap_or("").trim();
                     let text = v["text"].as_str().unwrap_or("").trim();

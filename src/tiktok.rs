@@ -305,6 +305,24 @@ pub fn page_line(source: &Source, store: &Store, is_chat: bool, name: &str, text
     Some(m)
 }
 
+/// A gift read from TikTok's own LIVE page (option 2): shown like a paid message, in TikTok's pink.
+pub fn page_gift(source: &Source, name: &str, text: &str, gift: &str) -> Option<Message> {
+    if name.is_empty() && text.is_empty() {
+        return None;
+    }
+    let mut m = Message::new(source.clone());
+    m.user_login = name.to_string();
+    m.display_name = String::new();
+    m.color = model::default_color(&m.user_login);
+    let mut line = format!("{name} {text}").trim().to_string();
+    if !gift.is_empty() && !line.to_lowercase().contains(&gift.to_lowercase()) {
+        line.push_str(&format!(" ({gift})"));
+    }
+    m.system_text = Some(line);
+    m.highlight = Highlight::Paid(egui::Color32::from_rgb(0xFE, 0x2C, 0x55));
+    Some(m)
+}
+
 fn notice(source: &Source, user: &Value, text: String) -> Message {
     let mut m = Message::new(source.clone());
     user_fields(&mut m, user);
@@ -393,6 +411,16 @@ fn handle(kind: &str, d: &Value, source: &Source, store: &Store, events: &Sender
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn page_gifts() {
+        let src = Source { platform: crate::model::Platform::TikTok, name: "x".into() };
+        let m = page_gift(&src, "Gifter", "sent Rose x5", "Rose").unwrap();
+        assert_eq!(m.system_text.as_deref(), Some("Gifter sent Rose x5"));
+        assert!(matches!(m.highlight, Highlight::Paid(_)));
+        let m = page_gift(&src, "Gifter", "x3", "Galaxy").unwrap();
+        assert_eq!(m.system_text.as_deref(), Some("Gifter x3 (Galaxy)"));
+    }
 
     #[test]
     fn page_lines() {

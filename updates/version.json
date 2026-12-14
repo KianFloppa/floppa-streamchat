@@ -1,11 +1,11 @@
 {
-  "version": "0.4.10",
-  "sha256": "898c578bb3593243de4d49e37a3b2ce0d9ce58c0b97c0dc31cdb4eb6d069067b",
+  "version": "0.4.11",
+  "sha256": "05a659235adb8e47c3430e5da14b15b9960ecd41e516017d137cf4109f2e18f2",
   "file": "FloppaStreamChat.exe",
-  "notes": "The version now shows in the window title and next to the gear in the tab bar (click it for what is new).",
+  "notes": "Viewers color-coded per platform next to each tag (total at the end, colored tooltip), and TikTok gifts show in the chat with option 2 too.",
   "date": "2026-12-14",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "2fe7daae79f3bf7215f47ee24791fd77bb9de92fca705c6cc20b421931b77bd6"
+    "sha256": "ad7a9c0c8a69008170752be63eec44e2c84eb3a8c76b53bdc47225d79c3ce83f"
   }
 }

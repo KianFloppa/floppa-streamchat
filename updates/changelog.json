@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.4.11",
+  "date": "2026-12-14",
+  "notes": "Viewers color-coded per platform next to each tag (total at the end, colored tooltip), and TikTok gifts show in the chat with option 2 too."
+ },
+ {
   "version": "0.4.10",
   "date": "2026-12-14",
   "notes": "The version now shows in the window title and next to the gear in the tab bar (click it for what is new)."

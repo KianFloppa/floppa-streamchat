@@ -29,6 +29,15 @@ impl Platform {
             Platform::TikTok => Color32::from_rgb(0x25, 0xF4, 0xEE),
         }
     }
+    /// The platform's color for text on the dark background (viewer counts): a little lighter where needed.
+    pub fn text_color(self) -> Color32 {
+        match self {
+            Platform::Twitch => Color32::from_rgb(0xB4, 0x8C, 0xFF),
+            Platform::YouTube => Color32::from_rgb(0xFF, 0x5C, 0x52),
+            Platform::Kick => Color32::from_rgb(0x53, 0xFC, 0x18),
+            Platform::TikTok => Color32::from_rgb(0x25, 0xF4, 0xEE),
+        }
+    }
     /// Text color on the tag box (dark on the bright Kick green and TikTok cyan).
     pub fn tag_text(self) -> Color32 {
         match self {

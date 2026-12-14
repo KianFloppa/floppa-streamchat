@@ -55,6 +55,10 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.4.11 (2026-12-14)
+- Viewers color-coded: every live chat shows its own viewer count in its platform's color right next to its tag ([TW] 2 [YT] 3 [TT] 2), the total at the end. The tooltip lists each chat on its own colored line with its viewers and its title or status.
+- TikTok gifts with option 2 (TikTok's page) show in the chat, highlighted in TikTok pink: "Name sent Rose x5". A gift streak shows once, with its final count, 3 seconds after it stops. (TikTok gives gift rows no marker of their own, so rows with a gift picture, "x5" or "sent" count as gifts.)
+
 ### 0.4.10 (2026-12-14)
 - The version is always in sight: in the window title ("Floppa StreamChat 0.4.10") and next to the gear in the tab bar (click it for what is new).
 
