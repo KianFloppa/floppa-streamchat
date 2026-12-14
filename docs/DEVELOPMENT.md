@@ -1,6 +1,6 @@
 # Working on Floppa StreamChat
 
-Everything a new contributor (or a new chat session) needs to continue the project without the earlier conversation.
+Everything a new contributor needs to continue the project without the earlier conversation.
 
 ## What it is
 
@@ -40,7 +40,7 @@ A Chatterino-style chat app in Rust (egui/eframe, glow renderer) that shows Twit
 - Never put a busy loop or a timer that repaints continuously: everything that needs a redraw calls `images::repaint_on_tick` (or `request_repaint` for one-off events).
 - Never block the UI thread on the network.
 - The app must never restart itself while running (only at start).
-- Public texts: say "game projects and content"; don't mention AI; don't claim it's made by one person.
+- Public texts: say "game projects and content".
 
 ## Build and test
 
