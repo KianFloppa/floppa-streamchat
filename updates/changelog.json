@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.4.4",
+  "date": "2026-12-14",
+  "notes": "Splits can be merged (split menu: merge into the split on the left or right, or merge all splits of a tab), and an empty chat says why it is empty, like a missing TikTok key."
+ },
+ {
   "version": "0.4.3",
   "date": "2026-12-14",
   "notes": "The add-channels window always fits the app window (it scrolls when small), and TikTok's Euler Stream key can be fetched and pasted right there."

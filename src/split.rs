@@ -46,6 +46,11 @@ pub enum SplitAction {
     UserCardByName(String),
     MoveLeft,
     MoveRight,
+    /// Put this split's chats into the split next to it (left or right) and close this one.
+    MergeLeft,
+    MergeRight,
+    /// All splits of this tab become one merged split.
+    MergeAll,
     Send { channel: String, text: String, reply_to: Option<String> },
     Delete(MessageRef),
     EmotePicker,
@@ -303,6 +308,22 @@ impl Split {
         }
         if n == 0 {
             painter.text(chat.center(), Align2::CENTER_CENTER, "No messages yet", FontId::proportional(13.0), THEME.system);
+            // why there is nothing yet: the state of each YouTube / Kick / TikTok chat (offline, needs a key, ...)
+            let mut y0 = chat.center().y + 14.0;
+            for s in self.sources.iter().filter(|s| s.platform != Platform::Twitch) {
+                if let Some((status, _)) = sh.statuses.get(s).filter(|(t, _)| !t.is_empty()) {
+                    let mut job = egui::text::LayoutJob::simple(
+                        format!("{} {}: {status}", s.platform.name(), s.label()),
+                        FontId::proportional(12.0),
+                        THEME.system,
+                        chat.width() - 24.0,
+                    );
+                    job.halign = egui::Align::Center;
+                    let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
+                    painter.galley(pos2(chat.center().x, y0), g.clone(), THEME.system);
+                    y0 += g.size().y + 4.0;
+                }
+            }
         }
 
         // Scrollbar
@@ -582,6 +603,16 @@ impl Split {
             }
             if ui.button("Move right").clicked() {
                 actions.push(SplitAction::MoveRight);
+            }
+            ui.separator();
+            if ui.button("Merge into the split on the left").clicked() {
+                actions.push(SplitAction::MergeLeft);
+            }
+            if ui.button("Merge into the split on the right").clicked() {
+                actions.push(SplitAction::MergeRight);
+            }
+            if ui.button("Merge all splits of this tab").clicked() {
+                actions.push(SplitAction::MergeAll);
             }
             ui.separator();
             for s in &self.sources {

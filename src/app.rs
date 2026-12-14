@@ -697,6 +697,44 @@ impl App {
         self.dialog = Some(d);
     }
 
+    /// Moves the chats of the splits `from` into split `into` (one merged chat, ordered by time) and closes them.
+    fn merge_splits(&mut self, t: usize, into: usize, from: &[usize]) {
+        let Some(tab) = self.tabs.get_mut(t) else { return };
+        let mut add: Vec<Source> = Vec::new();
+        for &j in from {
+            if let Some(sp) = tab.splits.get(j) {
+                add.extend(sp.sources.iter().cloned());
+            }
+        }
+        let Some(target) = tab.splits.get_mut(into) else { return };
+        for s in add {
+            if !target.sources.contains(&s) {
+                target.sources.push(s);
+            }
+        }
+        // the merged split keeps its messages and gets the other splits' ones, in time order (no doubles)
+        let mut keep = tab.splits.remove(into);
+        self.prefill(&mut keep);
+        let tab = &mut self.tabs[t];
+        let mut gone: Vec<usize> = from.iter().copied().filter(|&j| j != into).collect();
+        gone.sort_unstable();
+        // indexes after removing `into`
+        let mut kept: Vec<Split> = Vec::new();
+        for (k, sp) in std::mem::take(&mut tab.splits).into_iter().enumerate() {
+            let orig = if k >= into { k + 1 } else { k };
+            if !gone.contains(&orig) {
+                kept.push(sp);
+            }
+        }
+        let pos = into - gone.iter().filter(|&&j| j < into).count();
+        kept.insert(pos.min(kept.len()), keep);
+        tab.splits = kept;
+        self.focused = pos;
+        self.usercard = None;
+        self.sync_sources();
+        self.mark_dirty();
+    }
+
     fn close_split(&mut self, t: usize, s: usize) {
         let Some(tab) = self.tabs.get_mut(t) else { return };
         if s < tab.splits.len() {
@@ -1006,6 +1044,22 @@ impl App {
                     self.tabs[t].splits.swap(i, i + 1);
                     self.focused = i + 1;
                     self.mark_dirty();
+                }
+            }
+            SplitAction::MergeLeft => {
+                if i > 0 {
+                    self.merge_splits(t, i - 1, &[i]);
+                }
+            }
+            SplitAction::MergeRight => {
+                if i + 1 < self.tabs[t].splits.len() {
+                    self.merge_splits(t, i + 1, &[i]);
+                }
+            }
+            SplitAction::MergeAll => {
+                let others: Vec<usize> = (0..self.tabs[t].splits.len()).filter(|&j| j != i).collect();
+                if !others.is_empty() {
+                    self.merge_splits(t, i, &others);
                 }
             }
             SplitAction::UserCard(m) => self.open_usercard(m, t, i),

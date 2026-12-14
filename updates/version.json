@@ -1,11 +1,11 @@
 {
-  "version": "0.4.3",
-  "sha256": "5d657dc08c8a87118f967f7181964dd7d8ea560f20995d0b155d9ba1f58d6a96",
+  "version": "0.4.4",
+  "sha256": "1470852cd6d427cf16ba89241559c995887e7e33bf74842d286eba1b1b83e749",
   "file": "FloppaStreamChat.exe",
-  "notes": "The add-channels window always fits the app window (it scrolls when small), and TikTok's Euler Stream key can be fetched and pasted right there.",
+  "notes": "Splits can be merged (split menu: merge into the split on the left or right, or merge all splits of a tab), and an empty chat says why it is empty, like a missing TikTok key.",
   "date": "2026-12-14",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "a8f2b15b65fb48142bf787fbd502cd8db708bb4c4567d1ca1ae5f4b31e1f5f9f"
+    "sha256": "f2e92ff1368482b2ed28adbffff1b8bf939487c92132c2ee327d86e7ec439cb7"
   }
 }
