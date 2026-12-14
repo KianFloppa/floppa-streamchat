@@ -98,6 +98,16 @@ pub struct Settings {
     /// "auto" (DirectX/Vulkan through wgpu, OpenGL if that fails) or "opengl".
     pub renderer: String,
 
+    // Instagram Live (Floppa Studio's vertical output, started through obs-websocket)
+    #[serde(default = "ig_address")]
+    pub ig_obs_address: String,
+    /// Password of Floppa Studio's WebSocket server (Tools > WebSocket Server Settings); kept only in this file.
+    #[serde(default)]
+    pub ig_obs_password: String,
+    /// Name of the Aitum output that streams the vertical canvas to Instagram.
+    #[serde(default = "ig_output")]
+    pub ig_output: String,
+
     pub window_size: Option<[f32; 2]>,
     /// Windows: window rectangle in screen pixels [x, y, width, height].
     pub window_rect_px: Option<[i32; 4]>,
@@ -154,6 +164,9 @@ impl Default for Settings {
             overlay_badges: true,
             overlay_hide_bots: false,
             renderer: "auto".into(),
+            ig_obs_address: ig_address(),
+            ig_obs_password: String::new(),
+            ig_output: ig_output(),
             window_size: None,
             window_rect_px: None,
             window_pos: None,
@@ -210,6 +223,14 @@ impl Settings {
             }
         }
     }
+}
+
+fn ig_address() -> String {
+    crate::obsws::DEFAULT_ADDRESS.into()
+}
+
+fn ig_output() -> String {
+    "Instagram".into()
 }
 
 fn yes() -> bool {

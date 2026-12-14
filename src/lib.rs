@@ -9,6 +9,7 @@ mod kick;
 mod layout;
 mod log;
 mod model;
+mod obsws;
 mod overlay;
 mod net;
 mod platform;

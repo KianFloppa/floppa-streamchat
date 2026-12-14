@@ -58,7 +58,16 @@ enum Page {
     Highlights,
     Behavior,
     Overlay,
+    Instagram,
     About,
+}
+
+/// Instagram Live page: what the last Go live / Stop press did (filled in by a background thread).
+#[derive(Default)]
+struct IgState {
+    busy: bool,
+    message: String,
+    ok: bool,
 }
 
 pub struct App {
@@ -99,6 +108,10 @@ pub struct App {
     #[cfg(windows)]
     tiktok_pages: crate::tiktok_page::Pages,
     page: Page,
+    /// Instagram Live: stream URL and key from Live Producer (new every time, never saved) and the last result
+    ig_url: String,
+    ig_key: String,
+    ig_state: Arc<std::sync::Mutex<IgState>>,
     toast: Option<(String, f64)>,
     update: Option<UpdateInfo>,
     updating: bool,
@@ -196,6 +209,9 @@ impl App {
             #[cfg(windows)]
             tiktok_pages: crate::tiktok_page::Pages::new(),
             page: Page::Accounts,
+            ig_url: String::new(),
+            ig_key: String::new(),
+            ig_state: Arc::new(std::sync::Mutex::new(IgState::default())),
             toast: None,
             // FLOPPA_TEST_UPDATE=1 shows the update bar without a real update (for testing the layout)
             update: std::env::var_os("FLOPPA_TEST_UPDATE").map(|_| UpdateInfo {
@@ -1696,9 +1712,10 @@ impl App {
                             (Page::Highlights, "Highlights"),
                             (Page::Behavior, "Behavior"),
                             (Page::Overlay, "OBS overlay"),
+                            (Page::Instagram, "Instagram Live"),
                             (Page::About, "About"),
                         ] {
-                            if p == Page::Overlay && cfg!(target_os = "android") {
+                            if (p == Page::Overlay || p == Page::Instagram) && cfg!(target_os = "android") {
                                 continue;
                             }
                             if ui.selectable_label(self.page == p, label).clicked() {
@@ -1715,6 +1732,7 @@ impl App {
                             Page::Highlights => self.page_highlights(ui),
                             Page::Behavior => self.page_behavior(ui),
                             Page::Overlay => self.page_overlay(ui),
+                            Page::Instagram => self.page_instagram(ui),
                             Page::About => page_about(ui),
                         });
                     });
@@ -1849,6 +1867,125 @@ impl App {
             url.push_str("&demo=1");
         }
         url
+    }
+
+    /// Instagram Live: Floppa Studio streams its vertical canvas to Instagram through an Aitum output; Instagram gives
+    /// a new key every time, so this page sets it and starts the output in one click (obs-websocket, `set_output_target`).
+    fn page_instagram(&mut self, ui: &mut Ui) {
+        let note = |ui: &mut Ui, t: &str| {
+            ui.label(egui::RichText::new(t).size(11.5).color(THEME.system));
+        };
+        ui.heading("Instagram Live");
+        note(ui, "Streams Floppa Studio's vertical canvas to Instagram Live next to your normal stream. Instagram needs a public \
+                  professional account with at least 1,000 followers and Live Producer on instagram.com, and it gives a new \
+                  stream key every time. This page puts the new key into Floppa Studio and starts the output in one click.");
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new("Once").strong());
+        note(ui, "1. In Floppa Studio, add an output on the vertical canvas in the Aitum Stream Suite settings (the gear in its \
+                  toolbar): 720 x 1280, 30 fps, 2,250 to 6,000 Kbps. Give it the name below. Server and key can stay empty.");
+        note(ui, "2. In Floppa Studio, open Tools > WebSocket Server Settings, turn on Enable WebSocket server, and copy the \
+                  server password into the field below.");
+        ui.add_space(4.0);
+        let mut changed = false;
+        egui::Grid::new("ig_grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+            ui.label("Output name");
+            changed |= ui.text_edit_singleline(&mut self.settings.ig_output).changed();
+            ui.end_row();
+            ui.label("WebSocket address");
+            changed |= ui.text_edit_singleline(&mut self.settings.ig_obs_address).changed();
+            ui.end_row();
+            ui.label("WebSocket password");
+            changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.ig_obs_password).password(true)).changed();
+            ui.end_row();
+        });
+        if changed {
+            self.mark_dirty();
+        }
+        ui.add_space(10.0);
+        ui.label(egui::RichText::new("Every time").strong());
+        note(ui, "3. On instagram.com open Live Producer, copy the Stream URL and the Stream key into these fields, press Go live \
+                  here, then press Go live in Live Producer once it shows your picture.");
+        #[allow(unused_mut)]
+        let mut paste = |target: &mut String| {
+            #[cfg(not(target_os = "android"))]
+            if let Some(t) = arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()) {
+                *target = t.trim().to_string();
+            }
+            #[cfg(target_os = "android")]
+            let _ = target;
+        };
+        egui::Grid::new("ig_session").num_columns(3).spacing([10.0, 6.0]).show(ui, |ui| {
+            ui.label("Stream URL");
+            ui.text_edit_singleline(&mut self.ig_url);
+            if ui.button("Paste").clicked() {
+                paste(&mut self.ig_url);
+            }
+            ui.end_row();
+            ui.label("Stream key");
+            ui.add(egui::TextEdit::singleline(&mut self.ig_key).password(true));
+            if ui.button("Paste").clicked() {
+                paste(&mut self.ig_key);
+            }
+            ui.end_row();
+        });
+        note(ui, "The URL and key are only kept until you close the app.");
+        ui.add_space(8.0);
+        let busy = self.ig_state.lock().map(|s| s.busy).unwrap_or(false);
+        ui.horizontal(|ui| {
+            let can_go = !busy && !self.ig_url.trim().is_empty() && !self.ig_key.trim().is_empty() && !self.settings.ig_output.trim().is_empty();
+            if ui.add_enabled(can_go, egui::Button::new("Go live")).clicked() {
+                let data = serde_json::json!({"output": self.settings.ig_output.trim(), "server": self.ig_url.trim(),
+                    "key": self.ig_key.trim(), "start": true});
+                self.ig_run("set_output_target", data, "Instagram output started in Floppa Studio. Now press Go live in Live Producer.");
+            }
+            if ui.add_enabled(!busy && !self.settings.ig_output.trim().is_empty(), egui::Button::new("Stop")).clicked() {
+                let data = serde_json::json!({"output": self.settings.ig_output.trim()});
+                self.ig_run("stop_output", data, "Instagram output stopped.");
+            }
+            if busy {
+                ui.spinner();
+            }
+        });
+        if let Ok(s) = self.ig_state.lock() {
+            if !s.message.is_empty() {
+                let color = if s.ok { THEME.system } else { Color32::from_rgb(0xFF, 0x80, 0x80) };
+                ui.label(egui::RichText::new(&s.message).color(color));
+            }
+        }
+        ui.add_space(6.0);
+        note(ui, "To end: end the live in Live Producer first, then press Stop here. Otherwise viewers see a frozen picture until \
+                  Instagram notices the stream is gone.");
+    }
+
+    /// Runs one Aitum request in Floppa Studio in the background and shows the result on the Instagram Live page.
+    fn ig_run(&mut self, request: &'static str, data: serde_json::Value, ok_text: &'static str) {
+        let address = self.settings.ig_obs_address.clone();
+        let password = self.settings.ig_obs_password.clone();
+        let state = self.ig_state.clone();
+        let ctx = self.ctx.clone();
+        if let Ok(mut s) = state.lock() {
+            s.busy = true;
+            s.message = "Talking to Floppa Studio...".into();
+            s.ok = true;
+        }
+        std::thread::spawn(move || {
+            let r = crate::obsws::call_vendor(&address, &password, &[(crate::obsws::AITUM, request, data)]);
+            if let Ok(mut s) = state.lock() {
+                s.busy = false;
+                match r {
+                    Ok(_) => {
+                        s.ok = true;
+                        s.message = ok_text.into();
+                    }
+                    Err(e) => {
+                        s.ok = false;
+                        s.message = e;
+                    }
+                }
+            }
+            crate::log::log(format!("instagram: {request} -> {}", state.lock().map(|s| s.message.clone()).unwrap_or_default()));
+            ctx.request_repaint();
+        });
     }
 
     fn page_overlay(&mut self, ui: &mut Ui) {
