@@ -820,6 +820,26 @@ impl App {
     fn tab_bar(&mut self, ui: &mut Ui) {
         let bar = ui.available_rect_before_wrap();
         ui.painter().rect_filled(bar, 0.0, Color32::from_rgb(0x0E, 0x0E, 0x0E));
+        // while TikTok's page is shown, the bar is only about it (the tabs come back with Done)
+        #[cfg(windows)]
+        if self.tiktok_pages.is_shown() {
+            ui.horizontal_centered(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let done = egui::Button::new(egui::RichText::new("Done").color(Color32::BLACK)).fill(Color32::from_rgb(0xF0, 0xA0, 0x20));
+                    if ui.add(done).on_hover_text("Hide the TikTok page and go back to the chat").clicked() {
+                        self.tiktok_pages.show(false);
+                    }
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new("TikTok's page: log in or answer the check if it asks, then press Done")
+                                .color(Color32::from_rgb(0xFF, 0xB0, 0x40)),
+                        )
+                        .truncate(),
+                    );
+                });
+            });
+            return;
+        }
         let mut select = None;
         let mut close = None;
         ui.horizontal(|ui| {
@@ -884,13 +904,6 @@ impl App {
                 self.open_dialog(DialogTarget::NewTab);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                #[cfg(windows)]
-                if self.tiktok_pages.is_shown() {
-                    if ui.button("Done, hide the TikTok page").clicked() {
-                        self.tiktok_pages.show(false);
-                    }
-                    ui.label(egui::RichText::new("Log in to TikTok below if it asks, then press Done.").color(Color32::from_rgb(0xFF, 0xB0, 0x40)));
-                }
                 let (r, resp) = ui.allocate_exact_size(vec2(32.0, 28.0), Sense::click());
                 if resp.hovered() || self.settings_open {
                     ui.painter().rect_filled(r, 0.0, Color32::from_rgb(0x1C, 0x1C, 0x1C));
@@ -2233,6 +2246,11 @@ impl eframe::App for App {
                         crate::log::log("window was not on any screen: centred on the main screen");
                     }
                 }
+            }
+            // the shown TikTok page is a real window over the app: it goes away when a window of the app opens
+            // (Change channels, Settings, a user card), so it can't cover it or take its typing
+            if self.tiktok_pages.is_shown() && (self.dialog.is_some() || self.settings_open || self.usercard.is_some() || self.rename.is_some()) {
+                self.tiktok_pages.show(false);
             }
             // TikTok chat from TikTok's own LIVE page (option 2): one hidden page per TikTok chat
             if let Some(h) = self.hwnd {

@@ -562,6 +562,26 @@ impl Split {
                 return Some(Note { source: s.clone(), text: text.clone(), buttons });
             }
         }
+        // still connecting: say so, so an empty TikTok chat is never mistaken for a quiet one (Kian 2026-12-14)
+        for s in self.sources.iter().filter(|s| s.platform == Platform::TikTok) {
+            let st = sh.statuses.get(s).map(|st| st.0.as_str()).unwrap_or("");
+            if st.starts_with("Opening the TikTok LIVE page") || st.starts_with("Checking if live") {
+                let page = st.contains("TikTok LIVE page");
+                let mut buttons: Vec<(String, Option<SplitAction>)> = Vec::new();
+                if page {
+                    buttons.push(("Show the TikTok page".into(), Some(SplitAction::Fix(s.clone(), Fix::ShowTikTokPage))));
+                }
+                return Some(Note {
+                    source: s.clone(),
+                    text: format!(
+                        "TikTok @{} is not connected yet: {}. Its chat shows up here once it is.",
+                        s.name,
+                        if page { "TikTok's page is still loading in the background (a few seconds)" } else { "checking if the stream is live" }
+                    ),
+                    buttons,
+                });
+            }
+        }
         let live = |s: &Source| sh.statuses.get(s).is_some_and(|st| st.1) || (s.platform == Platform::Twitch && sh.live.contains_key(&s.name));
         if !self.sources.iter().any(|s| s.platform != Platform::TikTok && live(s)) {
             return None;

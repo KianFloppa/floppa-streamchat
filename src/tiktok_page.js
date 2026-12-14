@@ -18,10 +18,18 @@
     const comment = row.querySelector('[class*="DivComment"], [class*="-comment"]');
     if (comment && comment !== nameEl && !comment.contains(nameEl)) body = txt(comment);
     if (!body) {
-      // the row's text after the name (badges like a level number can come before it)
-      body = txt(row);
-      const at = name ? body.indexOf(name) : -1;
-      if (at >= 0) body = body.slice(at + name.length).replace(/^[\s:]+/, "");
+      // the row's text after the name and its badges: TikTok puts the name and badges like "Nr. 1" or a level in one
+      // box (checked 2026-12-14), so everything after that box is the message
+      const all = (row.textContent || "").replace(/\s+/g, " ").trim();
+      const box = nameEl && nameEl.parentElement && nameEl.parentElement !== row && row.contains(nameEl.parentElement) ? nameEl.parentElement : nameEl;
+      const head = box ? (box.textContent || "").replace(/\s+/g, " ").trim() : "";
+      const at = head ? all.indexOf(head) : -1;
+      if (at >= 0 && head.length < all.length) body = all.slice(at + head.length);
+      else {
+        const n = name ? all.indexOf(name) : -1;
+        body = n >= 0 ? all.slice(n + name.length) : all;
+      }
+      body = body.replace(/^[\s:]+/, "").trim();
     }
     const sig = kind + "\n" + name + "\n" + body;
     if (lastOfRow.get(row) === sig) return;

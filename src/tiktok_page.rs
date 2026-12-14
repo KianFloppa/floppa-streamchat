@@ -42,6 +42,8 @@ struct Page {
     /// what the page showed last ("live", "offline", "check", "login", "loading"), and loads in a row without any answer
     state: String,
     silent_loads: u32,
+    zoom: f64,
+    was_shown: bool,
 }
 
 pub struct Pages {
@@ -96,6 +98,8 @@ impl Pages {
                 .with_url(format!("https://www.tiktok.com/@{}/live", s.name))
                 .with_initialization_script(SCRIPT)
                 .with_autoplay(false)
+                // never take the keyboard: typing belongs to the app (Change channels, chat box), not the hidden page
+                .with_focused(false)
                 .with_ipc_handler(move |req| {
                     let _ = tx.send((src.clone(), req.body().clone()));
                     c.request_repaint();
@@ -109,9 +113,10 @@ impl Pages {
                     }
                     use wry::WebViewExtWindows;
                     let _ = web.set_memory_usage_level(wry::MemoryUsageLevel::Low);
+                    let _ = web.focus_parent();
                     crate::log::log(format!("tiktok page {}: opened", s.name));
                     let _ = events.send(Event::Status { source: s.clone(), text: "Opening the TikTok LIVE page...".into(), live: false });
-                    self.pages.insert(s.clone(), Page { web, heard: Instant::now(), live: false, loaded: Instant::now(), state: String::new(), silent_loads: 0 });
+                    self.pages.insert(s.clone(), Page { web, heard: Instant::now(), live: false, loaded: Instant::now(), state: String::new(), silent_loads: 0, zoom: 1.0, was_shown: false });
                 }
                 Err(e) => {
                     crate::log::log(format!("tiktok page {}: {e}", s.name));
@@ -121,13 +126,28 @@ impl Pages {
                 }
             }
         }
-        for (s, p) in &self.pages {
-            let b = if self.shown.as_ref() == Some(s) {
+        // TikTok's page needs about 1,100 pixels of width: a shown page is zoomed out to fit the window (a small
+        // window showed only part of it before)
+        let ppp = ctx.native_pixels_per_point().unwrap_or(1.0).max(0.5) as f64;
+        let fit = ((area.2 as f64 / ppp) / 1100.0).clamp(0.45, 1.0);
+        let fit = (fit * 20.0).floor() / 20.0;
+        for (s, p) in &mut self.pages {
+            let shown = self.shown.as_ref() == Some(s);
+            let b = if shown {
                 wry::Rect { position: wry::dpi::PhysicalPosition::new(area.0, area.1).into(), size: wry::dpi::PhysicalSize::new(area.2.max(200), area.3.max(200)).into() }
             } else {
                 hidden_bounds()
             };
             let _ = p.web.set_bounds(b);
+            let z = if shown { fit } else { 1.0 };
+            if (p.zoom - z).abs() > 0.01 {
+                p.zoom = z;
+                let _ = p.web.zoom(z);
+            }
+            if p.was_shown && !shown {
+                let _ = p.web.focus_parent(); // back to the app's typing after Done
+            }
+            p.was_shown = shown;
         }
     }
 
@@ -202,6 +222,9 @@ impl Pages {
                     }
                 }
                 let _ = p.web.load_url(&format!("https://www.tiktok.com/@{}/live", s.name));
+                if self.shown.as_ref() != Some(s) {
+                    let _ = p.web.focus_parent(); // a reload never takes the keyboard from the app
+                }
                 p.loaded = Instant::now();
                 p.heard = Instant::now();
             }

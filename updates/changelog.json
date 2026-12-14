@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.4.8",
+  "date": "2026-12-14",
+  "notes": "TikTok says when it is still connecting, its page never takes your typing (Change channels works again), a shown TikTok page fits the window and has its own bar, and badge text no longer lands in TikTok messages."
+ },
+ {
   "version": "0.4.7",
   "date": "2026-12-14",
   "notes": "The OBS overlay now looks exactly like the app (the open tab, your settings, live, the link never changes). Chats that are not connected say so above the chat with a button that connects them (TikTok without a key runs in the background). The split menu scrolls instead of being cut off. The window keeps its size and place."

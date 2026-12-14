@@ -55,6 +55,12 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.4.8 (2026-12-14)
+- A TikTok chat that is still connecting says so above the chat ("not connected yet: TikTok's page is still loading"), so an empty TikTok chat is never mistaken for a quiet one.
+- TikTok's page (option 2) never takes the keyboard any more: typing in Change channels or the chat box could go to the hidden page when it loaded or reloaded. A shown TikTok page also hides when Change channels, Settings or a user card opens, so it can't cover them.
+- The shown TikTok page has its own bar (no more text over the tabs) and is zoomed out to fit the window, so the whole page with its chat is visible.
+- TikTok names with badges ("Nr. 1", levels) no longer put the badge text in front of the message.
+
 ### 0.4.7 (2026-12-14)
 - A chat that is not connected says so: its tag in the header is dimmed and outlined, a note above the chat says what is missing, with a button that fixes it (TikTok without a key: **Connect without a key** starts TikTok's own page in the background; a TikTok login or check: **Show the TikTok page**, which hides again by itself once the chat is there; a refused key: **Open Settings, Accounts**). A short note pops up once, and the split menu has **Connect ...** too.
 - A TikTok chat that shows offline while the other chats of the split are live gets a note too (it may want a login or a check), with **Hide**.
