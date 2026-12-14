@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.4.9",
+  "date": "2026-12-14",
+  "notes": "TikTok without a key works again: the app reads TikTok's page every 1.5 seconds (since 0.4.6 the reading script could stop before the page existed, so the chat never connected), and the hidden page keeps running at full speed."
+ },
+ {
   "version": "0.4.8",
   "date": "2026-12-14",
   "notes": "TikTok says when it is still connecting, its page never takes your typing (Change channels works again), a shown TikTok page fits the window and has its own bar, and badge text no longer lands in TikTok messages."
