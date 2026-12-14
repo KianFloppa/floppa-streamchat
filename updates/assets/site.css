@@ -267,3 +267,13 @@ details > p, details > ul { margin: 0 0 14px; color: var(--soft); }
 .om-checks input { width: auto; }
 .om-preview { width: 100%; height: 360px; border: 1px solid #2c3036; border-radius: 8px; background: #3a4a5c; }
 .om-url { margin: 4px 0 10px; }
+
+/* 2026-12-14 (Kian): source code button and open-source row like Floppa Boost, so the site looks as trustworthy */
+.hero-cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.btn-src { display: inline-flex; align-items: center; gap: 10px; padding: 15px 20px; border: 1px solid var(--line); background: var(--panel); border-radius: 10px; font: 700 18px/1 var(--display); text-decoration: none; color: var(--text); }
+.btn-src:hover { border-color: var(--on); color: var(--text); }
+.btn-src svg { width: 20px; height: 20px; fill: currentColor; }
+.open { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 15px; color: var(--soft); }
+.open span { white-space: nowrap; }
+.open span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--on); margin-right: 8px; vertical-align: 1px; }
+@media (max-width: 700px) { .btn-src { width: 100%; justify-content: center; } }
