@@ -2274,9 +2274,10 @@ impl eframe::App for App {
                 let top = 28.0 * ppp;
                 let area = (0, top as i32, (screen.width() * ppp) as u32, ((screen.height() * ppp) - top).max(0.0) as u32);
                 self.tiktok_pages.sync(h, &want, area, &ctx, &self.tx);
-                self.tiktok_pages.drain(&self.store, &self.tx);
+                self.tiktok_pages.drain(&self.store, &self.tx, &ctx);
                 if !want.is_empty() {
-                    ctx.request_repaint_after(std::time::Duration::from_secs(15));
+                    // the pages are asked for new lines every 1.5 s, which needs a frame that often
+                    ctx.request_repaint_after(std::time::Duration::from_millis(1500));
                 }
             }
             // Size and place are saved soon after every move or resize (not only on a clean exit), so an update,

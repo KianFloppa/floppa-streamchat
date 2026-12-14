@@ -1,14 +1,20 @@
 // Floppa StreamChat: reads TikTok LIVE chat from TikTok's own LIVE page (option 2, no Euler key).
-// Runs inside the app's hidden page. Sends each new chat line to the app with window.ipc.postMessage.
-// TikTok marks its chat rows with data-e2e attributes ("chat-message", "message-owner-name"); only those are read.
+// Runs inside the app's hidden page. TikTok marks its chat rows with data-e2e attributes ("chat-message",
+// "social-message", "enter-message", "message-owner-name"); only those are read.
+//
+// 0.4.9: the app asks the page every 1.5 seconds (window.__floppaTikTok.take(), run by the app itself) instead of
+// waiting for the page to post messages, and nothing here runs before the page has a document: in 0.4.6 to 0.4.8
+// the script could stop at its first line when WebView2 ran it before the page existed, so no chat ever arrived.
 (() => {
   if (window.__floppaTikTok) return;
-  window.__floppaTikTok = true;
-  const send = (o) => { try { window.ipc.postMessage(JSON.stringify(o)); } catch (e) { /* not in the app */ } };
+  const queue = []; // what the app has not taken yet
+  const push = (o) => { queue.push(o); if (queue.length > 400) queue.shift(); };
   const txt = (el) => (el ? (el.textContent || "").replace(/\s+/g, " ").trim() : "");
   const lastOfRow = new WeakMap(); // what each row showed last (TikTok reuses rows for new messages)
-  const recent = new Map(); // name + text -> time, so a row moving in the list is not sent twice
+  const recent = new Map(); // kind + name + text -> time, so a row moving in the list is not sent twice
   let ready = false;
+  let started = false;
+  let error = "";
 
   function readRow(row) {
     const kind = row.getAttribute("data-e2e") || "";
@@ -20,9 +26,9 @@
     if (!body) {
       // the row's text after the name and its badges: TikTok puts the name and badges like "Nr. 1" or a level in one
       // box (checked 2026-12-14), so everything after that box is the message
-      const all = (row.textContent || "").replace(/\s+/g, " ").trim();
+      const all = txt(row);
       const box = nameEl && nameEl.parentElement && nameEl.parentElement !== row && row.contains(nameEl.parentElement) ? nameEl.parentElement : nameEl;
-      const head = box ? (box.textContent || "").replace(/\s+/g, " ").trim() : "";
+      const head = txt(box);
       const at = head ? all.indexOf(head) : -1;
       if (at >= 0 && head.length < all.length) body = all.slice(at + head.length);
       else {
@@ -39,12 +45,13 @@
     if (recent.has(sig) && now - recent.get(sig) < 30000) return;
     recent.set(sig, now);
     if (recent.size > 400) for (const [k, t] of recent) { if (now - t > 30000) recent.delete(k); }
-    const img = row.querySelector("img");
-    send({ t: kind === "chat-message" ? "chat" : "event", kind, name, text: body, avatar: img && img.src ? img.src : "" });
+    push({ t: kind === "chat-message" ? "chat" : "event", kind, name, text: body });
   }
 
   function scan() {
-    document.querySelectorAll('[data-e2e="chat-message"], [data-e2e="social-message"]').forEach(readRow);
+    try {
+      document.querySelectorAll('[data-e2e="chat-message"], [data-e2e="social-message"]').forEach(readRow);
+    } catch (e) { error = String(e && e.message || e); }
   }
 
   // viewers: the count TikTok shows for this room ("person-count" on the link to this LIVE, or "· 12" over the chat)
@@ -69,38 +76,55 @@
     return isFinite(n) ? Math.round(n) : null;
   }
 
-  function live() {
-    return !!document.querySelector('[data-e2e="live-chat-container"], [data-e2e="room-chat-input-field"]');
-  }
-
   const shown = (el) => !!el && el.getClientRects().length > 0;
   // what the page shows: the live room, a check (captcha), a login wall, an offline room, or still loading
   function state() {
-    if (live()) return "live";
+    if (!document.documentElement) return "loading";
+    if (document.querySelector('[data-e2e="live-chat-container"], [data-e2e="room-chat-input-field"]')) return "live";
     if (shown(document.querySelector('[id*="captcha" i], [class*="captcha" i], [class*="Captcha"], [id*="verify-container" i]'))) return "check";
     if (shown(document.querySelector('[data-e2e="login-modal"], [data-e2e="modal-login"], [id="loginContainer"], [class*="LoginModal"], [class*="login-modal"]'))) return "login";
     if (document.readyState === "complete" && document.querySelector("[data-e2e]")) return "offline";
     return "loading";
   }
 
-  // chat only: hide the video, pictures and everything that moves (the app blocks their downloads too)
-  const css = document.createElement("style");
-  css.textContent = "video,audio,canvas,img,picture,svg image{display:none!important}" +
-    "*,*::before,*::after{animation:none!important;transition:none!important}";
-  (document.head || document.documentElement).appendChild(css);
-  // the app only needs the chat: keep the video paused and muted (less CPU and data)
-  setInterval(() => {
-    document.querySelectorAll("video, audio").forEach((v) => { v.muted = true; if (!v.paused) { try { v.pause(); } catch (e) {} } });
-  }, 1500);
+  // chat only: hide the video, pictures and everything that moves (the app blocks their downloads too), and keep
+  // the page "visible" so TikTok keeps adding messages while the window is out of sight
+  function quiet() {
+    const css = document.createElement("style");
+    css.textContent = "video,audio,canvas,img,picture,svg image{display:none!important}" +
+      "*,*::before,*::after{animation:none!important;transition:none!important}";
+    (document.head || document.documentElement).appendChild(css);
+    try {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+      document.addEventListener("visibilitychange", (e) => e.stopImmediatePropagation(), true);
+    } catch (e) { /* keep going */ }
+    setInterval(() => {
+      document.querySelectorAll("video, audio").forEach((v) => { v.muted = true; if (!v.paused) { try { v.pause(); } catch (e) {} } });
+    }, 1500);
+  }
 
   function start() {
-    scan(); // rows already on the page are old messages
-    ready = true;
+    if (started) return;
+    if (!document.documentElement || !document.body) { setTimeout(start, 300); return; }
+    started = true;
+    try { quiet(); } catch (e) { error = String(e && e.message || e); }
+    // rows already on the page, and those TikTok adds while the room opens, are old messages
+    scan();
+    setTimeout(() => { scan(); ready = true; }, 4000);
     new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
-    const tick = () => { const st = state(), l = st === "live"; send({ t: "tick", live: l, state: st, viewers: l ? viewers() : null }); };
-    setInterval(tick, 10000);
-    tick();
+    setInterval(scan, 2000); // and a plain look every 2 s, in case TikTok swaps the whole list
   }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => setTimeout(start, 3000));
-  else setTimeout(start, 3000);
+
+  window.__floppaTikTok = {
+    // called by the app every 1.5 s: new lines since the last call, then the page's state
+    take() {
+      if (!started) start();
+      const out = queue.splice(0);
+      const st = state();
+      out.push({ t: "tick", live: st === "live", state: st, viewers: st === "live" ? viewers() : null, started, error });
+      return JSON.stringify(out);
+    },
+  };
+  start();
 })();

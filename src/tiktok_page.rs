@@ -13,6 +13,7 @@
 
 use crate::model::{Event, Fix, Source};
 use crate::store::Store;
+use wry::WebViewBuilderExtWindows;
 use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
 use std::collections::HashMap;
 use std::num::NonZeroIsize;
@@ -44,6 +45,10 @@ struct Page {
     silent_loads: u32,
     zoom: f64,
     was_shown: bool,
+    /// last time the app asked the page for new lines, and whether the page ever answered
+    polled: Instant,
+    answered: bool,
+    last_error: String,
 }
 
 pub struct Pages {
@@ -54,13 +59,16 @@ pub struct Pages {
     /// the first page is shown over the chat (to log in to TikTok or answer a check)
     shown: Option<Source>,
     connected: HashMap<Source, bool>,
+    /// the page script plus "give me what is new" (run by the app every 1.5 s, so no page-to-app messages are needed)
+    take_js: String,
 }
 
 impl Pages {
     pub fn new() -> Self {
         let dir = std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("FloppaStreamChat").join("tiktok-page"));
         let (tx, rx) = channel();
-        Pages { context: wry::WebContext::new(dir), pages: HashMap::new(), tx, rx, shown: None, connected: HashMap::new() }
+        let take_js = format!("{SCRIPT}\n;(window.__floppaTikTok ? window.__floppaTikTok.take() : '[]')");
+        Pages { context: wry::WebContext::new(dir), pages: HashMap::new(), tx, rx, shown: None, connected: HashMap::new(), take_js }
     }
 
     pub fn is_shown(&self) -> bool {
@@ -97,6 +105,12 @@ impl Pages {
             let built = wry::WebViewBuilder::new_with_web_context(&mut self.context)
                 .with_url(format!("https://www.tiktok.com/@{}/live", s.name))
                 .with_initialization_script(SCRIPT)
+                // keep TikTok's page running at full speed while it is out of sight (Chromium slows down or stops
+                // pages it thinks nobody sees); wry's own defaults are kept
+                .with_additional_browser_args(
+                    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion \
+                     --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows",
+                )
                 .with_autoplay(false)
                 // never take the keyboard: typing belongs to the app (Change channels, chat box), not the hidden page
                 .with_focused(false)
@@ -116,7 +130,7 @@ impl Pages {
                     let _ = web.focus_parent();
                     crate::log::log(format!("tiktok page {}: opened", s.name));
                     let _ = events.send(Event::Status { source: s.clone(), text: "Opening the TikTok LIVE page...".into(), live: false });
-                    self.pages.insert(s.clone(), Page { web, heard: Instant::now(), live: false, loaded: Instant::now(), state: String::new(), silent_loads: 0, zoom: 1.0, was_shown: false });
+                    self.pages.insert(s.clone(), Page { web, heard: Instant::now(), live: false, loaded: Instant::now(), state: String::new(), silent_loads: 0, zoom: 1.0, was_shown: false, polled: Instant::now(), answered: false, last_error: String::new() });
                 }
                 Err(e) => {
                     crate::log::log(format!("tiktok page {}: {e}", s.name));
@@ -152,11 +166,32 @@ impl Pages {
     }
 
     /// Hands the chat lines the pages read to the app, keeps the live state and reloads offline pages every minute.
-    pub fn drain(&mut self, store: &Arc<Store>, events: &Sender<Event>) {
+    pub fn drain(&mut self, store: &Arc<Store>, events: &Sender<Event>, ctx: &egui::Context) {
         while let Ok((s, body)) = self.rx.try_recv() {
-            let Ok(v) = serde_json::from_str::<serde_json::Value>(&body) else { continue };
+            // an answer to take() comes as a JSON text inside JSON (WebView2), a posted message as plain JSON
+            let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&body) else { continue };
+            if let Some(inner) = v.as_str() {
+                let Ok(x) = serde_json::from_str::<serde_json::Value>(inner) else { continue };
+                v = x;
+            }
+            let items = match v {
+                serde_json::Value::Array(a) => a,
+                o @ serde_json::Value::Object(_) => vec![o],
+                _ => continue,
+            };
+            for v in items {
             let Some(p) = self.pages.get_mut(&s) else { continue };
             p.heard = Instant::now();
+            if !p.answered && v["t"] == "tick" {
+                p.answered = true;
+                crate::log::log(format!("tiktok page {}: reading works (page: {})", s.name, v["state"].as_str().unwrap_or("?")));
+            }
+            if let Some(e) = v["error"].as_str().filter(|e| !e.is_empty()) {
+                if p.last_error != e {
+                    p.last_error = e.to_string();
+                    crate::log::log(format!("tiktok page {}: script error {e}", s.name));
+                }
+            }
             match v["t"].as_str().unwrap_or("") {
                 "tick" => {
                     let live = v["live"].as_bool().unwrap_or(false);
@@ -207,6 +242,20 @@ impl Pages {
                     }
                 }
                 _ => {}
+            }
+            }
+        }
+        // ask every page for what is new (its answer arrives through `tx` and is handled on the next frame)
+        for (s, p) in &mut self.pages {
+            if p.polled.elapsed() >= Duration::from_millis(1500) {
+                p.polled = Instant::now();
+                let (tx, src, c) = (self.tx.clone(), s.clone(), ctx.clone());
+                let _ = p.web.evaluate_script_with_callback(&self.take_js, move |res| {
+                    if !res.is_empty() {
+                        let _ = tx.send((src.clone(), res));
+                        c.request_repaint();
+                    }
+                });
             }
         }
         for (s, p) in &mut self.pages {
