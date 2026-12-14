@@ -1,6 +1,6 @@
 [package]
 name = "floppa-streamchat"
-version = "0.4.4"
+version = "0.4.5"
 description = "Twitch and YouTube chat in one window, Chatterino style, in Rust"
 license = "MIT"
 authors = ["KianFloppa"]
@@ -44,6 +44,8 @@ winit = { version = "0.30", default-features = false, features = ["android-nativ
 eframe = { version = "0.38", default-features = false, features = ["android-native-activity"] }
 
 [target.'cfg(windows)'.dependencies]
+# TikTok chat from TikTok's own LIVE page (option 2): WebView2, which Windows 10/11 already has
+wry = { version = "0.58", default-features = false }
 windows-sys = { version = "0.59", features = ["Win32_Media_Audio", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]

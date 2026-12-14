@@ -8,13 +8,14 @@ cd "$(dirname "$0")"
 cargo test --release --target x86_64-unknown-linux-gnu --quiet
 # no emoji or symbol glyphs in the app's UI text (same rule as the other KianFloppa apps)
 python3 tools/glyph_check.py
-cargo build --release --target x86_64-pc-windows-gnu
+# Windows: MSVC target through cargo-xwin, so the WebView2 loader (TikTok page reader) is linked into the one exe
+cargo xwin build --release --target x86_64-pc-windows-msvc
 # Linux: built against glibc 2.28 with zig (pip install ziglang; cargo install cargo-zigbuild),
 # so one file runs on Ubuntu 20.04+, Debian 10+, Fedora, Arch, SteamOS. GUI libraries load at runtime.
 cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.28
 VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
 mkdir -p updates
-cp target/x86_64-pc-windows-gnu/release/FloppaStreamChat.exe updates/FloppaStreamChat.exe
+cp target/x86_64-pc-windows-msvc/release/FloppaStreamChat.exe updates/FloppaStreamChat.exe
 cp target/x86_64-unknown-linux-gnu/release/FloppaStreamChat updates/FloppaStreamChat-linux-x86_64
 # Android APK, signed with the release key (kept outside the repo, see tools/build_apk.sh). Without the key the
 # APK stays at its last version: version.json then lists no Android file (Android copies see no update, no loop)

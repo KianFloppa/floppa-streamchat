@@ -1,0 +1,156 @@
+//! TikTok LIVE chat without an Euler Stream key (Windows, option 2, less recommended than the key).
+//!
+//! The app opens the streamer's own LIVE page (tiktok.com/@name/live) in a small WebView2 page inside its window,
+//! placed outside the visible area, and reads the chat from it with `tiktok_page.js` (TikTok's data-e2e markers).
+//! TikTok itself does all the signing, so no third-party service or key is involved. The video is kept paused.
+//! The page keeps its own cookies in %LOCALAPPDATA%\FloppaStreamChat\tiktok-page, so a TikTok login stays.
+//! It can break when TikTok changes its page; the Euler key (option 1) does not depend on the page.
+
+use crate::model::{Event, Source};
+use crate::store::Store;
+use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
+use std::collections::HashMap;
+use std::num::NonZeroIsize;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const SCRIPT: &str = include_str!("tiktok_page.js");
+
+/// The main window as the parent of the pages.
+struct Parent(isize);
+
+impl HasWindowHandle for Parent {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        let h = NonZeroIsize::new(self.0).ok_or(HandleError::Unavailable)?;
+        // SAFETY: the main window lives as long as the app, and the pages are children of it
+        Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::Win32(Win32WindowHandle::new(h))) })
+    }
+}
+
+struct Page {
+    web: wry::WebView,
+    /// last sign of life from the page script, and whether the page showed a live room then
+    heard: Instant,
+    live: bool,
+    loaded: Instant,
+}
+
+pub struct Pages {
+    context: wry::WebContext,
+    pages: HashMap<Source, Page>,
+    tx: Sender<(Source, String)>,
+    rx: Receiver<(Source, String)>,
+    /// the first page is shown over the chat (to log in to TikTok or answer a check)
+    shown: Option<Source>,
+    connected: HashMap<Source, bool>,
+}
+
+impl Pages {
+    pub fn new() -> Self {
+        let dir = std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("FloppaStreamChat").join("tiktok-page"));
+        let (tx, rx) = channel();
+        Pages { context: wry::WebContext::new(dir), pages: HashMap::new(), tx, rx, shown: None, connected: HashMap::new() }
+    }
+
+    pub fn is_shown(&self) -> bool {
+        self.shown.is_some()
+    }
+
+    /// Show the first TikTok page over the chat (to log in), or hide it again.
+    pub fn show(&mut self, on: bool) {
+        self.shown = if on { self.pages.keys().next().cloned() } else { None };
+    }
+
+    /// Opens a page for every TikTok chat in `want` and closes the others. `area` is the chat area in physical pixels
+    /// (x, y, w, h): a shown page covers it, a hidden one sits outside the window.
+    pub fn sync(&mut self, hwnd: isize, want: &[Source], area: (i32, i32, u32, u32), ctx: &egui::Context, events: &Sender<Event>) {
+        self.pages.retain(|s, _| want.contains(s));
+        self.connected.retain(|s, _| want.contains(s));
+        if self.shown.as_ref().is_some_and(|s| !self.pages.contains_key(s)) {
+            self.shown = None;
+        }
+        for s in want {
+            if self.pages.contains_key(s) {
+                continue;
+            }
+            let (tx, src, c) = (self.tx.clone(), s.clone(), ctx.clone());
+            let built = wry::WebViewBuilder::new_with_web_context(&mut self.context)
+                .with_url(format!("https://www.tiktok.com/@{}/live", s.name))
+                .with_initialization_script(SCRIPT)
+                .with_autoplay(false)
+                .with_ipc_handler(move |req| {
+                    let _ = tx.send((src.clone(), req.body().clone()));
+                    c.request_repaint();
+                })
+                .with_bounds(hidden_bounds())
+                .build_as_child(&Parent(hwnd));
+            match built {
+                Ok(web) => {
+                    crate::log::log(format!("tiktok page {}: opened", s.name));
+                    let _ = events.send(Event::Status { source: s.clone(), text: "Opening the TikTok LIVE page...".into(), live: false });
+                    self.pages.insert(s.clone(), Page { web, heard: Instant::now(), live: false, loaded: Instant::now() });
+                }
+                Err(e) => {
+                    crate::log::log(format!("tiktok page {}: {e}", s.name));
+                    let _ = events.send(Event::Status { source: s.clone(), text: format!("Could not open the TikTok page ({e}). WebView2 is needed."), live: false });
+                }
+            }
+        }
+        for (s, p) in &self.pages {
+            let b = if self.shown.as_ref() == Some(s) {
+                wry::Rect { position: wry::dpi::PhysicalPosition::new(area.0, area.1).into(), size: wry::dpi::PhysicalSize::new(area.2.max(200), area.3.max(200)).into() }
+            } else {
+                hidden_bounds()
+            };
+            let _ = p.web.set_bounds(b);
+        }
+    }
+
+    /// Hands the chat lines the pages read to the app, keeps the live state and reloads offline pages every minute.
+    pub fn drain(&mut self, store: &Arc<Store>, events: &Sender<Event>) {
+        while let Ok((s, body)) = self.rx.try_recv() {
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(&body) else { continue };
+            let Some(p) = self.pages.get_mut(&s) else { continue };
+            p.heard = Instant::now();
+            match v["t"].as_str().unwrap_or("") {
+                "tick" => {
+                    let live = v["live"].as_bool().unwrap_or(false);
+                    if live != p.live || p.loaded.elapsed() < Duration::from_secs(20) {
+                        let text = if live { "Live (read from the TikTok page)" } else { "Offline (the TikTok page is checked every minute)" };
+                        let _ = events.send(Event::Status { source: s.clone(), text: text.into(), live });
+                    }
+                    if live && !self.connected.get(&s).copied().unwrap_or(false) {
+                        self.connected.insert(s.clone(), true);
+                        let m = crate::model::Message::system(s.clone(), format!("TikTok chat connected through the TikTok page (@{})", s.name));
+                        let _ = events.send(Event::Message(Arc::new(m)));
+                    }
+                    p.live = live;
+                }
+                "chat" | "event" => {
+                    let name = v["name"].as_str().unwrap_or("").trim();
+                    let text = v["text"].as_str().unwrap_or("").trim();
+                    if let Some(m) = crate::tiktok::page_line(&s, store, v["t"] == "chat", name, text) {
+                        let _ = events.send(Event::Message(Arc::new(m)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        for (s, p) in &mut self.pages {
+            // offline: look again every minute; a page that stopped talking is loaded again
+            let quiet = p.heard.elapsed() > Duration::from_secs(45);
+            let offline_check = !p.live && p.loaded.elapsed() > Duration::from_secs(60);
+            if quiet || offline_check {
+                let _ = p.web.load_url(&format!("https://www.tiktok.com/@{}/live", s.name));
+                p.loaded = Instant::now();
+                p.heard = Instant::now();
+            }
+        }
+    }
+}
+
+fn hidden_bounds() -> wry::Rect {
+    // outside the window: the page still runs like a visible one (no throttling), the user never sees it
+    wry::Rect { position: wry::dpi::PhysicalPosition::new(-5000, -5000).into(), size: wry::dpi::PhysicalSize::new(1200u32, 800u32).into() }
+}

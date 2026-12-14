@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.4.5",
+  "date": "2026-12-14",
+  "notes": "TikTok chat without an Euler key (Windows): Settings, Accounts, option 2 reads the chat from TikTok's own LIVE page. An empty TikTok chat links to the chat on tiktok.com."
+ },
+ {
   "version": "0.4.4",
   "date": "2026-12-14",
   "notes": "Splits can be merged (split menu: merge into the split on the left or right, or merge all splits of a tab), and an empty chat says why it is empty, like a missing TikTok key."

@@ -18,6 +18,8 @@ mod store;
 mod twitch;
 mod update;
 mod tiktok;
+#[cfg(windows)]
+mod tiktok_page;
 mod youtube;
 
 

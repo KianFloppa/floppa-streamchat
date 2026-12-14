@@ -17,7 +17,7 @@ use std::time::Duration;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BASE: &str = "https://floppastreamchat.pages.dev";
 /// Shown once after the app updated itself.
-pub const WHATS_NEW: &str = "Splits can be merged (split menu: merge into the split on the left or right, or merge all splits of a tab), and an empty chat says why it is empty, like a missing TikTok key.";
+pub const WHATS_NEW: &str = "TikTok chat without an Euler key (Windows): Settings, Accounts, option 2 reads the chat from TikTok's own LIVE page. An empty TikTok chat links to the chat on tiktok.com.";
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct UpdateInfo {

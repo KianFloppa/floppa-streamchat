@@ -23,6 +23,7 @@ A Chatterino-style chat app in Rust (egui/eframe, glow renderer) that shows Twit
 | `src/twitch/auth.rs` | Login (localhost OAuth flow, token validation), `BUILTIN_CLIENT_ID` |
 | `src/youtube.rs` | YouTube live chat via the chat popout's own endpoints (`live_chat` page + `youtubei/v1/live_chat/get_live_chat`), live detection from the channel's `/live` page |
 | `src/kick.rs` | Kick chat: channel info from `kick.com/api/v2/channels/{slug}`, anonymous token from `web.kick.com/api/v1/realtime/auth/connection`, socket address from `.../realtime/channels/{id}/chat/connection`, Centrifugo JSON protocol (`connect`, `subscribe chatrooms.{id}.v2`, reply `{}` to `{}` pings), `App\Events\*` pushes (ChatMessage, MessageDeleted, UserBanned, ChatroomClear, Subscription, GiftedSubscriptions, StreamHost). Tests: `cargo test kick`, live: `KICK_CHATROOM=<id> cargo test live_kick_socket -- --ignored --nocapture` |
+| `src/tiktok_page.rs`, `src/tiktok_page.js` | TikTok option 2 (Windows, no key): a WebView2 child page of the main window, placed outside the visible area, loads tiktok.com/@name/live; the script reads rows marked `data-e2e="chat-message"` / `"message-owner-name"` and posts them with `window.ipc.postMessage`; offline pages reload every minute; Settings can show the page over the chat to log in. Cookies in `%LOCALAPPDATA%\FloppaStreamChat\tiktok-page`. |
 | `src/tiktok.rs` | TikTok LIVE chat via Euler Stream: `wss://ws.eulerstream.com?uniqueId=NAME&apiKey=KEY`, JSON frames `{"messages":[{"type":"WebcastChatMessage","data":{...}}]}` (TikTok's protobuf as JSON, schema in the npm package `tiktok-live-proto`), close codes 4404 not live / 4401 bad key / 4429 too many. Parser test: `cargo test tiktok` |
 | `src/overlay.rs`, `src/overlay.html` | OBS overlay: local HTTP server on 127.0.0.1:17564, `/` serves the page (embedded with `include_str!`), `/events` is a Server-Sent Events stream of message JSON (`message_json`), deletes (`del`), user clears (`clearUser`) and chat clears (`clear`). A page that stops reading is dropped, never blocks the chat. |
 | `src/net.rs` | One shared HTTP agent (ureq, platform certificate verifier, honors HTTPS_PROXY), TLS socket helper, 1x/2x image choice |
@@ -45,7 +46,7 @@ A Chatterino-style chat app in Rust (egui/eframe, glow renderer) that shows Twit
 ## Build and test
 
 ```
-cargo build --release --target x86_64-pc-windows-gnu
+cargo xwin build --release --target x86_64-pc-windows-msvc   # Windows (since 0.4.5: MSVC, WebView2 loader linked in)
 cargo test --release
 cargo run --release        # Linux, for testing
 FLOPPA_DEBUG=1 cargo run --release   # prints FPS and repaint causes every 5 s

@@ -55,6 +55,11 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.4.5 (2026-12-14)
+- TikTok chat without an Euler Stream key (Windows): **Settings, Accounts, TikTok LIVE, option 2** reads the chat from TikTok's own LIVE page, which the app opens hidden inside its window (WebView2, video paused). Names and messages only (no badges or gift values), and it can break when TikTok changes its page, so the Euler key stays option 1 (recommended). If TikTok asks to log in, **Show the TikTok page** and log in once; the login is kept.
+- An empty TikTok chat links to the chat on tiktok.com.
+- The Windows exe is now built with MSVC (cargo-xwin), so the WebView2 loader is part of the one exe.
+
 ### 0.4.4 (2026-12-14)
 - Merge splits: the split menu has **Merge into the split on the left**, **Merge into the split on the right** and **Merge all splits of this tab**. The merged split keeps every message, in time order.
 - An empty chat says why it is empty, under "No messages yet": for example "TikTok kianfloppa: Needs a free Euler Stream key" or "Offline (connects when the stream starts)".

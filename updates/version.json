@@ -1,11 +1,11 @@
 {
-  "version": "0.4.4",
-  "sha256": "1470852cd6d427cf16ba89241559c995887e7e33bf74842d286eba1b1b83e749",
+  "version": "0.4.5",
+  "sha256": "11b1ab85facdabd95b79b86a2368306717b570e2f536a9cbe17db6be187b347b",
   "file": "FloppaStreamChat.exe",
-  "notes": "Splits can be merged (split menu: merge into the split on the left or right, or merge all splits of a tab), and an empty chat says why it is empty, like a missing TikTok key.",
+  "notes": "TikTok chat without an Euler key (Windows): Settings, Accounts, option 2 reads the chat from TikTok's own LIVE page. An empty TikTok chat links to the chat on tiktok.com.",
   "date": "2026-12-14",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "f2e92ff1368482b2ed28adbffff1b8bf939487c92132c2ee327d86e7ec439cb7"
+    "sha256": "75ff3e3b7cc949f5b27f9e573da41f2a8851a29a99e403af685823a429e1c1f4"
   }
 }

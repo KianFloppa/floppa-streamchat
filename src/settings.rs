@@ -39,6 +39,9 @@ pub struct Settings {
     pub twitch_client_id: String,
     /// Free key from eulerstream.com, needed to read TikTok LIVE chat.
     pub euler_api_key: String,
+    /// TikTok chat from TikTok's own LIVE page instead of Euler Stream (option 2, Windows, no key).
+    #[serde(default)]
+    pub tiktok_page: bool,
 
     // Appearance
     pub font_size: f32,
@@ -105,6 +108,7 @@ impl Default for Settings {
             account: None,
             twitch_client_id: String::new(),
             euler_api_key: String::new(),
+            tiktok_page: false,
             font_size: 14.0,
             ui_scale: 1.0,
             show_timestamps: true,

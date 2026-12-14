@@ -1,3 +1,8 @@
 # Windows builds may use SSE4.2 / POPCNT (every 64-bit PC since about 2009): a little faster, same output.
+# Windows release builds: MSVC through cargo-xwin (the WebView2 loader is linked in, so it stays one exe), with the C
+# runtime built in (no Visual C++ Redistributable needed).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "target-cpu=x86-64-v2"]
+
 [target.x86_64-pc-windows-gnu]
 rustflags = ["-C", "target-cpu=x86-64-v2"]

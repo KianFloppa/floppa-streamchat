@@ -95,7 +95,7 @@ fn run(source: Source, key: String, store: Arc<Store>, events: Sender<Event>, ct
         ctx.request_repaint();
     };
     if key.is_empty() {
-        status("Needs a free Euler Stream key: Settings, Accounts".into(), false);
+        status(if cfg!(windows) { "Needs a free Euler Stream key, or option 2 without a key: Settings, Accounts".into() } else { "Needs a free Euler Stream key: Settings, Accounts".into() }, false);
         return;
     }
     let mut announced = false;
@@ -260,6 +260,28 @@ fn chat(source: &Source, store: &Store, d: &Value) -> Message {
     msg
 }
 
+/// A chat line read from TikTok's own LIVE page (option 2, see tiktok_page.rs): only the shown name and the text.
+pub fn page_line(source: &Source, store: &Store, is_chat: bool, name: &str, text: &str) -> Option<Message> {
+    if name.is_empty() && text.is_empty() {
+        return None;
+    }
+    let mut m = Message::new(source.clone());
+    m.user_login = name.to_string();
+    m.display_name = if name.is_empty() { "TikTok".to_string() } else { name.to_string() };
+    m.color = model::default_color(&m.user_login);
+    if is_chat {
+        words(text, &mut m.elems);
+        m.text = text.to_string();
+        if store.is_highlight(&m.text) {
+            m.highlight = Highlight::Mention;
+        }
+    } else {
+        m.system_text = Some(format!("{name} {text}").trim().to_string());
+        m.highlight = Highlight::Notice;
+    }
+    Some(m)
+}
+
 fn notice(source: &Source, user: &Value, text: String) -> Message {
     let mut m = Message::new(source.clone());
     user_fields(&mut m, user);
@@ -348,6 +370,18 @@ fn handle(kind: &str, d: &Value, source: &Source, store: &Store, events: &Sender
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn page_lines() {
+        let store = Store::default();
+        let src = Source::tiktok("@kianfloppa");
+        let m = super::page_line(&src, &store, true, "Kyan", "hello there").unwrap();
+        assert_eq!((m.display_name.as_str(), m.text.as_str()), ("Kyan", "hello there"));
+        let e = super::page_line(&src, &store, false, "Kyan", "followed the host").unwrap();
+        assert_eq!(e.system_text.as_deref(), Some("Kyan followed the host"));
+        assert!(super::page_line(&src, &store, true, "", "").is_none());
+    }
+
     use super::*;
 
     #[test]

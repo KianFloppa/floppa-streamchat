@@ -89,6 +89,9 @@ pub struct App {
     dialog: Option<SourceDialog>,
     usercard: Option<UserCard>,
     settings_open: bool,
+    /// TikTok chat read from TikTok's own LIVE page (option 2, Windows)
+    #[cfg(windows)]
+    tiktok_pages: crate::tiktok_page::Pages,
     page: Page,
     toast: Option<(String, f64)>,
     update: Option<UpdateInfo>,
@@ -180,6 +183,8 @@ impl App {
             dialog: None,
             usercard: None,
             settings_open: false,
+            #[cfg(windows)]
+            tiktok_pages: crate::tiktok_page::Pages::new(),
             page: Page::Accounts,
             toast: None,
             // FLOPPA_TEST_UPDATE=1 shows the update bar without a real update (for testing the layout)
@@ -301,6 +306,8 @@ impl App {
             let reader: Box<dyn std::any::Any> = match s.platform {
                 Platform::YouTube => Box::new(YouTube::start(s.clone(), store, tx, ctx)),
                 Platform::Kick => Box::new(Kick::start(s.clone(), store, tx, ctx)),
+                // option 2 (Windows): TikTok's own page reads the chat, see tiktok_page.rs (opened from ui())
+                Platform::TikTok if cfg!(windows) && self.settings.tiktok_page => continue,
                 Platform::TikTok => Box::new(TikTok::start(s.clone(), self.settings.euler_api_key.clone(), store, tx, ctx)),
                 Platform::Twitch => continue,
             };
@@ -826,6 +833,13 @@ impl App {
                 self.open_dialog(DialogTarget::NewTab);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                #[cfg(windows)]
+                if self.tiktok_pages.is_shown() {
+                    if ui.button("Done, hide the TikTok page").clicked() {
+                        self.tiktok_pages.show(false);
+                    }
+                    ui.label(egui::RichText::new("Log in to TikTok below if it asks, then press Done.").color(Color32::from_rgb(0xFF, 0xB0, 0x40)));
+                }
                 let (r, resp) = ui.allocate_exact_size(vec2(32.0, 28.0), Sense::click());
                 if resp.hovered() || self.settings_open {
                     ui.painter().rect_filled(r, 0.0, Color32::from_rgb(0x1C, 0x1C, 0x1C));
@@ -1393,7 +1407,7 @@ impl App {
                     ui.label(egui::RichText::new("TikTok LIVE user").strong());
                     ui.add(egui::TextEdit::singleline(&mut d.tiktok).hint_text("e.g. @kianfloppa").desired_width(f32::INFINITY));
                     // TikTok needs the user's own free Euler Stream key: get it and paste it right here
-                    if !d.tiktok.trim().is_empty() && (d.key_box || self.settings.euler_api_key.trim().is_empty()) {
+                    if !d.tiktok.trim().is_empty() && !(cfg!(windows) && self.settings.tiktok_page) && (d.key_box || self.settings.euler_api_key.trim().is_empty()) {
                         d.key_box = true;
                         ui.add_space(4.0);
                         ui.label(
@@ -1430,6 +1444,14 @@ impl App {
                         if !self.settings.euler_api_key.trim().is_empty() {
                             ui.label(egui::RichText::new("Key saved on this device. It is also in Settings, Accounts.").size(11.0).color(THEME.system));
                         }
+                        #[cfg(windows)]
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(egui::RichText::new("No key? A second way without one:").size(11.0).color(THEME.system));
+                            if ui.link("read TikTok's own LIVE page").on_hover_text("Settings, Accounts, TikTok LIVE, option 2").clicked() {
+                                self.settings.tiktok_page = true;
+                                key_changed = true;
+                            }
+                        });
                     }
                     ui.label(
                         egui::RichText::new("YouTube and TikTok chats connect by themselves when the stream starts. Separate several channels with commas.")
@@ -1462,6 +1484,11 @@ impl App {
                 }
             }
             self.settings.save();
+            if cfg!(windows) && self.settings.tiktok_page {
+                // option 2 chosen in this window: the Euler readers make way for the TikTok page
+                self.readers.retain(|s, _| s.platform != Platform::TikTok);
+                self.sync_sources();
+            }
         }
         let Some(d) = &mut self.dialog else { return };
         if ok {
@@ -1774,8 +1801,32 @@ impl App {
         ui.label(egui::RichText::new("YouTube and Kick chat are read-only and need no login. Add a channel to a split and it connects whenever the channel is live.").color(THEME.system));
         ui.add_space(14.0);
         ui.heading("TikTok LIVE");
+        ui.label(egui::RichText::new("TikTok has no public chat access. There are two ways to read TikTok chat:").color(THEME.system));
+        #[cfg(windows)]
+        {
+            let before = self.settings.tiktok_page;
+            ui.radio_value(&mut self.settings.tiktok_page, false, "1. Euler Stream key (recommended): reliable, needs a free account at eulerstream.com");
+            ui.radio_value(&mut self.settings.tiktok_page, true, "2. TikTok's own LIVE page (no key): the app opens the page hidden and reads the chat from it");
+            if before != self.settings.tiktok_page {
+                self.readers.retain(|s, _| s.platform != Platform::TikTok);
+                self.sync_sources();
+                self.settings.save();
+            }
+            if self.settings.tiktok_page {
+                ui.label(
+                    egui::RichText::new("Option 2 uses a little more memory, only shows names and messages (no badges or gift values) and can stop working when TikTok changes its page. If it asks you to log in, show the page and log in once.")
+                        .size(11.0)
+                        .color(THEME.system),
+                );
+                if ui.button("Show the TikTok page (to log in)").clicked() {
+                    self.tiktok_pages.show(true);
+                    self.settings_open = false;
+                }
+                ui.add_space(10.0);
+            }
+        }
         ui.label(egui::RichText::new(
-            "TikTok has no public chat access, so TikTok chat is read through Euler Stream, a TikTok LIVE service with a free plan. Create a free account, copy your API key and paste it here. The key stays on this PC.",
+            "Option 1: Euler Stream, a TikTok LIVE service with a free plan. Create a free account, copy your API key and paste it here. The key stays on this PC.",
         )
         .color(THEME.system));
         ui.horizontal(|ui| {
@@ -2003,6 +2054,33 @@ impl eframe::App for App {
                     if crate::platform::win::place(h, self.settings.window_rect_px) {
                         crate::log::log("window was not on any screen: centred on the main screen");
                     }
+                }
+            }
+            // TikTok chat from TikTok's own LIVE page (option 2): one hidden page per TikTok chat
+            if let Some(h) = self.hwnd {
+                let want: Vec<Source> = if self.settings.tiktok_page {
+                    let mut v: Vec<Source> = Vec::new();
+                    for t in &self.tabs {
+                        for sp in &t.splits {
+                            for s in sp.sources.iter().filter(|s| s.platform == Platform::TikTok) {
+                                if !v.contains(s) {
+                                    v.push(s.clone());
+                                }
+                            }
+                        }
+                    }
+                    v
+                } else {
+                    Vec::new()
+                };
+                let ppp = ctx.pixels_per_point();
+                let screen = ctx.content_rect();
+                let top = 28.0 * ppp;
+                let area = (0, top as i32, (screen.width() * ppp) as u32, ((screen.height() * ppp) - top).max(0.0) as u32);
+                self.tiktok_pages.sync(h, &want, area, &ctx, &self.tx);
+                self.tiktok_pages.drain(&self.store, &self.tx);
+                if !want.is_empty() {
+                    ctx.request_repaint_after(std::time::Duration::from_secs(15));
                 }
             }
             // Monitors can be unplugged or rearranged while the app runs.

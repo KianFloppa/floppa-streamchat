@@ -323,6 +323,22 @@ impl Split {
                     painter.galley(pos2(chat.center().x, y0), g.clone(), THEME.system);
                     y0 += g.size().y + 4.0;
                 }
+                // TikTok: the chat can always be watched on TikTok's own LIVE page in the browser
+                if s.platform == Platform::TikTok {
+                    let text = format!("Open @{}'s LIVE chat on tiktok.com", s.name.trim_start_matches('@'));
+                    let link = Color32::from_rgb(0x6E, 0xA8, 0xFE);
+                    let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(text, FontId::proportional(12.0), link));
+                    let r = Rect::from_min_size(pos2(chat.center().x - g.size().x / 2.0, y0), g.size());
+                    let resp = ui.interact(r, egui::Id::new(("ttlink", self.id, &s.name)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                    painter.galley(r.min, g, link);
+                    if resp.hovered() {
+                        painter.line_segment([pos2(r.left(), r.bottom()), pos2(r.right(), r.bottom())], egui::Stroke::new(1.0, link));
+                    }
+                    if resp.clicked() {
+                        let _ = crate::platform::open_url(format!("https://www.tiktok.com/@{}/live", s.name.trim_start_matches('@')));
+                    }
+                    y0 += r.height() + 4.0;
+                }
             }
         }
 
