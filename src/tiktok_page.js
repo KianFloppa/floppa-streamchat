@@ -39,10 +39,37 @@
     document.querySelectorAll('[data-e2e="chat-message"], [data-e2e="social-message"]').forEach(readRow);
   }
 
+  // viewers: the count TikTok shows for this room ("person-count" on the link to this LIVE, or "· 12" over the chat)
+  function viewers() {
+    const me = location.pathname.split("/")[1] || "";
+    for (const el of document.querySelectorAll('[data-e2e="person-count"]')) {
+      const a = el.closest("a");
+      if (a && me && (a.getAttribute("href") || "").toLowerCase().startsWith("/" + me.toLowerCase() + "/live")) return num(txt(el));
+    }
+    const chat = document.querySelector('[data-e2e="live-chat-container"]');
+    if (chat) for (const el of chat.querySelectorAll("div,span")) {
+      const m = /^·\s*([\d.,]+\s*[KkMm]?)$/.exec(txt(el));
+      if (m) return num(m[1]);
+    }
+    return null;
+  }
+  function num(t) {
+    const m = /^([\d.,]+)\s*([KkMm]?)$/.exec((t || "").trim());
+    if (!m) return null;
+    const unit = m[2].toLowerCase() === "k" ? 1e3 : m[2].toLowerCase() === "m" ? 1e6 : 1;
+    const n = unit > 1 ? parseFloat(m[1].replace(",", ".")) * unit : parseInt(m[1].replace(/[.,]/g, ""), 10);
+    return isFinite(n) ? Math.round(n) : null;
+  }
+
   function live() {
     return !!document.querySelector('[data-e2e="live-chat-container"], [data-e2e="room-chat-input-field"]');
   }
 
+  // chat only: hide the video, pictures and everything that moves (the app blocks their downloads too)
+  const css = document.createElement("style");
+  css.textContent = "video,audio,canvas,img,picture,svg image{display:none!important}" +
+    "*,*::before,*::after{animation:none!important;transition:none!important}";
+  (document.head || document.documentElement).appendChild(css);
   // the app only needs the chat: keep the video paused and muted (less CPU and data)
   setInterval(() => {
     document.querySelectorAll("video, audio").forEach((v) => { v.muted = true; if (!v.paused) { try { v.pause(); } catch (e) {} } });
@@ -52,8 +79,9 @@
     scan(); // rows already on the page are old messages
     ready = true;
     new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
-    setInterval(() => send({ t: "tick", live: live() }), 10000);
-    send({ t: "tick", live: live() });
+    const tick = () => { const l = live(); send({ t: "tick", live: l, viewers: l ? viewers() : null }); };
+    setInterval(tick, 10000);
+    tick();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => setTimeout(start, 3000));
   else setTimeout(start, 3000);

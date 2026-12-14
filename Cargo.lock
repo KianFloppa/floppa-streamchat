@@ -1079,7 +1079,7 @@ dependencies = [
 
 [[package]]
 name = "floppa-streamchat"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "arboard",
  "chrono",
@@ -1099,6 +1099,9 @@ dependencies = [
  "tungstenite",
  "ureq",
  "webpki-roots",
+ "webview2-com",
+ "windows",
+ "windows-core",
  "windows-sys 0.59.0",
  "winit",
  "wry",

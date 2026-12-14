@@ -5,6 +5,11 @@
 //! TikTok itself does all the signing, so no third-party service or key is involved. The video is kept paused.
 //! The page keeps its own cookies in %LOCALAPPDATA%\FloppaStreamChat\tiktok-page, so a TikTok login stays.
 //! It can break when TikTok changes its page; the Euler key (option 1) does not depend on the page.
+//!
+//! Chat only (1.0 of option 2, Kian 2026-12-14: "legit only the chat itself, ultra optimized"): the video stream,
+//! every picture, sound and font are refused before they load (WebView2's request filter, also for the page's
+//! workers), the page is told to use little memory, and the script hides everything but the chat and stops animations.
+//! What is left is TikTok's own scripts (cached after the first start) and the chat requests.
 
 use crate::model::{Event, Source};
 use crate::store::Store;
@@ -87,6 +92,11 @@ impl Pages {
                 .build_as_child(&Parent(hwnd));
             match built {
                 Ok(web) => {
+                    if let Err(e) = chat_only(&web) {
+                        crate::log::log(format!("tiktok page {}: could not block the video ({e}), it stays paused", s.name));
+                    }
+                    use wry::WebViewExtWindows;
+                    let _ = web.set_memory_usage_level(wry::MemoryUsageLevel::Low);
                     crate::log::log(format!("tiktok page {}: opened", s.name));
                     let _ = events.send(Event::Status { source: s.clone(), text: "Opening the TikTok LIVE page...".into(), live: false });
                     self.pages.insert(s.clone(), Page { web, heard: Instant::now(), live: false, loaded: Instant::now() });
@@ -126,6 +136,8 @@ impl Pages {
                         let _ = events.send(Event::Message(Arc::new(m)));
                     }
                     p.live = live;
+                    let viewers = if live { v["viewers"].as_u64() } else { None };
+                    let _ = events.send(Event::Viewers { source: s.clone(), viewers });
                 }
                 "chat" | "event" => {
                     let name = v["name"].as_str().unwrap_or("").trim();
@@ -150,7 +162,54 @@ impl Pages {
     }
 }
 
+/// What the chat never needs: the live video and audio, pictures (avatars, gifts, banners) and fonts. The page's
+/// scripts, its chat requests and its security checks all still load.
+fn blocked(uri: &str, context: webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_RESOURCE_CONTEXT) -> bool {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    if context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE || context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA || context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT {
+        return true;
+    }
+    crate::tiktok::is_stream_url(uri)
+}
+
+/// Refuses everything `blocked` names, for the page and its workers.
+fn chat_only(web: &wry::WebView) -> windows_core::Result<()> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use webview2_com::WebResourceRequestedEventHandler;
+    use windows_core::{HSTRING, Interface, PWSTR};
+    use wry::WebViewExtWindows;
+    let core = web.webview();
+    let env = web.environment();
+    let filter = HSTRING::from("*");
+    unsafe {
+        match core.cast::<ICoreWebView2_22>() {
+            Ok(c22) => c22.AddWebResourceRequestedFilterWithRequestSourceKinds(&filter, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)?,
+            Err(_) => core.AddWebResourceRequestedFilter(&filter, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?,
+        }
+        let handler = WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
+            args.ResourceContext(&mut context)?;
+            let uri = {
+                let mut p = PWSTR::null();
+                args.Request()?.Uri(&mut p)?;
+                webview2_com::take_pwstr(p)
+            };
+            if blocked(&uri, context) {
+                let reason = HSTRING::from("Blocked");
+                let none = HSTRING::new();
+                let response = env.CreateWebResourceResponse(None, 403, &reason, &none)?;
+                args.SetResponse(&response)?;
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        core.add_WebResourceRequested(&handler, &mut token)?;
+    }
+    Ok(())
+}
+
 fn hidden_bounds() -> wry::Rect {
     // outside the window: the page still runs like a visible one (no throttling), the user never sees it
-    wry::Rect { position: wry::dpi::PhysicalPosition::new(-5000, -5000).into(), size: wry::dpi::PhysicalSize::new(1200u32, 800u32).into() }
+    wry::Rect { position: wry::dpi::PhysicalPosition::new(-5000, -5000).into(), size: wry::dpi::PhysicalSize::new(1000u32, 700u32).into() }
 }

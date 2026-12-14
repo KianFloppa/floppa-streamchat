@@ -55,6 +55,11 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.4.6 (2026-12-14)
+- TikTok viewers with option 2 too (read from the page), counted in the split's viewers and the total.
+- A name that is the same on several platforms shows once: **[TW][YT][TT] kianfloppa**, also in tab titles.
+- TikTok option 2 is chat only: the live video, pictures, sounds and fonts of the TikTok page are refused before they download (WebView2 request filter, also for the page's workers), everything but the chat is hidden, animations are off and the page runs in low-memory mode. Only TikTok's scripts (cached after the first start) and the chat requests load.
+
 ### 0.4.5 (2026-12-14)
 - TikTok chat without an Euler Stream key (Windows): **Settings, Accounts, TikTok LIVE, option 2** reads the chat from TikTok's own LIVE page, which the app opens hidden inside its window (WebView2, video paused). Names and messages only (no badges or gift values), and it can break when TikTok changes its page, so the Euler key stays option 1 (recommended). If TikTok asks to log in, **Show the TikTok page** and log in once; the login is kept.
 - An empty TikTok chat links to the chat on tiktok.com.

@@ -260,6 +260,14 @@ fn chat(source: &Source, store: &Store, d: &Value) -> Message {
     msg
 }
 
+/// The live video itself (FLV / HLS pulls from TikTok's video servers): the chat-only page never loads it.
+pub fn is_stream_url(uri: &str) -> bool {
+    let u = uri.to_ascii_lowercase();
+    let path = u.split('?').next().unwrap_or("");
+    path.ends_with(".flv") || path.ends_with(".m3u8") || path.ends_with(".ts") || path.ends_with(".mp4") || path.ends_with(".m4s")
+        || path.contains("/stage/stream") || (path.contains("pull-") && path.contains("tiktokcdn"))
+}
+
 /// A chat line read from TikTok's own LIVE page (option 2, see tiktok_page.rs): only the shown name and the text.
 pub fn page_line(source: &Source, store: &Store, is_chat: bool, name: &str, text: &str) -> Option<Message> {
     if name.is_empty() && text.is_empty() {
@@ -380,6 +388,11 @@ mod tests {
         let e = super::page_line(&src, &store, false, "Kyan", "followed the host").unwrap();
         assert_eq!(e.system_text.as_deref(), Some("Kyan followed the host"));
         assert!(super::page_line(&src, &store, true, "", "").is_none());
+        // the video is refused, the chat and TikTok's scripts are not
+        assert!(super::is_stream_url("https://pull-flv-l1.tiktokcdn.com/stage/stream-123_or4.flv?expire=1"));
+        assert!(super::is_stream_url("https://pull-hls-f16.tiktokcdn.com/game/stream-1/index.m3u8"));
+        assert!(!super::is_stream_url("https://webcast.tiktok.com/webcast/im/fetch/?room_id=1"));
+        assert!(!super::is_stream_url("https://sf16-website-login.neutral.ttwstatic.com/obj/x/lib-react.js"));
     }
 
     use super::*;

@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.4.6",
+  "date": "2026-12-14",
+  "notes": "TikTok option 2 loads only the chat (no video, pictures or fonts) and counts TikTok viewers; a name that is the same on several platforms shows once."
+ },
+ {
   "version": "0.4.5",
   "date": "2026-12-14",
   "notes": "TikTok chat without an Euler key (Windows): Settings, Accounts, option 2 reads the chat from TikTok's own LIVE page. An empty TikTok chat links to the chat on tiktok.com."

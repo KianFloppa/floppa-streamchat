@@ -1,11 +1,11 @@
 {
-  "version": "0.4.5",
-  "sha256": "11b1ab85facdabd95b79b86a2368306717b570e2f536a9cbe17db6be187b347b",
+  "version": "0.4.6",
+  "sha256": "119eb3ba34776b4996c49a47d3c4f65762704533f9e2a6423d489de06a2b4493",
   "file": "FloppaStreamChat.exe",
-  "notes": "TikTok chat without an Euler key (Windows): Settings, Accounts, option 2 reads the chat from TikTok's own LIVE page. An empty TikTok chat links to the chat on tiktok.com.",
+  "notes": "TikTok option 2 loads only the chat (no video, pictures or fonts) and counts TikTok viewers; a name that is the same on several platforms shows once.",
   "date": "2026-12-14",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "75ff3e3b7cc949f5b27f9e573da41f2a8851a29a99e403af685823a429e1c1f4"
+    "sha256": "08b01ee6479c604d54a3e99263fcba2c02352eb17b2fab5be21bbac23911058d"
   }
 }

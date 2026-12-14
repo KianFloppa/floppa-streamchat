@@ -106,7 +106,15 @@ impl Split {
         if self.sources.is_empty() {
             return "Empty".into();
         }
-        self.sources.iter().map(|s| s.label()).collect::<Vec<_>>().join(" + ")
+        // one name per person: "kianfloppa" for Twitch, YouTube @KianFloppa and TikTok kianfloppa
+        let mut names: Vec<String> = Vec::new();
+        for s in &self.sources {
+            let n = s.label().trim_start_matches('@').to_string();
+            if !names.iter().any(|x| x.eq_ignore_ascii_case(&n)) {
+                names.push(n);
+            }
+        }
+        names.join(" + ")
     }
 
     pub fn has(&self, s: &Source) -> bool {
@@ -517,36 +525,56 @@ impl Split {
             }
             tip.push_str(&format!("{} in total\n{}\n", viewers_text(total), lines.join("\n")));
         }
+        // chats with the same name on several platforms share one name: [TT][TW][YT] kianfloppa (Kian 2026-12-14)
+        let key = |s: &Source| s.label().trim_start_matches('@').to_lowercase();
+        let mut groups: Vec<Vec<&Source>> = Vec::new();
         for s in &self.sources {
+            match groups.iter_mut().find(|g| key(g[0]) == key(s)) {
+                Some(g) => g.push(s),
+                None => groups.push(vec![s]),
+            }
+        }
+        for g in &groups {
             if x > max_x - 20.0 {
                 break;
             }
-            let tag_font = FontId::new(10.0, egui::FontFamily::Name("bold".into()));
-            let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(s.platform.tag().into(), tag_font, s.platform.tag_text()));
-            let tr = Rect::from_min_size(pos2(x, cy - 8.0), vec2(g.size().x + 8.0, 16.0));
-            tp.rect_filled(tr, 2.0, s.platform.color());
-            tp.galley(tr.center() - g.size() / 2.0, g, s.platform.tag_text());
-            x = tr.right() + 5.0;
-            let (status, live) = sh.statuses.get(s).cloned().unwrap_or_default();
-            let tw_live = if s.platform == Platform::Twitch { sh.live.get(&s.name) } else { None };
-            if live || tw_live.is_some() {
+            let mut any_live = false;
+            let mut group_viewers: Option<u64> = None;
+            for s in g {
+                let tag_font = FontId::new(10.0, egui::FontFamily::Name("bold".into()));
+                let tg = ui.ctx().fonts_mut(|f| f.layout_no_wrap(s.platform.tag().into(), tag_font, s.platform.tag_text()));
+                let tr = Rect::from_min_size(pos2(x, cy - 8.0), vec2(tg.size().x + 8.0, 16.0));
+                tp.rect_filled(tr, 2.0, s.platform.color());
+                tp.galley(tr.center() - tg.size() / 2.0, tg, s.platform.tag_text());
+                x = tr.right() + 3.0;
+                let (status, live) = sh.statuses.get(s).cloned().unwrap_or_default();
+                let tw_live = if s.platform == Platform::Twitch { sh.live.get(&s.name) } else { None };
+                any_live |= live || tw_live.is_some();
+                if let Some(n) = sh.viewers.get(s) {
+                    group_viewers = Some(group_viewers.unwrap_or(0) + *n);
+                }
+                if let Some((title, _, game)) = tw_live {
+                    tip.push_str(&format!("{}: {title}\n{game}\n", s.name));
+                } else if !status.is_empty() {
+                    tip.push_str(&format!("{} {}: {status}\n", s.platform.name(), s.label()));
+                }
+            }
+            x += 2.0;
+            if any_live {
                 tp.circle_filled(pos2(x + 4.0, cy), 4.0, Color32::from_rgb(0xE9, 0x19, 0x16));
                 x += 12.0;
             }
-            let name_g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(s.label(), FontId::proportional(13.0), THEME.text));
+            // the name as the first chat writes it (YouTube's "@Name" without the @ when shared)
+            let label = if g.len() > 1 { g[0].label().trim_start_matches('@').to_string() } else { g[0].label() };
+            let name_g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(label, FontId::proportional(13.0), THEME.text));
             tp.galley(pos2(x, cy - name_g.size().y / 2.0), name_g.clone(), THEME.text);
             x += name_g.size().x + 6.0;
-            if let (Some(n), false) = (sh.viewers.get(s), show_total) {
-                let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(viewers_text(*n), FontId::proportional(11.0), THEME.system));
-                tp.galley(pos2(x, cy - g.size().y / 2.0), g.clone(), THEME.system);
-                x += g.size().x + 10.0;
+            if let (Some(n), false) = (group_viewers, show_total) {
+                let vg = ui.ctx().fonts_mut(|f| f.layout_no_wrap(viewers_text(n), FontId::proportional(11.0), THEME.system));
+                tp.galley(pos2(x, cy - vg.size().y / 2.0), vg.clone(), THEME.system);
+                x += vg.size().x + 10.0;
             } else {
                 x += 4.0;
-            }
-            if let Some((title, _, game)) = tw_live {
-                tip.push_str(&format!("{}: {title}\n{game}\n", s.name));
-            } else if !status.is_empty() {
-                tip.push_str(&format!("{}: {status}\n", s.label()));
             }
         }
         if show_total && x < max_x - 20.0 {

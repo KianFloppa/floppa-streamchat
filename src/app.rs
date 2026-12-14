@@ -763,7 +763,13 @@ impl App {
         if t.splits.is_empty() {
             return "New tab".into();
         }
-        t.splits.iter().map(|s| s.title()).collect::<Vec<_>>().join(", ")
+        let mut names: Vec<String> = Vec::new();
+        for n in t.splits.iter().map(|s| s.title()) {
+            if !names.iter().any(|x| x.eq_ignore_ascii_case(&n)) {
+                names.push(n);
+            }
+        }
+        names.join(", ")
     }
 
     fn tab_bar(&mut self, ui: &mut Ui) {

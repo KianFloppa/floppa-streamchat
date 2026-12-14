@@ -17,7 +17,7 @@ use std::time::Duration;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BASE: &str = "https://floppastreamchat.pages.dev";
 /// Shown once after the app updated itself.
-pub const WHATS_NEW: &str = "TikTok chat without an Euler key (Windows): Settings, Accounts, option 2 reads the chat from TikTok's own LIVE page. An empty TikTok chat links to the chat on tiktok.com.";
+pub const WHATS_NEW: &str = "TikTok option 2 loads only the chat (no video, pictures or fonts) and counts TikTok viewers; a name that is the same on several platforms shows once.";
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct UpdateInfo {
