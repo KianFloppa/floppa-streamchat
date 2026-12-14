@@ -917,6 +917,17 @@ impl App {
                 if resp.on_hover_text(tip).clicked() {
                     self.settings_open = !self.settings_open;
                 }
+                // the version, always in sight next to the gear (when the tabs leave room); click: what is new
+                let ver = format!("v{}", crate::update::VERSION);
+                let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(ver.clone(), egui::FontId::proportional(11.5), Color32::from_gray(120)));
+                if ui.available_width() > g.size().x + 12.0 {
+                    let (vr, vresp) = ui.allocate_exact_size(vec2(g.size().x + 8.0, 28.0), Sense::click());
+                    let c = if vresp.hovered() { Color32::WHITE } else { Color32::from_gray(120) };
+                    ui.painter().text(vr.center(), egui::Align2::CENTER_CENTER, ver, egui::FontId::proportional(11.5), c);
+                    if vresp.on_hover_text(format!("Floppa StreamChat {}\nClick: what is new", crate::update::VERSION)).clicked() {
+                        let _ = crate::platform::open_url(format!("{}/patch-notes/", crate::update::BASE));
+                    }
+                }
             });
         });
         if let Some(i) = select {

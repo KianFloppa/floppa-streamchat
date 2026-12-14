@@ -34,7 +34,7 @@ fn icon() -> egui::IconData {
 
 fn options(settings: &settings::Settings, renderer: eframe::Renderer) -> eframe::NativeOptions {
     let mut vp = egui::ViewportBuilder::default()
-        .with_title("Floppa StreamChat")
+        .with_title(format!("Floppa StreamChat {}", update::VERSION))
         .with_inner_size(if cfg!(windows) { [460.0, 720.0] } else { settings.window_size.filter(|s| s[0] >= 200.0 && s[1] >= 150.0).unwrap_or([460.0, 720.0]) })
         .with_min_inner_size([260.0, 200.0])
         .with_icon(std::sync::Arc::new(icon()))

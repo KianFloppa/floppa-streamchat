@@ -55,6 +55,9 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.4.10 (2026-12-14)
+- The version is always in sight: in the window title ("Floppa StreamChat 0.4.10") and next to the gear in the tab bar (click it for what is new).
+
 ### 0.4.9 (2026-12-14)
 - Fix: TikTok without a key (option 2) could stay at "still loading" and never connect. The reading script could stop at its first line when WebView2 ran it before the page existed, so no chat arrived. The app now asks the page itself every 1.5 seconds for new lines (no page-to-app messages needed), the script waits for the page, and errors go to the log ("tiktok page ...: reading works" once it reads).
 - The hidden TikTok page keeps running at full speed while out of sight (Chromium's slow-down for hidden pages is off for it, and the page is told it is visible).
