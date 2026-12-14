@@ -558,6 +558,7 @@ impl Split {
                     }
                     Fix::ShowTikTokPage => buttons.push(("Show the TikTok page".into(), Some(SplitAction::Fix(s.clone(), Fix::ShowTikTokPage)))),
                     Fix::OpenAccounts => buttons.push(("Open Settings, Accounts".into(), Some(SplitAction::Fix(s.clone(), Fix::OpenAccounts)))),
+                    Fix::OpenInstagram => buttons.push(("Open Settings, Instagram Live".into(), Some(SplitAction::Fix(s.clone(), Fix::OpenInstagram)))),
                 }
                 return Some(Note { source: s.clone(), text: text.clone(), buttons });
             }
@@ -801,6 +802,7 @@ impl Split {
                         }
                         Platform::Kick => (format!("Open kick.com/{}", s.name), format!("https://kick.com/{}", s.name)),
                         Platform::TikTok => (format!("Open TikTok @{}", s.name), format!("https://www.tiktok.com/@{}/live", s.name)),
+                        Platform::Instagram => (format!("Open Instagram @{}", s.name), format!("https://www.instagram.com/{}/live/", s.name)),
                     };
                     if ui.button(label).clicked() {
                         let _ = crate::platform::open_url(url);

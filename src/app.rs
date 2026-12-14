@@ -35,6 +35,7 @@ struct SourceDialog {
     youtube: String,
     kick: String,
     tiktok: String,
+    instagram: String,
     focus: bool,
     /// First start: show the welcome text.
     welcome: bool,
@@ -80,6 +81,8 @@ pub struct App {
     readers: HashMap<Source, Box<dyn std::any::Any>>,
     /// Euler key the running TikTok readers use; a changed key restarts them.
     applied_euler_key: String,
+    /// Instagram token the running Instagram reader uses; a token pasted by hand restarts it.
+    applied_ig_token: String,
     overlay: crate::overlay::Overlay,
     overlay_error: Option<String>,
     /// What the overlay was last told: the shown tab and its chats, and the look (same-as-the-app overlay)
@@ -184,6 +187,7 @@ impl App {
             twitch,
             readers: HashMap::new(),
             applied_euler_key: settings.euler_api_key.clone(),
+            applied_ig_token: settings.ig_token.clone(),
             overlay: crate::overlay::Overlay::default(),
             overlay_error: None,
             overlay_key: String::new(),
@@ -336,6 +340,10 @@ impl App {
                 // option 2 (Windows): TikTok's own page reads the chat, see tiktok_page.rs (opened from ui())
                 Platform::TikTok if cfg!(windows) && self.settings.tiktok_page => continue,
                 Platform::TikTok => Box::new(TikTok::start(s.clone(), self.settings.euler_api_key.clone(), store, tx, ctx)),
+                Platform::Instagram => {
+                    let age = if self.settings.ig_token_made == 0 { 0 } else { now_secs().saturating_sub(self.settings.ig_token_made) };
+                    Box::new(crate::instagram::Instagram::start(s.clone(), self.settings.ig_token.clone(), age, store, tx, ctx))
+                }
                 Platform::Twitch => continue,
             };
             self.readers.insert(s, reader);
@@ -438,6 +446,10 @@ impl App {
             }
             Fix::OpenAccounts => {
                 self.page = Page::Accounts;
+                self.settings_open = true;
+            }
+            Fix::OpenInstagram => {
+                self.page = Page::Instagram;
                 self.settings_open = true;
             }
         }
@@ -628,6 +640,13 @@ impl App {
                         self.update = Some(info);
                     }
                 }
+                Event::InstagramToken(t) => {
+                    // the reader keeps using its refreshed token: no restart, just save it
+                    self.settings.ig_token = t.clone();
+                    self.settings.ig_token_made = now_secs();
+                    self.applied_ig_token = t;
+                    self.mark_dirty();
+                }
                 Event::Live(map) => {
                     let joined: Vec<String> = self.joined.iter().cloned().collect();
                     for ch in joined {
@@ -780,7 +799,7 @@ impl App {
 
     fn open_dialog(&mut self, target: DialogTarget) {
         let edit = if let DialogTarget::Edit(t, s) = target { Some((t, s)) } else { None };
-        let mut d = SourceDialog { target, twitch: String::new(), youtube: String::new(), kick: String::new(), tiktok: String::new(), focus: true, welcome: false, key_box: false };
+        let mut d = SourceDialog { target, twitch: String::new(), youtube: String::new(), kick: String::new(), tiktok: String::new(), instagram: String::new(), focus: true, welcome: false, key_box: false };
         if let Some((t, s)) = edit {
             if let Some(sp) = self.tabs.get(t).and_then(|t| t.splits.get(s)) {
                 let list = |p: Platform| sp.sources.iter().filter(|s| s.platform == p).map(|s| s.name.clone()).collect::<Vec<_>>().join(", ");
@@ -788,6 +807,7 @@ impl App {
                 d.youtube = list(Platform::YouTube);
                 d.kick = list(Platform::Kick);
                 d.tiktok = list(Platform::TikTok);
+                d.instagram = list(Platform::Instagram);
             }
         }
         self.dialog = Some(d);
@@ -1405,6 +1425,7 @@ impl App {
                             Platform::YouTube => format!("https://www.youtube.com/channel/{}", msg.user_id),
                             Platform::Kick => format!("https://kick.com/{}", msg.user_login),
                             Platform::TikTok => format!("https://www.tiktok.com/@{}", msg.user_login),
+                            Platform::Instagram => format!("https://www.instagram.com/{}/", msg.user_login),
                         };
                         let _ = crate::platform::open_url(url);
                     }
@@ -1576,6 +1597,19 @@ impl App {
                             }
                         });
                     }
+                    #[cfg(not(target_os = "android"))]
+                    {
+                        ui.add_space(4.0);
+                        ui.label(egui::RichText::new("Instagram Live (your own account)").strong());
+                        ui.add(egui::TextEdit::singleline(&mut d.instagram).hint_text("e.g. @kianfloppa").desired_width(f32::INFINITY));
+                        if !d.instagram.trim().is_empty() && self.settings.ig_token.trim().is_empty() {
+                            ui.label(
+                                egui::RichText::new("Instagram comments need the access token from your own Meta app: Settings, Instagram Live.")
+                                    .size(11.0)
+                                    .color(Color32::from_rgb(0xFF, 0xB0, 0x40)),
+                            );
+                        }
+                    }
                     ui.label(
                         egui::RichText::new("YouTube and TikTok chats connect by themselves when the stream starts. Separate several channels with commas.")
                             .size(11.0)
@@ -1628,6 +1662,9 @@ impl App {
             }
             for t in d.tiktok.split([',', ' ']).filter(|s| !s.trim().is_empty()) {
                 sources.push(Source::tiktok(t));
+            }
+            for i in d.instagram.split([',', ' ']).filter(|s| !s.trim().is_empty()) {
+                sources.push(Source::instagram(i));
             }
             sources.retain(|s| !s.name.is_empty());
             sources.dedup();
@@ -1900,6 +1937,42 @@ impl App {
         });
         if changed {
             self.mark_dirty();
+        }
+        ui.add_space(10.0);
+        ui.label(egui::RichText::new("Comments in the chat").strong());
+        note(ui, "Instagram has no open chat, so comments come through Instagram's official API with your own free Meta app. \
+                  Once: on developers.facebook.com make an app (use case: manage messaging and content on Instagram), open \
+                  Instagram > API setup with Instagram business login, add your account, press Generate token, and paste it \
+                  here. Then add your account as an Instagram chat (the + of a tab). The token lasts 60 days; the app renews \
+                  it by itself while you use it.");
+        ui.horizontal(|ui| {
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut self.settings.ig_token)
+                    .password(true)
+                    .hint_text("Instagram access token")
+                    .desired_width((ui.available_width() - 64.0).max(80.0)),
+            );
+            let mut token_changed = r.lost_focus();
+            #[cfg(not(target_os = "android"))]
+            if ui.button("Paste").clicked() {
+                if let Some(t) = arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()) {
+                    self.settings.ig_token = t.trim().to_string();
+                    token_changed = true;
+                }
+            }
+            if token_changed && self.settings.ig_token.trim() != self.applied_ig_token.trim() {
+                self.settings.ig_token = self.settings.ig_token.trim().to_string();
+                self.applied_ig_token = self.settings.ig_token.clone();
+                self.settings.ig_token_made = now_secs();
+                // restart Instagram readers with the new token
+                self.readers.retain(|s, _| s.platform != Platform::Instagram);
+                self.attention.retain(|s, _| s.platform != Platform::Instagram);
+                self.sync_sources();
+                self.mark_dirty();
+            }
+        });
+        if !self.settings.ig_token.trim().is_empty() {
+            note(ui, "Token saved on this PC only.");
         }
         ui.add_space(10.0);
         ui.label(egui::RichText::new("Every time").strong());
@@ -2332,6 +2405,10 @@ impl App {
 
 fn card_split_input<'a>(tabs: &'a mut [Tab], t: usize, s: usize) -> Option<&'a mut String> {
     tabs.get_mut(t)?.splits.get_mut(s).map(|s| &mut s.input)
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 fn page_about(ui: &mut Ui) {

@@ -107,6 +107,13 @@ pub struct Settings {
     /// Name of the Aitum output that streams the vertical canvas to Instagram.
     #[serde(default = "ig_output")]
     pub ig_output: String,
+    /// Instagram access token from the user's own Meta app (App Dashboard, Generate token): reads the comments of
+    /// their own lives. Refreshed by the app before it runs out; kept only in this file.
+    #[serde(default)]
+    pub ig_token: String,
+    /// When that token was pasted or last refreshed (Unix seconds, 0 = unknown).
+    #[serde(default)]
+    pub ig_token_made: u64,
 
     pub window_size: Option<[f32; 2]>,
     /// Windows: window rectangle in screen pixels [x, y, width, height].
@@ -167,6 +174,8 @@ impl Default for Settings {
             ig_obs_address: ig_address(),
             ig_obs_password: String::new(),
             ig_output: ig_output(),
+            ig_token: String::new(),
+            ig_token_made: 0,
             window_size: None,
             window_rect_px: None,
             window_pos: None,

@@ -264,6 +264,7 @@ impl Entry {
                     Platform::Twitch | Platform::Kick => format!("{}: #{}", p.name(), msg.source.name),
                     Platform::YouTube => format!("YouTube: {}", msg.source.name),
                     Platform::TikTok => format!("TikTok: @{}", msg.source.name),
+                    Platform::Instagram => format!("Instagram: @{}", msg.source.name),
                 }));
                 pieces.push(piece);
             }

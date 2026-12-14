@@ -5,6 +5,7 @@ mod app;
 mod emoji;
 mod fonts;
 mod images;
+mod instagram;
 mod kick;
 mod layout;
 mod log;

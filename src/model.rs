@@ -10,6 +10,7 @@ pub enum Platform {
     YouTube,
     Kick,
     TikTok,
+    Instagram,
 }
 
 impl Platform {
@@ -19,6 +20,7 @@ impl Platform {
             Platform::YouTube => "YT",
             Platform::Kick => "KK",
             Platform::TikTok => "TT",
+            Platform::Instagram => "IG",
         }
     }
     pub fn color(self) -> Color32 {
@@ -27,6 +29,7 @@ impl Platform {
             Platform::YouTube => Color32::from_rgb(0xE5, 0x1A, 0x1A),
             Platform::Kick => Color32::from_rgb(0x53, 0xFC, 0x18),
             Platform::TikTok => Color32::from_rgb(0x25, 0xF4, 0xEE),
+            Platform::Instagram => crate::instagram::PINK,
         }
     }
     /// The platform's color for text on the dark background (viewer counts): a little lighter where needed.
@@ -36,6 +39,7 @@ impl Platform {
             Platform::YouTube => Color32::from_rgb(0xFF, 0x5C, 0x52),
             Platform::Kick => Color32::from_rgb(0x53, 0xFC, 0x18),
             Platform::TikTok => Color32::from_rgb(0x25, 0xF4, 0xEE),
+            Platform::Instagram => Color32::from_rgb(0xFF, 0x6E, 0xB0),
         }
     }
     /// Text color on the tag box (dark on the bright Kick green and TikTok cyan).
@@ -51,6 +55,7 @@ impl Platform {
             Platform::YouTube => "YouTube",
             Platform::Kick => "Kick",
             Platform::TikTok => "TikTok",
+            Platform::Instagram => "Instagram",
         }
     }
 }
@@ -85,6 +90,12 @@ impl Source {
     pub fn tiktok(name: &str) -> Self {
         let n = last_path_part(name, "tiktok.com/");
         Source { platform: Platform::TikTok, name: n.trim_start_matches('@').to_lowercase() }
+    }
+
+    /// Instagram account from "name", "@name" or an instagram.com/name link (comments of its own lives, needs a token).
+    pub fn instagram(name: &str) -> Self {
+        let n = last_path_part(name, "instagram.com/");
+        Source { platform: Platform::Instagram, name: n.trim_start_matches('@').to_lowercase() }
     }
 
     /// Short name for headers and tabs (long YouTube links become "youtu.be/ID").
@@ -257,6 +268,8 @@ pub enum Event {
     UpdateAvailable(crate::update::UpdateInfo, bool),
     /// Twitch live status (login -> title, viewers, game), needs login.
     Live(std::collections::HashMap<String, (String, u64, String)>),
+    /// The Instagram reader refreshed the access token (60 more days): save it.
+    InstagramToken(String),
 }
 
 /// What fixes a chat that is not connected (the button next to the notice above the chat).
@@ -268,6 +281,8 @@ pub enum Fix {
     ShowTikTokPage,
     /// Something in Settings, Accounts (a key).
     OpenAccounts,
+    /// The Instagram access token (Settings, Instagram Live).
+    OpenInstagram,
 }
 
 /// Twitch's default colors for users who never picked one.
