@@ -948,8 +948,9 @@ dependencies = [
 
 [[package]]
 name = "floppa-streamchat"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
+ "arboard",
  "chrono",
  "eframe",
  "egui",

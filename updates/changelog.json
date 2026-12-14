@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.4.3",
+  "date": "2026-12-14",
+  "notes": "The add-channels window always fits the app window (it scrolls when small), and TikTok's Euler Stream key can be fetched and pasted right there."
+ },
+ {
   "version": "0.4.2",
   "date": "2026-12-13",
   "notes": "Twitch viewer counts and user card profiles now work without logging in."

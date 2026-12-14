@@ -1,15 +1,11 @@
 {
-  "version": "0.4.2",
-  "sha256": "55342d2719ad042d81db737ce460586c5088f0aa50f0c32cefa5694458657001",
+  "version": "0.4.3",
+  "sha256": "5d657dc08c8a87118f967f7181964dd7d8ea560f20995d0b155d9ba1f58d6a96",
   "file": "FloppaStreamChat.exe",
-  "notes": "Twitch viewer counts and user card profiles now work without logging in.",
-  "date": "2026-12-13",
+  "notes": "The add-channels window always fits the app window (it scrolls when small), and TikTok's Euler Stream key can be fetched and pasted right there.",
+  "date": "2026-12-14",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "ae86f6d29d129b6f84b019510f3153665a7fabd13e707925649852c2b505a20e"
-  },
-  "android": {
-    "file": "FloppaStreamChat.apk",
-    "sha256": "0ef4b6e667ec02065bd1e5ab07a989f8e64bc8501fbe8cba6c272bfe5c0b9aee"
+    "sha256": "a8f2b15b65fb48142bf787fbd502cd8db708bb4c4567d1ca1ae5f4b31e1f5f9f"
   }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "floppa-streamchat"
-version = "0.4.2"
+version = "0.4.3"
 description = "Twitch and YouTube chat in one window, Chatterino style, in Rust"
 license = "MIT"
 authors = ["KianFloppa"]
@@ -30,6 +30,8 @@ tungstenite = { version = "0.30.0", default-features = false, features = ["hands
 # Desktop: the system's certificate store, links through the default browser.
 [target.'cfg(not(target_os = "android"))'.dependencies]
 open = "5.4.5"
+# the "Paste" button next to the Euler Stream key (eframe already brings arboard for Ctrl+V)
+arboard = { version = "3.7", default-features = false }
 rustls-platform-verifier = "0.7.1"
 ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier", "gzip", "json"] }
 

@@ -38,6 +38,8 @@ struct SourceDialog {
     focus: bool,
     /// First start: show the welcome text.
     welcome: bool,
+    /// The Euler Stream key box was shown in this dialog (it stays while the key is typed or pasted).
+    key_box: bool,
 }
 
 struct UserCard {
@@ -682,7 +684,7 @@ impl App {
 
     fn open_dialog(&mut self, target: DialogTarget) {
         let edit = if let DialogTarget::Edit(t, s) = target { Some((t, s)) } else { None };
-        let mut d = SourceDialog { target, twitch: String::new(), youtube: String::new(), kick: String::new(), tiktok: String::new(), focus: true, welcome: false };
+        let mut d = SourceDialog { target, twitch: String::new(), youtube: String::new(), kick: String::new(), tiktok: String::new(), focus: true, welcome: false, key_box: false };
         if let Some((t, s)) = edit {
             if let Some(sp) = self.tabs.get(t).and_then(|t| t.splits.get(s)) {
                 let list = |p: Platform| sp.sources.iter().filter(|s| s.platform == p).map(|s| s.name.clone()).collect::<Vec<_>>().join(", ");
@@ -1290,6 +1292,9 @@ impl App {
     }
 
     fn dialog_ui(&mut self, ctx: &egui::Context) {
+        /// Euler Stream: the dashboard shows the API key after logging in; new users sign up first (checked 2026-12-14)
+        const EULER_KEY_PAGE: &str = "https://www.eulerstream.com/dashboard";
+        const EULER_SIGN_UP: &str = "https://www.eulerstream.com/register";
         let Some(d) = &mut self.dialog else { return };
         let mut open = true;
         let mut ok = false;
@@ -1298,46 +1303,86 @@ impl App {
             DialogTarget::Edit(..) => "Change channels",
             _ => "Add channels",
         };
+        // never bigger than the window: a small window (or a phone) scrolls the fields, the title and OK stay visible
+        let screen = ctx.content_rect();
+        let w = (screen.width() - 40.0).clamp(220.0, 380.0);
+        let fields_h = (screen.height() - 150.0).max(120.0);
+        let mut key_changed = false;
         egui::Window::new(title)
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .default_width(360.0)
+            .min_width(w)
+            .max_width(w)
             .show(ctx, |ui| {
-                if d.welcome {
-                    ui.label(egui::RichText::new("Which chats do you want to read? Enter your own channel, or any streamer you watch.").strong());
-                    ui.add_space(2.0);
-                }
-                ui.label("Fill in any of the chats below. Everything you add is merged into one chat.");
-                ui.add_space(6.0);
-                ui.label(egui::RichText::new("Twitch channel").strong());
-                let r = ui.add(egui::TextEdit::singleline(&mut d.twitch).hint_text("e.g. kianfloppa").desired_width(f32::INFINITY));
-                if d.focus {
-                    r.request_focus();
-                    d.focus = false;
-                }
-                ui.add_space(4.0);
-                ui.label(egui::RichText::new("YouTube channel or live video").strong());
-                ui.add(egui::TextEdit::singleline(&mut d.youtube).hint_text("e.g. @KianFloppa or a video link").desired_width(f32::INFINITY));
-                ui.add_space(4.0);
-                ui.label(egui::RichText::new("Kick channel").strong());
-                ui.add(egui::TextEdit::singleline(&mut d.kick).hint_text("e.g. kianfloppa").desired_width(f32::INFINITY));
-                ui.add_space(4.0);
-                ui.label(egui::RichText::new("TikTok LIVE user").strong());
-                ui.add(egui::TextEdit::singleline(&mut d.tiktok).hint_text("e.g. @kianfloppa").desired_width(f32::INFINITY));
-                if !d.tiktok.trim().is_empty() && self.settings.euler_api_key.trim().is_empty() {
+                egui::ScrollArea::vertical().max_height(fields_h).auto_shrink([false, true]).show(ui, |ui| {
+                    if d.welcome {
+                        ui.label(egui::RichText::new("Which chats do you want to read? Enter your own channel, or any streamer you watch.").strong());
+                        ui.add_space(2.0);
+                    }
+                    ui.label("Fill in any of the chats below. Everything you add is merged into one chat.");
+                    ui.add_space(6.0);
+                    ui.label(egui::RichText::new("Twitch channel").strong());
+                    let r = ui.add(egui::TextEdit::singleline(&mut d.twitch).hint_text("e.g. kianfloppa").desired_width(f32::INFINITY));
+                    if d.focus {
+                        r.request_focus();
+                        d.focus = false;
+                    }
+                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new("YouTube channel or live video").strong());
+                    ui.add(egui::TextEdit::singleline(&mut d.youtube).hint_text("e.g. @KianFloppa or a video link").desired_width(f32::INFINITY));
+                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new("Kick channel").strong());
+                    ui.add(egui::TextEdit::singleline(&mut d.kick).hint_text("e.g. kianfloppa").desired_width(f32::INFINITY));
+                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new("TikTok LIVE user").strong());
+                    ui.add(egui::TextEdit::singleline(&mut d.tiktok).hint_text("e.g. @kianfloppa").desired_width(f32::INFINITY));
+                    // TikTok needs the user's own free Euler Stream key: get it and paste it right here
+                    if !d.tiktok.trim().is_empty() && (d.key_box || self.settings.euler_api_key.trim().is_empty()) {
+                        d.key_box = true;
+                        ui.add_space(4.0);
+                        ui.label(
+                            egui::RichText::new("TikTok chat needs your free Euler Stream key. Get it, then paste it here:")
+                                .size(11.0)
+                                .color(Color32::from_rgb(0xFF, 0xB0, 0x40)),
+                        );
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.link("Get my free key").on_hover_text("eulerstream.com, your dashboard (log in first)").clicked() {
+                                let _ = crate::platform::open_url(EULER_KEY_PAGE);
+                            }
+                            ui.label(egui::RichText::new("No account yet?").size(11.0).color(THEME.system));
+                            if ui.link("Sign up free").clicked() {
+                                let _ = crate::platform::open_url(EULER_SIGN_UP);
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            let paste_w = 64.0;
+                            let r = ui.add(
+                                egui::TextEdit::singleline(&mut self.settings.euler_api_key)
+                                    .password(true)
+                                    .hint_text("Euler Stream API key")
+                                    .desired_width((ui.available_width() - paste_w).max(80.0)),
+                            );
+                            key_changed |= r.changed();
+                            #[cfg(not(target_os = "android"))]
+                            if ui.button("Paste").on_hover_text("Paste the key you copied").clicked() {
+                                if let Some(t) = arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()) {
+                                    self.settings.euler_api_key = t.trim().to_string();
+                                    key_changed = true;
+                                }
+                            }
+                        });
+                        if !self.settings.euler_api_key.trim().is_empty() {
+                            ui.label(egui::RichText::new("Key saved on this device. It is also in Settings, Accounts.").size(11.0).color(THEME.system));
+                        }
+                    }
                     ui.label(
-                        egui::RichText::new("TikTok needs a free Euler Stream key: Settings, Accounts.")
+                        egui::RichText::new("YouTube and TikTok chats connect by themselves when the stream starts. Separate several channels with commas.")
                             .size(11.0)
-                            .color(Color32::from_rgb(0xFF, 0xB0, 0x40)),
+                            .color(THEME.system),
                     );
-                }
-                ui.label(
-                    egui::RichText::new("YouTube and TikTok chats connect by themselves when the stream starts. Separate several channels with commas.")
-                        .size(11.0)
-                        .color(THEME.system),
-                );
+                });
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui.button("  OK  ").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
@@ -1353,6 +1398,18 @@ impl App {
                     }
                 });
             });
+        if key_changed || (ok && self.settings.euler_api_key != self.applied_euler_key) {
+            // a new key: TikTok readers start again with it (like Settings, Accounts)
+            self.settings.euler_api_key = self.settings.euler_api_key.trim().to_string();
+            if ok || key_changed && self.settings.euler_api_key.len() >= 16 {
+                if self.settings.euler_api_key != self.applied_euler_key {
+                    self.applied_euler_key = self.settings.euler_api_key.clone();
+                    self.readers.retain(|s, _| s.platform != Platform::TikTok);
+                }
+            }
+            self.settings.save();
+        }
+        let Some(d) = &mut self.dialog else { return };
         if ok {
             let mut sources: Vec<Source> = Vec::new();
             for t in d.twitch.split([',', ' ']).filter(|s| !s.trim().is_empty()) {

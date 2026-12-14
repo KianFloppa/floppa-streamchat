@@ -59,6 +59,8 @@ Testing done so far: real Twitch chats (12 busy channels merged) and a real YouT
 2. `./release.sh "plain-language patch note"`: runs the tests and the glyph check, builds the exe, copies it to `updates/`, writes `version.json` (version, SHA-256, notes, date) and `changelog.json`, regenerates the website and runs the SEO and CSP checks.
 3. Commit and push to `main`. Cloudflare deploys `updates/` in about 90 seconds. Installed copies update on their next start.
 
+Without `APK_KEYSTORE` (the key is on the owner's PC) `release.sh` builds Windows and Linux only: `version.json` then lists no Android file, so Android copies see no update (no download loop), and `updates/android.json` keeps the last APK (version, hash) for the download page. The next release with the key puts Android back.
+
 **The owner approves every release.**
 
 ## Website (floppastreamchat.pages.dev)

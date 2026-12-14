@@ -55,6 +55,10 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.4.3 (2026-12-14)
+- The add-channels window is never bigger than the app window: on a small window its fields scroll, the title and OK stay visible.
+- TikTok: when the Euler Stream key is missing, the window shows **Get my free key** (opens your Euler Stream dashboard), **Sign up free**, a key field and a **Paste** button. A new key connects TikTok right away. Android stays at 0.4.2 this time (its APK is signed on the owner's PC).
+
 ### 0.4.2 (2026-12-13)
 - Without a Twitch login, viewer counts (with title and game) and user card profiles (picture, followers, join date) come from the public ivr.fi Twitch API; with a login, from Helix as before.
 

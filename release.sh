@@ -16,9 +16,16 @@ VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
 mkdir -p updates
 cp target/x86_64-pc-windows-gnu/release/FloppaStreamChat.exe updates/FloppaStreamChat.exe
 cp target/x86_64-unknown-linux-gnu/release/FloppaStreamChat updates/FloppaStreamChat-linux-x86_64
-# Android APK, signed with the release key (kept outside the repo, see tools/build_apk.sh)
-./tools/build_apk.sh
-ASHA=$(sha256sum updates/FloppaStreamChat.apk | cut -d' ' -f1)
+# Android APK, signed with the release key (kept outside the repo, see tools/build_apk.sh). Without the key the
+# APK stays at its last version: version.json then lists no Android file (Android copies see no update, no loop)
+# and updates/android.json keeps the last APK for the download page.
+if [ -n "${APK_KEYSTORE:-}" ]; then
+  ./tools/build_apk.sh
+  ASHA=$(sha256sum updates/FloppaStreamChat.apk | cut -d' ' -f1)
+else
+  echo "APK_KEYSTORE not set: no new APK this time, Android stays at $(python3 -c 'import json;print(json.load(open("updates/android.json"))["version"])')"
+  ASHA=""
+fi
 SHA=$(sha256sum updates/FloppaStreamChat.exe | cut -d' ' -f1)
 LSHA=$(sha256sum updates/FloppaStreamChat-linux-x86_64 | cut -d' ' -f1)
 NOTES=${1:-""}
@@ -28,7 +35,9 @@ import json, sys, os
 v, sha, notes, date, lsha, asha = sys.argv[1:7]
 json.dump({"version": v, "sha256": sha, "file": "FloppaStreamChat.exe", "notes": notes, "date": date,
            "linux": {"file": "FloppaStreamChat-linux-x86_64", "sha256": lsha},
-           "android": {"file": "FloppaStreamChat.apk", "sha256": asha}}, open("updates/version.json", "w"), indent=2)
+           **({"android": {"file": "FloppaStreamChat.apk", "sha256": asha}} if asha else {})}, open("updates/version.json", "w"), indent=2)
+if asha:
+    json.dump({"version": v, "file": "FloppaStreamChat.apk", "sha256": asha}, open("updates/android.json", "w"), indent=2)
 path = "updates/changelog.json"
 log = json.load(open(path)) if os.path.exists(path) else []
 log = [e for e in log if e.get("version") != v]

@@ -53,7 +53,9 @@ UPDATED = nice_date(VERSION.get("date") or LOG[0]["date"])
 SIZE = f"{EXE_MB:.1f} MB"
 LINUX = VERSION.get("linux") or {}
 LINUX_FILE = LINUX.get("file", "")
-ANDROID = VERSION.get("android") or {}
+# a release without a new APK keeps the last one in android.json (older apps on Android see no update then)
+ANDROID = VERSION.get("android") or (json.loads((OUT / "android.json").read_text(encoding="utf-8")) if (OUT / "android.json").exists() else {})
+APK_VER = ANDROID.get("version") or VER
 APK = ANDROID.get("file", "")
 APK_SIZE = f"{(OUT / APK).stat().st_size / 1_000_000:.1f} MB" if APK and (OUT / APK).exists() else ""
 LINUX_SIZE = f"{(OUT / LINUX_FILE).stat().st_size / 1_000_000:.1f} MB" if LINUX_FILE and (OUT / LINUX_FILE).exists() else ""
@@ -235,7 +237,7 @@ def android_block():
     return f"""<h2 class="sub" id="android">Android</h2>
 <div class="dl-card">
 <a class="btn-line" href="/{APK}" download>Download for Android (APK)</a>
-<p class="meta">Version {VER}, {APK_SIZE}. For Android 8 and newer on 64-bit phones and tablets. Reading chat works like on the PC; the OBS overlay is a PC feature.</p>
+<p class="meta">Version {APK_VER}, {APK_SIZE}. For Android 8 and newer on 64-bit phones and tablets. Reading chat works like on the PC; the OBS overlay is a PC feature.</p>
 </div>
 <ol class="steps">
 <li>Open the downloaded file. Android asks whether your browser may install apps: allow it for this once.</li>
