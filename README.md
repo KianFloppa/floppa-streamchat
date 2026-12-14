@@ -1,6 +1,6 @@
 # Floppa StreamChat
 
-Twitch, **YouTube, Kick and TikTok** live chat in one window, in the style of [Chatterino](https://chatterino.com), written in Rust.
+Twitch, **YouTube, Kick, TikTok and Instagram** live chat in one window, in the style of [Chatterino](https://chatterino.com), written in Rust.
 
 **Download: https://floppastreamchat.pages.dev** (Windows 10/11: one `.exe`, no installer, no admin rights. Linux x86-64: one file built against glibc 2.28, X11 and Wayland, adds itself to the app menu. Android 8+: an APK for 64-bit phones. All of them update themselves).
 
@@ -11,8 +11,9 @@ Twitch, **YouTube, Kick and TikTok** live chat in one window, in the style of [C
 - **YouTube**: no API key and no quota. Add a channel as `@handle`, channel link or `UC...` id and it connects by itself whenever the channel goes live (checks every minute), or paste a video link. Read-only. Super Chats, Super Stickers, memberships, gifted memberships, member badges, owner/moderator tags, channel emojis, deleted messages.
 - **Kick**: no login. Add a channel by name or kick.com link. Reads Kick's realtime chat (the same service kick.com uses: an anonymous connection token, then the channel's chatroom). Kick emotes, 7TV emotes for Kick accounts, subscriber badges with the channel's own images, moderator/VIP/OG/founder badges, name colors, replies, subs, gifted subs, hosts, deleted messages, bans and chat clears. Read-only.
 - **TikTok LIVE**: add a user as `@name` or a tiktok.com link. TikTok has no public chat API, so chat is read through [Euler Stream](https://www.eulerstream.com)'s WebSocket service with the user's own free API key (Settings, Accounts). Comments with emotes and badges, gifts with their diamond value (one line per finished streak), subscriptions, follows, deleted comments and the viewer count. Read-only.
+- **Instagram Live** (Windows and Linux, your own account): comments come through Instagram's official API (Instagram API with Instagram Login) with an access token from your own free Meta app, pasted in Settings, Instagram Live. The app polls your live broadcast's comments every 4 seconds while you are live (every 30 seconds when not), and renews the 60-day token by itself after 7 days. Setup: [docs/INSTAGRAM.md](docs/INSTAGRAM.md). The same page has **Go live** for Floppa Studio: paste Live Producer's stream URL and key, and it sets them on Floppa Studio's vertical Instagram output and starts it through obs-websocket (Aitum's `set_output_target` request). Read-only.
 - **OBS chat overlay**: the app serves a transparent chat page on `http://localhost:17564/` (local only) and pushes every new message to it (Server-Sent Events). Add it as an OBS Browser source. Same look and link options as [ChatIS](https://chatis.is2511.com) (`fade`, `size` 1-3, `font` 1-12, `shadow` 0-3), plus `tags=0`, `badges=0`, `bots=0`, `demo=1`. Set up and copy the link in Settings, OBS overlay; it can show every tab or one tab's chats. Deletes, timeouts and clears are removed from the overlay too.
-- **Merged splits**: any mix of Twitch, YouTube, Kick and TikTok sources in one split, ordered by time, with small `TW` / `YT` / `KK` / `TT` tags.
+- **Merged splits**: any mix of Twitch, YouTube, Kick, TikTok and Instagram sources in one split, ordered by time, with small `TW` / `YT` / `KK` / `TT` / `IG` tags.
 
 **Looks like Chatterino**
 - Tabs and splits side by side, unread/mention tab colors, split header with live state and viewer count (Twitch viewer count needs login).

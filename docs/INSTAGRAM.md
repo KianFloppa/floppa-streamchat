@@ -1,0 +1,53 @@
+# Instagram Live in Floppa StreamChat
+
+Instagram has no open live chat like Twitch or Kick. Floppa StreamChat reads the comments of **your own** Instagram
+Live through Instagram's official API, with a token from **your own** free Meta app. Nothing goes through a
+Floppa server: the app talks to `graph.instagram.com` directly, and the token stays on your PC
+(`settings.json`, field `ig_token`).
+
+## What you need
+
+- An Instagram **professional account** (Business or Creator).
+- The ability to go live from a PC: Instagram's **Live Producer** (instagram.com, Create, Live video) gives a
+  stream URL and a stream key for every broadcast. Instagram decides who gets it (follower count, account standing).
+
+## One-time setup (about 5 minutes)
+
+1. Open **developers.facebook.com**, log in with Facebook and press **My Apps, Create app**.
+2. Use case: **Manage messaging and content on Instagram**. App type: Business. Any name works (for example
+   "StreamChat Kian"). No business portfolio is needed.
+3. In the app, open **Instagram, API setup with Instagram business login**.
+4. Under **Generate access tokens**, press **Add account** and log in with your Instagram account. Allow the
+   permissions it asks for (basic profile and comments).
+5. Press **Generate token** next to your account and copy it.
+6. In Floppa StreamChat: **Settings, Instagram Live, Comments in the chat**, paste the token (**Paste** button).
+7. Add your account as a chat: the **+** of a tab or **Change channels**, field **Instagram Live**, `@youraccount`.
+
+The app does not need to be published or reviewed: an app in development mode can read the accounts that were
+added in step 4 (Meta calls this Standard Access).
+
+## How it works
+
+| What | How |
+|---|---|
+| Who am I | `GET /me?fields=user_id,username` once at start |
+| Am I live | `GET /{user-id}/live_media?fields=id,comments{...}`: empty when not live |
+| Comments | from the same request, every 4 s while live, every 30 s when not live |
+| Token | lasts 60 days; renewed with `GET /refresh_access_token?grant_type=ig_refresh_token` once it is 7 days old |
+| Errors | token errors (190, 10, 200) say "token needed" in the chat with a link to the setup; rate limits (4, 17, 32, 613) slow down |
+
+Read-only: the app never comments, deletes or moderates on Instagram.
+
+## Going live with Floppa Studio
+
+Settings, Instagram Live, **Every time**: paste the stream URL and the key from Live Producer and press **Go live**.
+StreamChat logs in to obs-websocket (`ws://127.0.0.1:4455`, password from Floppa Studio's Tools, WebSocket Server
+Settings), sets the server and key of the Aitum output named in the field (default `Instagram`) and starts it.
+**Stop** stops that output. The key changes with every broadcast, so it is not saved.
+
+## When something is wrong
+
+- "Instagram token needed": paste a new token (step 5). Tokens end after 60 days of not using the app.
+- No comments while live: Live Producer broadcasts only show up in the API while they are on air; comments can
+  take a few seconds.
+- The Meta app's pages move sometimes. Checked 2026-12-14.
