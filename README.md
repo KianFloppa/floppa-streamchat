@@ -107,7 +107,7 @@ First version: everything listed above.
 
 ## Support
 
-Floppa StreamChat is free and open source, with no ads and no account. If it helps you, you can support the work on [Patreon](https://patreon.com/kianfloppa).
+Floppa StreamChat is free and open source, with no ads and no account. If it helps you, you can support the work on [Patreon](https://www.patreon.com/c/kianfloppa).
 
 More free tools: [Floppa Boost](https://floppaboost.pages.dev) (Windows 11 tuning for THE FINALS), [Floppa Crosshair](https://floppacrosshair.pages.dev) (crosshair overlay), [Floppa Chrome](https://floppachrome.pages.dev) (Chrome privacy and speed switches).
 
