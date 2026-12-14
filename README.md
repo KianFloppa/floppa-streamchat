@@ -105,6 +105,12 @@ One-click Twitch login: the official Floppa StreamChat Twitch application (Clien
 ### 0.1.0 (2026-12-12)
 First version: everything listed above.
 
+## Support
+
+Floppa StreamChat is free and open source, with no ads and no account. If it helps you, you can support the work on [Patreon](https://patreon.com/kianfloppa).
+
+More free tools: [Floppa Boost](https://floppaboost.pages.dev) (Windows 11 tuning for THE FINALS), [Floppa Crosshair](https://floppacrosshair.pages.dev) (crosshair overlay), [Floppa Chrome](https://floppachrome.pages.dev) (Chrome privacy and speed switches).
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Emoji graphics: [Twemoji](https://github.com/jdecked/twemoji), CC-BY 4.0. Not affiliated with Twitch, YouTube, Google or Chatterino.
