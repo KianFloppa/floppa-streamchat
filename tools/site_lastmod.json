@@ -1,42 +1,42 @@
 {
  "/": {
-  "hash": "428877c26a1d749c438ba280e1738376c78c51c2fc65153b4e35fcff9e6efb4a",
+  "hash": "1783a58179a9d9ea36c302ad89486e50f14a36c90ddf6e06b7f9c651aa41bd3b",
   "lastmod": "2026-12-14"
  },
  "/contact/": {
-  "hash": "400d4c5dc059ae038e15e439f983169cc0dc8eab71507c1615b305f7bba2e452",
+  "hash": "28514cda2cf110e107b7664af95c46699c52f19dbfc4979acc468103d92bfe58",
   "lastmod": "2026-12-14"
  },
  "/download/": {
-  "hash": "5163d294de43dbe40e7e0dfae2f5a060142dfd5b6892b75dbba2c3e25e53d05e",
+  "hash": "147bc1196e417cb8a347db788c1c9685632feb2ff41e5ad9faf21be40796eeb4",
   "lastmod": "2026-12-14"
  },
  "/features/": {
-  "hash": "a82ef94b9147860f8ea360ea944e582ac7ad372361d4a0b9c1cef992fe638aa0",
+  "hash": "9d13ae0e12e9cc4e56ffce571324456c3649a4863e559a9cf84934206e2a96eb",
   "lastmod": "2026-12-14"
  },
  "/help/": {
-  "hash": "509c05979aba1bf12343e6b40c1053ceb3245ea3f7db2cddc5adf5c5c08ab150",
+  "hash": "8f366898a99c76e2c0b60a9b24a4484b65121faab08e298139d19a7e6249d554",
   "lastmod": "2026-12-14"
  },
  "/legal/": {
-  "hash": "067b4c1478620ead594465483d65251243026f0018060e6784c20878728087d1",
+  "hash": "b1664b5d2df8c9101bdcad30e6c7fd2b603de71cf4d33f8d84a2c564bd51d490",
   "lastmod": "2026-12-14"
  },
  "/overlay/": {
-  "hash": "300e9af2b4be6d28792e56731aa45464b028a95ad4405cef73f1798afeb8dec0",
+  "hash": "679beaf7ab236d0cab9faed147bc657b4d2b55cdc53ef74a5d4d761dd6da8497",
   "lastmod": "2026-12-14"
  },
  "/patch-notes/": {
-  "hash": "0ca551632367979d2c9c1d61c073780d2923ea667be11356e55403fa4d47b779",
+  "hash": "1ed39a13054eb75291d570e2dae07f1c83baccce72cd8060cf850f59788c040f",
   "lastmod": "2026-12-14"
  },
  "/privacy/": {
-  "hash": "2f9565f51f764ce2d3278527369b6f99fdf6da95e7cf9ccac13e72c2cbf27d39",
+  "hash": "7de3a1a3b402eebb02b5c9279b61af7c285bd2fde05c1f9490956ef186455809",
   "lastmod": "2026-12-14"
  },
  "/stats/": {
-  "hash": "1df0a724bade9909986aaebbdfdbd44eb2f67faa82bcfe5e7a129695662c1ca8",
+  "hash": "5a459f120825dfd92f3391878f1cfad7caa4365d25e80967e878c4feec7709f1",
   "lastmod": "2026-12-14"
  }
 }
