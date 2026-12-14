@@ -3,6 +3,9 @@
  * Two ways to get messages:
  *  - App mode: the Floppa StreamChat app serves this page on http://localhost:17564/ and pushes every
  *    message of every platform (Twitch, YouTube, Kick, TikTok) over Server-Sent Events (/events).
+ *    With the plain link (no look options) the page looks exactly like the app: the app sends its own look
+ *    ({style: {mode: "app", ...}}) and the open tab's messages ({reset: 1} then the messages), and sends them
+ *    again whenever a setting changes or another tab is opened.
  *  - Web mode (https://floppastreamchat.pages.dev/overlay/chat/?twitch=NAME&tiktok=NAME&key=EULER_KEY):
  *    the page itself connects to Twitch chat (anonymous, read-only) and, with the streamer's own free
  *    Euler Stream key, to TikTok LIVE. YouTube and Kick don't allow other websites to read their chat,
@@ -17,6 +20,11 @@
 (function () {
   "use strict";
   var q = new URLSearchParams(location.search);
+  // any look option in the link = own look; the plain link = the app's look (sent by the app)
+  var OWN_KEYS = ["size", "font", "fontCustom", "shadow", "stroke", "fade", "tags", "badges", "bots", "commands", "caps", "animate", "max", "hide"];
+  var ownLook = OWN_KEYS.some(function (k) { return q.has(k); });
+  var app = null; // the app's look once it arrived (same-as-the-app overlay)
+  var appRow = 0;
   function num(k, d) { var v = parseInt(q.get(k), 10); return isNaN(v) ? d : v; }
   var fade = num("fade", 0), size = num("size", 3), font = num("font", 0), shadow = num("shadow", 0), stroke = num("stroke", 0);
   var showTags = num("tags", 1) !== 0, showBadges = num("badges", 1) !== 0, hideBots = num("bots", 1) === 0;
@@ -136,10 +144,115 @@
   }
 
   function handle(d) {
-    if (d.del) return removeWhere(function (l) { return l.dataset.id === d.del && l.dataset.src === d.src; });
-    if (d.clearUser) return removeWhere(function (l) { return l.dataset.uid === d.clearUser && l.dataset.src === d.src; });
+    if (d.style) return applyStyle(d.style);
+    if (d.reset) { chat.textContent = ""; appRow = 0; return; }
+    // deleted messages: the app can keep them dimmed (its "show deleted messages" setting)
+    var gone = function (fn) {
+      if (app && app.deleted) Array.prototype.forEach.call(chat.children, function (l) { if (fn(l)) l.classList.add("deleted"); });
+      else removeWhere(fn);
+    };
+    if (d.del) return gone(function (l) { return l.dataset.id === d.del && l.dataset.src === d.src; });
+    if (d.clearUser) return gone(function (l) { return l.dataset.uid === d.clearUser && l.dataset.src === d.src; });
     if (d.clear) return removeWhere(function (l) { return l.dataset.src === d.clear; });
-    add(d);
+    if (app) addApp(d); else add(d);
+  }
+
+  // ------------------------------------------------------------------ same as the app
+
+  function applyStyle(st) {
+    if (ownLook || st.mode !== "app") {
+      if (app) { app = null; document.body.className = cls; document.body.removeAttribute("style"); chat.removeAttribute("style"); chat.textContent = ""; }
+      return;
+    }
+    app = st;
+    document.body.className = "app" + (st.transparent ? " clear" : "");
+    var b = document.body.style;
+    b.setProperty("--font", st.font + "px");
+    b.setProperty("--row", st.row + "px");
+    b.setProperty("--small", st.small + "px");
+    b.setProperty("--tagfont", st.tagFont + "px");
+    b.setProperty("--padx", 6 * st.ppp + "px");
+    b.setProperty("--pady", 3 * st.ppp + "px");
+    b.setProperty("--text", st.text);
+    b.setProperty("--system", st.system);
+    b.setProperty("--link", st.link);
+    b.setProperty("--sep", st.sepColor);
+    b.setProperty("--bgalt", st.bgAlt);
+    b.background = st.transparent ? "transparent" : st.bg;
+    chat.removeAttribute("style");
+    document.body.classList.toggle("sepOn", !!st.sep);
+    document.body.classList.toggle("bold", !!st.bold);
+  }
+
+  function addApp(m) {
+    var st = app;
+    var line = el("div", "line");
+    line.dataset.id = m.id || "";
+    line.dataset.uid = m.uid || "";
+    line.dataset.src = m.src || "";
+    if (m.deleted) {
+      if (!st.deleted) return;
+      line.classList.add("deleted");
+    }
+    appRow++;
+    if (m.hl) line.style.background = m.hl;
+    else if (st.alt && appRow % 2 === 0) line.style.background = st.bgAlt;
+    if (m.bar) line.style.boxShadow = "inset " + 3 * st.ppp + "px 0 0 " + m.bar;
+    if (m.reply) { line.appendChild(el("span", "reply", m.reply)); line.appendChild(document.createElement("br")); }
+    if (m.sys) {
+      var sy = el("span", "sysline", m.sys);
+      sy.style.color = m.paid ? "#ffffff" : "#b8b8b8";
+      line.appendChild(sy);
+    }
+    var hasBody = m.parts && m.parts.length;
+    if (m.name || m.system) {
+      if (m.sys) line.appendChild(document.createElement("br"));
+      if (st.ts && m.ts) line.appendChild(el("span", "ts", m.ts));
+      if (st.tags && m.tag && !m.system) {
+        var t = el("span", "tagbox", m.tag);
+        t.style.background = m.tagBg; t.style.color = m.tagFg;
+        line.appendChild(t);
+      }
+      if (st.badges) (m.badges || []).forEach(function (b) {
+        var u = safeUrl(b.u);
+        if (u) { var bi = el("img", "abadge"); bi.src = u; bi.alt = ""; line.appendChild(bi); }
+        else if (b.l) { var bl = el("span", "tagbox", b.l); bl.style.background = b.c; bl.style.color = "#ffffff"; line.appendChild(bl); }
+      });
+      if (m.name) {
+        var name = el("span", "aname", m.action ? m.name : m.name + ":");
+        name.style.color = m.mcolor || m.color;
+        line.appendChild(name);
+      }
+      var glue = false, lastEmote = null;
+      (m.parts || []).forEach(function (p) {
+        if (p.g) { glue = true; return; }
+        if (!glue) line.appendChild(document.createTextNode(" "));
+        glue = false;
+        var u = p.e && safeUrl(p.e);
+        if (u) {
+          var im = el("img", "aemote");
+          im.alt = p.n || "";
+          var cap = st.compact ? st.row * 1.5 : 1e9;
+          var setSize = function (w, h) { var k = h > cap ? cap / h : 1; im.style.width = w * k + "px"; im.style.height = h * k + "px"; };
+          if (p.emoji) setSize(st.row * 1.1, st.row * 1.1);
+          else if (p.w && p.h) setSize(p.w * st.ppp, p.h * st.ppp);
+          else im.onload = function () { var sc = p.s || 1; setSize(im.naturalWidth / sc * st.ppp, im.naturalHeight / sc * st.ppp); };
+          im.onerror = function () { im.replaceWith(document.createTextNode(p.n || "")); };
+          im.src = u;
+          if (p.z && lastEmote) { im.className = "aemote zw"; lastEmote.appendChild(im); return; }
+          var c = el("span", "ec"); c.appendChild(im); line.appendChild(c); lastEmote = c;
+          return;
+        }
+        lastEmote = null;
+        var tx = el("span", p.m ? "amention" : p.l ? "alink" : "", p.t || p.n || "");
+        if (p.c) tx.style.color = p.c;
+        else if (m.system) tx.style.color = st.system;
+        line.appendChild(tx);
+      });
+      if (!hasBody && !m.name) { /* system line without text: nothing more */ }
+    }
+    chat.appendChild(line);
+    while (chat.children.length > 200) chat.removeChild(chat.firstChild);
   }
 
   if (fade > 0) setInterval(function () {

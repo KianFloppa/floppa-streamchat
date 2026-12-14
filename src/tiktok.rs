@@ -94,8 +94,17 @@ fn run(source: Source, key: String, store: Arc<Store>, events: Sender<Event>, ct
         let _ = events.send(Event::Status { source: source.clone(), text, live });
         ctx.request_repaint();
     };
+    let attention = |need: Option<(String, model::Fix)>| {
+        let _ = events.send(Event::Attention { source: source.clone(), need });
+        ctx.request_repaint();
+    };
     if key.is_empty() {
-        status(if cfg!(windows) { "Needs a free Euler Stream key, or option 2 without a key: Settings, Accounts".into() } else { "Needs a free Euler Stream key: Settings, Accounts".into() }, false);
+        status(if cfg!(windows) { "Not connected: needs option 2 (no key) or a free Euler Stream key".into() } else { "Not connected: needs a free Euler Stream key (Settings, Accounts)".into() }, false);
+        attention(Some(if cfg!(windows) {
+            (format!("TikTok @{} is not connected yet. Connect it without a key: the app then reads TikTok's own LIVE page in the background.", source.name), model::Fix::UseTikTokPage)
+        } else {
+            (format!("TikTok @{} is not connected yet: it needs a free Euler Stream key.", source.name), model::Fix::OpenAccounts)
+        }));
         return;
     }
     let mut announced = false;
@@ -103,7 +112,10 @@ fn run(source: Source, key: String, store: Arc<Store>, events: Sender<Event>, ct
     while !stop.load(Ordering::Relaxed) {
         status("Checking if live...".into(), false);
         let mut ws = match connect(&source.name, &key) {
-            Ok(ws) => ws,
+            Ok(ws) => {
+                attention(None);
+                ws
+            }
             Err(e) => {
                 crate::log::log(format!("tiktok {}: connect failed: {e}", source.name));
                 status(format!("Could not reach Euler Stream ({e}). Retrying in {backoff}s."), false);
@@ -132,6 +144,9 @@ fn run(source: Source, key: String, store: Arc<Store>, events: Sender<Event>, ct
                     let (code, reason) = c.map(|c| (u16::from(c.code), c.reason.to_string())).unwrap_or((1000, String::new()));
                     let (text, w) = close_reason(code, &reason);
                     crate::log::log(format!("tiktok {}: closed {code} {reason}", source.name));
+                    if w.is_none() {
+                        attention(Some((format!("TikTok @{}: {text}", source.name), model::Fix::OpenAccounts)));
+                    }
                     status(text, false);
                     wait = w;
                     break;

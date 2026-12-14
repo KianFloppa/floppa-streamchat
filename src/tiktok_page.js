@@ -65,6 +65,16 @@
     return !!document.querySelector('[data-e2e="live-chat-container"], [data-e2e="room-chat-input-field"]');
   }
 
+  const shown = (el) => !!el && el.getClientRects().length > 0;
+  // what the page shows: the live room, a check (captcha), a login wall, an offline room, or still loading
+  function state() {
+    if (live()) return "live";
+    if (shown(document.querySelector('[id*="captcha" i], [class*="captcha" i], [class*="Captcha"], [id*="verify-container" i]'))) return "check";
+    if (shown(document.querySelector('[data-e2e="login-modal"], [data-e2e="modal-login"], [id="loginContainer"], [class*="LoginModal"], [class*="login-modal"]'))) return "login";
+    if (document.readyState === "complete" && document.querySelector("[data-e2e]")) return "offline";
+    return "loading";
+  }
+
   // chat only: hide the video, pictures and everything that moves (the app blocks their downloads too)
   const css = document.createElement("style");
   css.textContent = "video,audio,canvas,img,picture,svg image{display:none!important}" +
@@ -79,7 +89,7 @@
     scan(); // rows already on the page are old messages
     ready = true;
     new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
-    const tick = () => { const l = live(); send({ t: "tick", live: l, viewers: l ? viewers() : null }); };
+    const tick = () => { const st = state(), l = st === "live"; send({ t: "tick", live: l, state: st, viewers: l ? viewers() : null }); };
     setInterval(tick, 10000);
     tick();
   }

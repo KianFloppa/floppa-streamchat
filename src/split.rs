@@ -2,9 +2,9 @@
 
 use crate::images::Images;
 use crate::layout::{Action, Entry, PaintOpts, Style, THEME};
-use crate::model::{Event, Kind, MessageRef, Platform, Source};
+use crate::model::{Event, Fix, Kind, MessageRef, Platform, Source};
 use egui::{pos2, vec2, Align2, Color32, CursorIcon, FontId, Key, Modifiers, Rect, Sense, Stroke, Ui, UiBuilder};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 pub struct Completion {
     before: String,
@@ -35,6 +35,8 @@ pub struct Split {
     chatters: VecDeque<String>,
     context_msg: Option<MessageRef>,
     selected_uid: Option<u64>,
+    /// "looks offline" notes the user hid (until the app restarts)
+    hidden_notes: HashSet<Source>,
 }
 
 pub enum SplitAction {
@@ -56,6 +58,8 @@ pub enum SplitAction {
     EmotePicker,
     ReloadEmotes,
     Toast(String),
+    /// The button of a "not connected" note above the chat.
+    Fix(Source, Fix),
 }
 
 pub struct Shared<'a> {
@@ -75,6 +79,19 @@ pub struct Shared<'a> {
     pub logged_in: bool,
     pub mod_in: &'a dyn Fn(&str) -> bool,
     pub focused: bool,
+    /// chats that are not connected and need the user
+    pub attention: &'a HashMap<Source, (String, Fix)>,
+    /// splits next to this one (the merge menu only offers what is possible)
+    pub has_left: bool,
+    pub has_right: bool,
+}
+
+/// The note above the chat: a chat that is not connected (or looks offline while the others are live) and its buttons.
+struct Note {
+    source: Source,
+    text: String,
+    /// (label, what it does); a None action hides a "looks offline" note
+    buttons: Vec<(String, Option<SplitAction>)>,
 }
 
 impl Split {
@@ -99,6 +116,7 @@ impl Split {
             chatters: VecDeque::new(),
             context_msg: None,
             selected_uid: None,
+            hidden_notes: HashSet::new(),
         }
     }
 
@@ -189,12 +207,40 @@ impl Split {
         let search_h = if self.search.is_some() { 30.0 } else { 0.0 };
         let reply_h = if self.reply_to.is_some() && can_send { 22.0 } else { 0.0 };
         let header = Rect::from_min_size(rect.min, vec2(rect.width(), header_h));
-        let search_rect = Rect::from_min_size(pos2(rect.left(), header.bottom()), vec2(rect.width(), search_h));
+        let note = self.note(sh);
+        let note_text = note.as_ref().map(|n| {
+            ui.ctx().fonts_mut(|f| f.layout(n.text.clone(), FontId::proportional(12.5), Color32::from_rgb(0xF2, 0xE6, 0xCC), (rect.width() - 22.0).max(80.0)))
+        });
+        let note_h = note_text.as_ref().map(|g| (g.size().y + 46.0).min(rect.height() * 0.5)).unwrap_or(0.0);
+        let note_rect = Rect::from_min_size(pos2(rect.left(), header.bottom()), vec2(rect.width(), note_h));
+        let search_rect = Rect::from_min_size(pos2(rect.left(), note_rect.bottom()), vec2(rect.width(), search_h));
         let chat = Rect::from_min_max(pos2(rect.left(), search_rect.bottom()), pos2(rect.right(), rect.bottom() - input_h - reply_h));
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 0.0, THEME.bg);
 
         self.header(ui, header, sh, &mut actions);
+        if let (Some(n), Some(g)) = (note, note_text) {
+            let p = ui.painter_at(note_rect);
+            p.rect_filled(note_rect, 0.0, Color32::from_rgb(0x3A, 0x2C, 0x12));
+            p.rect_filled(Rect::from_min_size(note_rect.min, vec2(3.0, note_rect.height())), 0.0, Color32::from_rgb(0xF0, 0xA0, 0x20));
+            p.galley(pos2(note_rect.left() + 12.0, note_rect.top() + 6.0), g.clone(), Color32::WHITE);
+            let row = Rect::from_min_max(pos2(note_rect.left() + 10.0, note_rect.top() + 10.0 + g.size().y), pos2(note_rect.right() - 6.0, note_rect.bottom() - 4.0));
+            ui.scope_builder(UiBuilder::new().max_rect(row), |ui| {
+                ui.horizontal(|ui| {
+                    for (k, (label, act)) in n.buttons.into_iter().enumerate() {
+                        let b = if k == 0 { egui::Button::new(egui::RichText::new(label).color(Color32::BLACK)).fill(Color32::from_rgb(0xF0, 0xA0, 0x20)) } else { egui::Button::new(label) };
+                        if ui.add(b).clicked() {
+                            match act {
+                                Some(a) => actions.push(a),
+                                None => {
+                                    self.hidden_notes.insert(n.source.clone());
+                                }
+                            }
+                        }
+                    }
+                });
+            });
+        }
 
         if let Some(q) = &mut self.search {
             let mut close = false;
@@ -500,6 +546,45 @@ impl Split {
         actions
     }
 
+    /// A chat of this split that is not connected (first), or a TikTok chat that looks offline while the others are live.
+    fn note(&self, sh: &Shared) -> Option<Note> {
+        for s in &self.sources {
+            if let Some((text, fix)) = sh.attention.get(s) {
+                let mut buttons: Vec<(String, Option<SplitAction>)> = Vec::new();
+                match fix {
+                    Fix::UseTikTokPage => {
+                        buttons.push(("Connect without a key".into(), Some(SplitAction::Fix(s.clone(), Fix::UseTikTokPage))));
+                        buttons.push(("Use an Euler key instead".into(), Some(SplitAction::Fix(s.clone(), Fix::OpenAccounts))));
+                    }
+                    Fix::ShowTikTokPage => buttons.push(("Show the TikTok page".into(), Some(SplitAction::Fix(s.clone(), Fix::ShowTikTokPage)))),
+                    Fix::OpenAccounts => buttons.push(("Open Settings, Accounts".into(), Some(SplitAction::Fix(s.clone(), Fix::OpenAccounts)))),
+                }
+                return Some(Note { source: s.clone(), text: text.clone(), buttons });
+            }
+        }
+        let live = |s: &Source| sh.statuses.get(s).is_some_and(|st| st.1) || (s.platform == Platform::Twitch && sh.live.contains_key(&s.name));
+        if !self.sources.iter().any(|s| s.platform != Platform::TikTok && live(s)) {
+            return None;
+        }
+        let s = self.sources.iter().find(|s| s.platform == Platform::TikTok && !live(s) && !self.hidden_notes.contains(*s))?;
+        // only once the TikTok chat said what it is (not while it is still connecting)
+        let st = sh.statuses.get(s).map(|st| st.0.as_str()).unwrap_or("");
+        if !st.starts_with("Offline") && !st.starts_with("Stream ended") {
+            return None;
+        }
+        let page = st.contains("TikTok page");
+        let mut buttons: Vec<(String, Option<SplitAction>)> = Vec::new();
+        if page {
+            buttons.push(("Show the TikTok page".into(), Some(SplitAction::Fix(s.clone(), Fix::ShowTikTokPage))));
+        }
+        buttons.push(("Hide".into(), None));
+        Some(Note {
+            source: s.clone(),
+            text: format!("TikTok @{} shows as offline while your other chats are live. If you are live on TikTok too, {}", s.name, if page { "look at the TikTok page: it may want a login or a check." } else { "it connects by itself within a minute." }),
+            buttons,
+        })
+    }
+
     fn header(&mut self, ui: &mut Ui, r: Rect, sh: &Shared, actions: &mut Vec<SplitAction>) {
         let p = ui.painter_at(r);
         // Titles never run under the buttons on the right.
@@ -544,8 +629,14 @@ impl Split {
                 let tag_font = FontId::new(10.0, egui::FontFamily::Name("bold".into()));
                 let tg = ui.ctx().fonts_mut(|f| f.layout_no_wrap(s.platform.tag().into(), tag_font, s.platform.tag_text()));
                 let tr = Rect::from_min_size(pos2(x, cy - 8.0), vec2(tg.size().x + 8.0, 16.0));
-                tp.rect_filled(tr, 2.0, s.platform.color());
-                tp.galley(tr.center() - tg.size() / 2.0, tg, s.platform.tag_text());
+                // a chat that is not connected: its tag is dimmed and outlined
+                let off = sh.attention.contains_key(*s);
+                tp.rect_filled(tr, 2.0, if off { s.platform.color().gamma_multiply(0.35) } else { s.platform.color() });
+                if off {
+                    tp.rect_stroke(tr, 2.0, Stroke::new(1.0, Color32::from_rgb(0xF0, 0xA0, 0x20)), egui::StrokeKind::Inside);
+                    tip.push_str(&format!("{} {}: not connected yet (see the note above the chat)\n", s.platform.name(), s.label()));
+                }
+                tp.galley(tr.center() - tg.size() / 2.0, tg, if off { Color32::from_gray(200) } else { s.platform.tag_text() });
                 x = tr.right() + 3.0;
                 let (status, live) = sh.statuses.get(s).cloned().unwrap_or_default();
                 let tw_live = if s.platform == Platform::Twitch { sh.live.get(&s.name) } else { None };
@@ -627,57 +718,70 @@ impl Split {
         }
         egui::Popup::menu(&menu).show(|ui| {
             ui.set_min_width(170.0);
-            if ui.button("Change channels...").clicked() {
-                actions.push(SplitAction::Edit);
-            }
-            if ui.button("Search (Ctrl+F)").clicked() {
-                self.search = Some(String::new());
-                self.focus_search = true;
-            }
-            if self.twitch_channel().is_some() && ui.button("Reload emotes").clicked() {
-                actions.push(SplitAction::ReloadEmotes);
-            }
-            if ui.button("Clear messages").clicked() {
-                self.entries.clear();
-                self.offset = 0.0;
-            }
-            ui.separator();
-            if ui.button("Move left").clicked() {
-                actions.push(SplitAction::MoveLeft);
-            }
-            if ui.button("Move right").clicked() {
-                actions.push(SplitAction::MoveRight);
-            }
-            ui.separator();
-            if ui.button("Merge into the split on the left").clicked() {
-                actions.push(SplitAction::MergeLeft);
-            }
-            if ui.button("Merge into the split on the right").clicked() {
-                actions.push(SplitAction::MergeRight);
-            }
-            if ui.button("Merge all splits of this tab").clicked() {
-                actions.push(SplitAction::MergeAll);
-            }
-            ui.separator();
-            for s in &self.sources {
-                let (label, url) = match s.platform {
-                    Platform::Twitch => (format!("Open twitch.tv/{}", s.name), format!("https://www.twitch.tv/{}", s.name)),
-                    Platform::YouTube => {
-                        let url = if s.name.starts_with("http") { s.name.clone() } else { format!("https://www.youtube.com/{}", if s.name.starts_with('@') || s.name.starts_with("UC") { s.name.clone() } else { format!("@{}", s.name) }) };
-                        (format!("Open YouTube {}", s.name), url)
+            // never taller than the window: a long menu scrolls instead of being cut off at the bottom (Kian 2026-12-14)
+            let room = (ui.ctx().content_rect().bottom() - ui.max_rect().top() - 12.0).max(120.0);
+            egui::ScrollArea::vertical().max_height(room).auto_shrink([true, true]).show(ui, |ui| {
+                for s in self.sources.iter().filter(|s| sh.attention.contains_key(*s)) {
+                    let fix = sh.attention[s].1;
+                    if ui.button(format!("Connect {} {}...", s.platform.name(), s.label())).clicked() {
+                        actions.push(SplitAction::Fix(s.clone(), fix));
+                        ui.close();
                     }
-                    Platform::Kick => (format!("Open kick.com/{}", s.name), format!("https://kick.com/{}", s.name)),
-                    Platform::TikTok => (format!("Open TikTok @{}", s.name), format!("https://www.tiktok.com/@{}/live", s.name)),
-                };
-                if ui.button(label).clicked() {
-                    let _ = crate::platform::open_url(url);
                 }
-            }
-            if let Some(ch) = self.twitch_channel() {
-                if ui.button("Open Twitch popout player").clicked() {
-                    let _ = crate::platform::open_url(format!("https://player.twitch.tv/?channel={ch}&parent=twitch.tv"));
+                if ui.button("Change channels...").clicked() {
+                    actions.push(SplitAction::Edit);
                 }
-            }
+                if ui.button("Search (Ctrl+F)").clicked() {
+                    self.search = Some(String::new());
+                    self.focus_search = true;
+                }
+                if self.twitch_channel().is_some() && ui.button("Reload emotes").clicked() {
+                    actions.push(SplitAction::ReloadEmotes);
+                }
+                if ui.button("Clear messages").clicked() {
+                    self.entries.clear();
+                    self.offset = 0.0;
+                }
+                if sh.has_left || sh.has_right {
+                    ui.separator();
+                    if sh.has_left && ui.button("Move left").clicked() {
+                        actions.push(SplitAction::MoveLeft);
+                    }
+                    if sh.has_right && ui.button("Move right").clicked() {
+                        actions.push(SplitAction::MoveRight);
+                    }
+                    ui.separator();
+                    if sh.has_left && ui.button("Merge into the split on the left").clicked() {
+                        actions.push(SplitAction::MergeLeft);
+                    }
+                    if sh.has_right && ui.button("Merge into the split on the right").clicked() {
+                        actions.push(SplitAction::MergeRight);
+                    }
+                    if ui.button("Merge all splits of this tab").clicked() {
+                        actions.push(SplitAction::MergeAll);
+                    }
+                }
+                ui.separator();
+                for s in &self.sources {
+                    let (label, url) = match s.platform {
+                        Platform::Twitch => (format!("Open twitch.tv/{}", s.name), format!("https://www.twitch.tv/{}", s.name)),
+                        Platform::YouTube => {
+                            let url = if s.name.starts_with("http") { s.name.clone() } else { format!("https://www.youtube.com/{}", if s.name.starts_with('@') || s.name.starts_with("UC") { s.name.clone() } else { format!("@{}", s.name) }) };
+                            (format!("Open YouTube {}", s.name), url)
+                        }
+                        Platform::Kick => (format!("Open kick.com/{}", s.name), format!("https://kick.com/{}", s.name)),
+                        Platform::TikTok => (format!("Open TikTok @{}", s.name), format!("https://www.tiktok.com/@{}/live", s.name)),
+                    };
+                    if ui.button(label).clicked() {
+                        let _ = crate::platform::open_url(url);
+                    }
+                }
+                if let Some(ch) = self.twitch_channel() {
+                    if ui.button("Open Twitch popout player").clicked() {
+                        let _ = crate::platform::open_url(format!("https://player.twitch.tv/?channel={ch}&parent=twitch.tv"));
+                    }
+                }
+            });
         });
     }
 

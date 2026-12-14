@@ -1,11 +1,11 @@
 {
-  "version": "0.4.6",
-  "sha256": "119eb3ba34776b4996c49a47d3c4f65762704533f9e2a6423d489de06a2b4493",
+  "version": "0.4.7",
+  "sha256": "bbde0790389dd5f5be1ed92dfb061aedc94c4140c2a2cdb20c4270eabb842aae",
   "file": "FloppaStreamChat.exe",
-  "notes": "TikTok option 2 loads only the chat (no video, pictures or fonts) and counts TikTok viewers; a name that is the same on several platforms shows once.",
+  "notes": "The OBS overlay now looks exactly like the app (the open tab, your settings, live, the link never changes). Chats that are not connected say so above the chat with a button that connects them (TikTok without a key runs in the background). The split menu scrolls instead of being cut off. The window keeps its size and place.",
   "date": "2026-12-14",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "08b01ee6479c604d54a3e99263fcba2c02352eb17b2fab5be21bbac23911058d"
+    "sha256": "9b6456346b89471867172c52eef1ee7e5f7966fce080c6dcc6f973ede09e7f46"
   }
 }

@@ -17,7 +17,7 @@ use std::time::Duration;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BASE: &str = "https://floppastreamchat.pages.dev";
 /// Shown once after the app updated itself.
-pub const WHATS_NEW: &str = "TikTok option 2 loads only the chat (no video, pictures or fonts) and counts TikTok viewers; a name that is the same on several platforms shows once.";
+pub const WHATS_NEW: &str = "The OBS overlay now looks exactly like the app (the open tab, your settings, live). A chat that is not connected says so above the chat, with a button that connects it. The split menu scrolls, and the window keeps its size and place.";
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct UpdateInfo {

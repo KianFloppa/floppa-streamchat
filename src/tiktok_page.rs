@@ -11,7 +11,7 @@
 //! workers), the page is told to use little memory, and the script hides everything but the chat and stops animations.
 //! What is left is TikTok's own scripts (cached after the first start) and the chat requests.
 
-use crate::model::{Event, Source};
+use crate::model::{Event, Fix, Source};
 use crate::store::Store;
 use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
 use std::collections::HashMap;
@@ -39,6 +39,9 @@ struct Page {
     heard: Instant,
     live: bool,
     loaded: Instant,
+    /// what the page showed last ("live", "offline", "check", "login", "loading"), and loads in a row without any answer
+    state: String,
+    silent_loads: u32,
 }
 
 pub struct Pages {
@@ -65,6 +68,15 @@ impl Pages {
     /// Show the first TikTok page over the chat (to log in), or hide it again.
     pub fn show(&mut self, on: bool) {
         self.shown = if on { self.pages.keys().next().cloned() } else { None };
+    }
+
+    /// Show the page of one TikTok chat over the chat (its login or check), if it is open.
+    pub fn show_source(&mut self, s: &Source) {
+        if self.pages.contains_key(s) {
+            self.shown = Some(s.clone());
+        } else {
+            self.show(true);
+        }
     }
 
     /// Opens a page for every TikTok chat in `want` and closes the others. `area` is the chat area in physical pixels
@@ -99,11 +111,13 @@ impl Pages {
                     let _ = web.set_memory_usage_level(wry::MemoryUsageLevel::Low);
                     crate::log::log(format!("tiktok page {}: opened", s.name));
                     let _ = events.send(Event::Status { source: s.clone(), text: "Opening the TikTok LIVE page...".into(), live: false });
-                    self.pages.insert(s.clone(), Page { web, heard: Instant::now(), live: false, loaded: Instant::now() });
+                    self.pages.insert(s.clone(), Page { web, heard: Instant::now(), live: false, loaded: Instant::now(), state: String::new(), silent_loads: 0 });
                 }
                 Err(e) => {
                     crate::log::log(format!("tiktok page {}: {e}", s.name));
                     let _ = events.send(Event::Status { source: s.clone(), text: format!("Could not open the TikTok page ({e}). WebView2 is needed."), live: false });
+                    let need = (format!("TikTok @{}: the TikTok page could not open here (WebView2 is missing). Use an Euler Stream key instead.", s.name), Fix::OpenAccounts);
+                    let _ = events.send(Event::Attention { source: s.clone(), need: Some(need) });
                 }
             }
         }
@@ -126,6 +140,32 @@ impl Pages {
             match v["t"].as_str().unwrap_or("") {
                 "tick" => {
                     let live = v["live"].as_bool().unwrap_or(false);
+                    let state = v["state"].as_str().unwrap_or(if live { "live" } else { "offline" }).to_string();
+                    let was_silent = p.silent_loads >= 2;
+                    p.silent_loads = 0;
+                    if was_silent && state != "check" && state != "login" {
+                        let _ = events.send(Event::Attention { source: s.clone(), need: None });
+                    }
+                    // a login or check done on the shown page: back to the chat by itself
+                    if state == "live" && matches!(p.state.as_str(), "check" | "login") && self.shown.as_ref() == Some(&s) {
+                        self.shown = None;
+                    }
+                    if state != p.state {
+                        let need = match state.as_str() {
+                            "check" | "login" => Some((
+                                format!("TikTok @{} is not connected yet: TikTok wants a {} first. Show the page, do it once, then hide it.", s.name, if state == "check" { "quick check" } else { "login" }),
+                                Fix::ShowTikTokPage,
+                            )),
+                            _ => None,
+                        };
+                        if need.is_some() || matches!(p.state.as_str(), "check" | "login" | "") {
+                            let _ = events.send(Event::Attention { source: s.clone(), need });
+                        }
+                        if state == "check" || state == "login" {
+                            let _ = events.send(Event::Status { source: s.clone(), text: "Waiting for a login or check on the TikTok page".into(), live: false });
+                        }
+                        p.state = state;
+                    }
                     if live != p.live || p.loaded.elapsed() < Duration::from_secs(20) {
                         let text = if live { "Live (read from the TikTok page)" } else { "Offline (the TikTok page is checked every minute)" };
                         let _ = events.send(Event::Status { source: s.clone(), text: text.into(), live });
@@ -154,6 +194,13 @@ impl Pages {
             let quiet = p.heard.elapsed() > Duration::from_secs(45);
             let offline_check = !p.live && p.loaded.elapsed() > Duration::from_secs(60);
             if quiet || offline_check {
+                if quiet {
+                    p.silent_loads += 1;
+                    if p.silent_loads == 2 {
+                        let need = (format!("TikTok @{}: the TikTok page does not answer. Show it to see what it shows.", s.name), Fix::ShowTikTokPage);
+                        let _ = events.send(Event::Attention { source: s.clone(), need: Some(need) });
+                    }
+                }
                 let _ = p.web.load_url(&format!("https://www.tiktok.com/@{}/live", s.name));
                 p.loaded = Instant::now();
                 p.heard = Instant::now();

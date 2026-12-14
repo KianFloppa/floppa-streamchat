@@ -79,6 +79,12 @@ pub struct Settings {
 
     // OBS overlay
     pub overlay_enabled: bool,
+    /// The overlay looks exactly like the app (the open tab, the app's settings); off = its own look from the link.
+    #[serde(default = "yes")]
+    pub overlay_same: bool,
+    /// Same-as-the-app look without the app's dark background (only the messages over the game).
+    #[serde(default)]
+    pub overlay_transparent: bool,
     pub overlay_port: u16,
     /// -1 = chats of every tab, otherwise only the chats of this tab
     pub overlay_tab: i32,
@@ -136,6 +142,8 @@ impl Default for Settings {
             auto_update: true,
             always_on_top: false,
             overlay_enabled: true,
+            overlay_same: true,
+            overlay_transparent: false,
             overlay_port: crate::overlay::DEFAULT_PORT,
             overlay_tab: -1,
             overlay_fade: 30,

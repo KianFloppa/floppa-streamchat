@@ -105,6 +105,18 @@ pub mod win {
         }
     }
 
+    /// The whole monitor (the title bar may sit over the taskbar area and still be grabbed).
+    fn monitor_area(mon: windows_sys::Win32::Graphics::Gdi::HMONITOR) -> Option<RECT> {
+        unsafe {
+            let mut mi: MONITORINFO = std::mem::zeroed();
+            mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            if GetMonitorInfoW(mon, &mut mi) == 0 {
+                return None;
+            }
+            Some(mi.rcMonitor)
+        }
+    }
+
     fn work_area(mon: windows_sys::Win32::Graphics::Gdi::HMONITOR) -> Option<RECT> {
         unsafe {
             let mut mi: MONITORINFO = std::mem::zeroed();
@@ -116,21 +128,22 @@ pub mod win {
         }
     }
 
-    /// True if a good part of the window, including its title bar, is on a monitor.
+    /// True if the window can still be grabbed: a piece of its title bar (at least 100 x 20 pixels) is on a monitor.
+    /// Only a window that is really gone (a monitor unplugged, a bad saved place) is moved; one that hangs partly off a
+    /// screen edge or sits across two monitors stays where the user put it (Kian 2026-12-14).
     fn usable(r: [i32; 4]) -> bool {
         if r[2] < 200 || r[3] < 150 {
             return false;
         }
-        let rc = RECT { left: r[0], top: r[1], right: r[0] + r[2], bottom: r[1] + r[3] };
-        let mon = unsafe { MonitorFromRect(&rc, MONITOR_DEFAULTTONULL) };
+        let bar = RECT { left: r[0] + 8, top: r[1], right: r[0] + r[2] - 8, bottom: r[1] + 30 };
+        let mon = unsafe { MonitorFromRect(&bar, MONITOR_DEFAULTTONULL) };
         if mon.is_null() {
             return false;
         }
-        let Some(w) = work_area(mon) else { return false };
-        let ix = (rc.right.min(w.right) - rc.left.max(w.left)).max(0) as i64;
-        let iy = (rc.bottom.min(w.bottom) - rc.top.max(w.top)).max(0) as i64;
-        let title_visible = rc.top >= w.top - 8 && rc.top < w.bottom - 30 && ix >= 120;
-        title_visible && ix * iy * 10 >= (r[2] as i64) * (r[3] as i64) * 4
+        let Some(m) = monitor_area(mon) else { return false };
+        let ix = bar.right.min(m.right) - bar.left.max(m.left);
+        let iy = bar.bottom.min(m.bottom) - bar.top.max(m.top);
+        ix >= 100 && iy >= 20
     }
 
     /// Put the window where it was last time, or centre it on the main screen at its default

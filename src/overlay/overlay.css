@@ -40,3 +40,22 @@ html, body { margin: 0; height: 100vh; overflow: hidden; background: transparent
 /* new messages slide in */
 .anim .line { animation: slidein .35s ease-out; }
 @keyframes slidein { from { opacity: 0; transform: translateX(-40px); } to { opacity: 1; transform: none; } }
+
+/* same as the app (plain link): the app sends its look; sizes in real pixels, like the app window */
+body.app { background: #121212; }
+body.app #chat { width: 100%; padding: 0; font-size: var(--font); font-weight: 400; color: var(--text);
+  font-family: 'Segoe UI', 'DejaVu Sans', 'Noto Sans', sans-serif; filter: none; }
+.app .line { padding: var(--pady) var(--padx); line-height: var(--row); transition: none; }
+.app.sepOn .line { border-bottom: 1px solid var(--sep); }
+.app .line.deleted { opacity: .41; }
+.app .ts { color: var(--system); font-size: var(--small); margin-right: .1em; }
+.app .tagbox { display: inline-block; vertical-align: middle; border-radius: 2px; font-size: var(--tagfont); font-weight: 700;
+  line-height: 1; padding: .3em .35em; margin: 0 .1em; position: relative; top: -.08em; }
+.app .abadge { width: calc(var(--row) * .95); height: calc(var(--row) * .95); min-width: 14px; min-height: 14px; vertical-align: middle; margin: 0 .1em; position: relative; top: -.08em; }
+.app .aname { font-weight: 400; margin-left: .1em; }
+.app.bold .aname, .app .amention { font-weight: 700; }
+.app .alink { color: var(--link); }
+.app .aemote { vertical-align: middle; }
+.app .reply { color: var(--system); font-size: var(--small); }
+.app .sysline { display: inline; }
+.app.clear .line { text-shadow: 0 0 3px #000, 0 0 2px #000; }

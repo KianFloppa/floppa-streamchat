@@ -2,7 +2,7 @@
 
 use crate::images::Images;
 use crate::layout::{Entry, PaintOpts, Style, THEME};
-use crate::model::{Event, Highlight, MessageRef, Platform, Source};
+use crate::model::{Event, Fix, Highlight, MessageRef, Platform, Source};
 use crate::settings::{Settings, SplitConfig, TabConfig};
 use crate::split::{Shared, Split, SplitAction};
 use crate::store::Store;
@@ -73,6 +73,9 @@ pub struct App {
     applied_euler_key: String,
     overlay: crate::overlay::Overlay,
     overlay_error: Option<String>,
+    /// What the overlay was last told: the shown tab and its chats, and the look (same-as-the-app overlay)
+    overlay_key: String,
+    overlay_style: String,
     joined: HashSet<String>,
     tx: Sender<Event>,
     rx: Receiver<Event>,
@@ -84,6 +87,9 @@ pub struct App {
     colors: HashMap<String, Color32>,
     statuses: HashMap<Source, (String, bool)>,
     viewers: HashMap<Source, u64>,
+    /// chats that are not connected and need the user (shown above the chat with a button that fixes it)
+    attention: HashMap<Source, (String, Fix)>,
+    attention_told: HashSet<Source>,
     mod_channels: HashSet<String>,
     live: HashMap<String, (String, u64, String)>,
     dialog: Option<SourceDialog>,
@@ -167,6 +173,8 @@ impl App {
             applied_euler_key: settings.euler_api_key.clone(),
             overlay: crate::overlay::Overlay::default(),
             overlay_error: None,
+            overlay_key: String::new(),
+            overlay_style: String::new(),
             joined: HashSet::new(),
             tx,
             rx,
@@ -178,6 +186,8 @@ impl App {
             colors: HashMap::new(),
             statuses: HashMap::new(),
             viewers: HashMap::new(),
+            attention: HashMap::new(),
+            attention_told: HashSet::new(),
             mod_channels: HashSet::new(),
             live: HashMap::new(),
             dialog: None,
@@ -297,6 +307,7 @@ impl App {
         }
         self.joined = tw;
         self.readers.retain(|s, _| want.contains(s));
+        self.attention.retain(|s, _| want.contains(s));
         let ctx = self.images_ctx();
         for s in want.into_iter().filter(|s| s.platform != Platform::Twitch) {
             if self.readers.contains_key(&s) {
@@ -366,6 +377,28 @@ impl App {
         }
     }
 
+    /// The button next to a "not connected" notice.
+    fn fix(&mut self, ctx: &egui::Context, source: &Source, fix: Fix) {
+        match fix {
+            Fix::UseTikTokPage => {
+                self.settings.tiktok_page = true;
+                self.readers.retain(|s, _| s.platform != Platform::TikTok);
+                self.attention.retain(|s, _| s.platform != Platform::TikTok);
+                self.sync_sources();
+                self.settings.save();
+                self.toast(ctx, format!("Connecting TikTok {} through TikTok's own page (in the background)...", source.label()));
+            }
+            Fix::ShowTikTokPage => {
+                #[cfg(windows)]
+                self.tiktok_pages.show_source(source);
+            }
+            Fix::OpenAccounts => {
+                self.page = Page::Accounts;
+                self.settings_open = true;
+            }
+        }
+    }
+
     fn toast(&mut self, ctx: &egui::Context, text: impl Into<String>) {
         self.toast = Some((text.into(), ctx.input(|i| i.time) + 5.0));
     }
@@ -379,7 +412,7 @@ impl App {
             match ev {
                 Event::Message(m) => {
                     if self.settings.overlay_enabled && self.overlay_wants(&m.source) {
-                        self.overlay.message(&m);
+                        self.overlay.message(&m, &self.overlay_look());
                     }
                     if !m.user_login.is_empty() {
                         self.colors.insert(m.user_login.clone(), m.color);
@@ -454,6 +487,18 @@ impl App {
                     self.update_preparing = false;
                     self.update_ready = Some(v);
                 }
+                Event::Attention { source, need } => match need {
+                    Some((text, fix)) => {
+                        // once per chat and run: a short note, the notice above the chat stays until it is fixed
+                        if self.attention_told.insert(source.clone()) {
+                            self.toast(ctx, format!("{} {} is not connected yet: see the note above the chat", source.platform.name(), source.label()));
+                        }
+                        self.attention.insert(source, (text, fix));
+                    }
+                    None => {
+                        self.attention.remove(&source);
+                    }
+                },
                 Event::Viewers { source, viewers } => match viewers {
                     Some(n) => {
                         self.viewers.insert(source, n);
@@ -1004,6 +1049,9 @@ impl App {
                 logged_in: self.settings.account.is_some(),
                 mod_in: &mod_in,
                 focused: n > 1 && i == self.focused,
+                attention: &self.attention,
+                has_left: i > 0,
+                has_right: i + 1 < n,
             };
             let actions = self.tabs[t].splits[i].show(ui, rect, &sh);
             all_actions.extend(actions.into_iter().map(|a| (i, a)));
@@ -1107,6 +1155,7 @@ impl App {
                 }
             }
             SplitAction::Toast(s) => self.toast(ctx, s),
+            SplitAction::Fix(source, fix) => self.fix(ctx, &source, fix),
             SplitAction::ReloadEmotes => {
                 if let Some(ch) = self.tabs[t].splits[i].twitch_channel().map(String::from) {
                     let room = self.store.room_ids.read().unwrap().get(&ch).cloned();
@@ -1641,7 +1690,85 @@ impl App {
         }
     }
 
+    fn overlay_look(&self) -> crate::overlay::Look<'_> {
+        let s = &self.settings;
+        crate::overlay::Look {
+            ts_format: match (s.timestamp_24h, s.timestamp_seconds) {
+                (true, false) => "%H:%M",
+                (true, true) => "%H:%M:%S",
+                (false, false) => "%-I:%M",
+                (false, true) => "%-I:%M:%S",
+            },
+            readable: s.readable_colors,
+            colors: &self.colors,
+        }
+    }
+
+    /// Same-as-the-app overlay: sends the app's look when it changes, and the open tab's messages when another
+    /// tab is opened or its chats change. Runs every frame; only sends when something changed.
+    fn sync_overlay(&mut self, ctx: &egui::Context) {
+        if !self.settings.overlay_enabled || self.overlay.port().is_none() {
+            return;
+        }
+        let s = &self.settings;
+        let t = self.selected.min(self.tabs.len().saturating_sub(1));
+        let mut sources: Vec<&Source> = Vec::new();
+        if let Some(tab) = self.tabs.get(t) {
+            for sp in &tab.splits {
+                for src in &sp.sources {
+                    if !sources.contains(&src) {
+                        sources.push(src);
+                    }
+                }
+            }
+        }
+        let style = if s.overlay_same {
+            let ppp = ctx.pixels_per_point();
+            let row = ctx.fonts_mut(|f| f.row_height(&egui::FontId::proportional(s.font_size)));
+            let hex = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
+            serde_json::json!({"style": {
+                "mode": "app", "ppp": ppp, "font": s.font_size * ppp, "row": row * ppp,
+                "small": (s.font_size - 2.0).max(9.0) * ppp, "tagFont": (s.font_size - 4.0).max(8.0) * ppp,
+                "ts": s.show_timestamps, "badges": s.show_badges, "tags": s.show_platform_tags && sources.len() > 1,
+                "bold": s.bold_usernames, "alt": s.alternate_rows, "sep": s.separator_lines, "deleted": s.show_deleted,
+                "compact": s.compact_emotes, "transparent": s.overlay_transparent,
+                "bg": hex(THEME.bg), "bgAlt": hex(THEME.bg_alt), "text": hex(THEME.text), "system": hex(THEME.system),
+                "link": hex(THEME.link), "sepColor": hex(THEME.separator),
+            }})
+            .to_string()
+        } else {
+            serde_json::json!({"style": {"mode": "own"}}).to_string()
+        };
+        if style != self.overlay_style {
+            self.overlay.set_style(style.clone());
+            self.overlay_style = style;
+        }
+        if !s.overlay_same {
+            self.overlay_key.clear();
+            return;
+        }
+        let key = format!("{t}|{:?}", sources);
+        if key == self.overlay_key {
+            return;
+        }
+        self.overlay_key = key;
+        // the open tab's messages in time order (a message in two splits of the tab only once)
+        let mut msgs: Vec<MessageRef> = Vec::new();
+        if let Some(tab) = self.tabs.get(t) {
+            for sp in &tab.splits {
+                msgs.extend(sp.entries.iter().map(|e| e.msg.clone()));
+            }
+        }
+        msgs.sort_by_key(|m| m.time);
+        msgs.dedup_by(|a, b| Arc::ptr_eq(a, b));
+        let refs: Vec<&crate::model::Message> = msgs.iter().map(|m| &**m).collect();
+        self.overlay.reset(&refs, &self.overlay_look());
+    }
+
     fn overlay_wants(&self, source: &Source) -> bool {
+        if self.settings.overlay_same {
+            return self.tabs.get(self.selected).is_some_and(|t| t.splits.iter().any(|s| s.has(source)));
+        }
         match usize::try_from(self.settings.overlay_tab) {
             Ok(i) => self.tabs.get(i).is_some_and(|t| t.splits.iter().any(|s| s.has(source))),
             Err(_) => true,
@@ -1651,6 +1778,11 @@ impl App {
     fn overlay_url(&self, demo: bool) -> String {
         let s = &self.settings;
         let port = self.overlay.port().unwrap_or(s.overlay_port);
+        if s.overlay_same {
+            // the look comes from the app itself, so this link never changes
+            let _ = demo; // the preview shows the real chat with its history
+            return format!("http://localhost:{port}/");
+        }
         let mut url = format!("http://localhost:{port}/?fade={}&size={}&font={}&shadow={}", s.overlay_fade, s.overlay_size, s.overlay_font, s.overlay_shadow);
         if !s.overlay_tags {
             url.push_str("&tags=0");
@@ -1670,7 +1802,7 @@ impl App {
     fn page_overlay(&mut self, ui: &mut Ui) {
         ui.heading("Chat overlay for OBS");
         ui.label(egui::RichText::new(
-            "Shows the merged chat on your stream. In OBS add a Browser source, paste the link below as its URL, and set the size (for example 600 x 1000). The background is transparent.",
+            "Shows your chat on stream. In OBS add a Browser source, paste the link below as its URL, and set the size (for example 600 x 1000).",
         )
         .color(THEME.system));
         ui.add_space(6.0);
@@ -1681,6 +1813,26 @@ impl App {
         } else if self.settings.overlay_enabled {
             let n = self.overlay.viewers();
             ui.label(egui::RichText::new(format!("Running. {n} overlay page{} connected.", if n == 1 { "" } else { "s" })).color(THEME.system));
+        }
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new("Look").strong());
+        let before = self.settings.overlay_same;
+        ui.radio_value(&mut self.settings.overlay_same, true, "Same as the app (recommended)");
+        ui.label(
+            egui::RichText::new(
+                "The overlay shows exactly what this window shows: the tab you have open (all its chats in one list, in time order), \
+                 with the same font size, timestamps, badges, platform tags, name colors, highlights, rows and deleted messages. \
+                 Change a setting here or open another tab and the overlay follows right away. The link never changes.",
+            )
+            .size(11.0)
+            .color(THEME.system),
+        );
+        ui.radio_value(&mut self.settings.overlay_same, false, "Own look (like ChatIS): size, font, shadow and fade set in the link");
+        if before != self.settings.overlay_same {
+            self.mark_dirty();
+        }
+        if self.settings.overlay_same {
+            ui.checkbox(&mut self.settings.overlay_transparent, "Transparent background (only the messages, over your game)");
         }
         ui.add_space(8.0);
         ui.label(egui::RichText::new("Link for the OBS browser source").strong());
@@ -1697,8 +1849,26 @@ impl App {
         if ui.button("Open preview in browser").clicked() {
             let _ = crate::platform::open_url(self.overlay_url(true));
         }
+        ui.label(
+            egui::RichText::new(
+                "One connection for both: the app reads every chat once (TikTok's page too) and shows it here and in OBS at the same time, \
+                 so the overlay adds no extra connections. Keep the app running while you stream; YouTube, Kick and TikTok reach the overlay through it.",
+            )
+            .size(11.0)
+            .color(THEME.system),
+        );
+        if self.settings.overlay_same {
+            ui.add_space(8.0);
+            let s = &mut self.settings;
+            ui.horizontal(|ui| {
+                ui.label("Port");
+                ui.add(egui::DragValue::new(&mut s.overlay_port).range(1024..=65535));
+                ui.label(egui::RichText::new("(after a change: restart the app)").size(11.0).color(THEME.system));
+            });
+            return;
+        }
         ui.add_space(10.0);
-        ui.label(egui::RichText::new("Look").strong());
+        ui.label(egui::RichText::new("Own look").strong());
         let s = &mut self.settings;
         let tab_names: Vec<String> = self.tabs.iter().map(Self::tab_title).collect();
         let current = usize::try_from(s.overlay_tab).ok().and_then(|i| tab_names.get(i).cloned()).unwrap_or_else(|| "All tabs".into());
@@ -1815,6 +1985,7 @@ impl App {
             ui.radio_value(&mut self.settings.tiktok_page, true, "2. TikTok's own LIVE page (no key): the app opens the page hidden and reads the chat from it");
             if before != self.settings.tiktok_page {
                 self.readers.retain(|s, _| s.platform != Platform::TikTok);
+                self.attention.retain(|s, _| s.platform != Platform::TikTok);
                 self.sync_sources();
                 self.settings.save();
             }
@@ -2043,6 +2214,7 @@ impl eframe::App for App {
             });
         }
         self.pump(ctx);
+        self.sync_overlay(ctx);
         self.wheel_zoom(ctx);
         self.poll_live(ctx);
         self.shortcuts(ctx);
@@ -2087,6 +2259,14 @@ impl eframe::App for App {
                 self.tiktok_pages.drain(&self.store, &self.tx);
                 if !want.is_empty() {
                     ctx.request_repaint_after(std::time::Duration::from_secs(15));
+                }
+            }
+            // Size and place are saved soon after every move or resize (not only on a clean exit), so an update,
+            // a shutdown or a crash never loses them (Kian 2026-12-14). Minimized and maximized are not saved.
+            if let Some(r) = self.hwnd.and_then(crate::platform::win::rect) {
+                if self.settings.window_rect_px != Some(r) && self.frames_drawn > 10 {
+                    self.settings.window_rect_px = Some(r);
+                    self.mark_dirty();
                 }
             }
             // Monitors can be unplugged or rearranged while the app runs.

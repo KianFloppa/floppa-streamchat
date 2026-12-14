@@ -1,12 +1,19 @@
-//! OBS chat overlay: a tiny local web server (127.0.0.1 only) that serves a transparent chat page
+//! OBS chat overlay: a tiny local web server (127.0.0.1 only) that serves a chat page
 //! for an OBS browser source and pushes every new message to it as Server-Sent Events.
 //!
-//! The page looks like ChatIS and reads the same link options:
+//! Two looks (0.4.7):
+//!  - Same as the app (the plain link http://localhost:17564/, the default): the page shows the tab that is open in
+//!    the app, with the app's own settings (font size, timestamps, badges, platform tags, name colors, highlights,
+//!    alternate rows, separators, deleted messages). The app sends its look as a "style" event whenever a setting
+//!    changes, and the recent messages again when another tab is opened, so the link never has to change.
+//!    A page that connects (OBS starting, a refresh) gets the look and the last messages right away.
+//!  - Own look (a link with options, like ChatIS):
 //!   http://localhost:17564/?fade=30&size=3&font=11&shadow=1
 //! fade = seconds until a message fades out (0 = never), size 1-3, font 1-12, shadow 0-3,
 //! plus tags=1 (TW/YT/KK/TT tags), badges=0 (hide badges), bots=0 (hide common bots).
 
 use crate::model::{Elem, Highlight, Kind, Message, Source};
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
@@ -18,10 +25,27 @@ const PAGE: &str = include_str!("overlay/index.html");
 const CSS: &str = include_str!("overlay/overlay.css");
 const JS: &str = include_str!("overlay/overlay.js");
 
+/// What a page that connects gets first: the look, and the last messages (and deletes) in order.
+#[derive(Default)]
+struct Shown {
+    style: Option<Arc<str>>,
+    recent: VecDeque<Arc<str>>,
+}
+const RECENT: usize = 300;
+
+type Clients = Arc<Mutex<(Vec<SyncSender<Arc<str>>>, Shown)>>;
+
 #[derive(Clone, Default)]
 pub struct Overlay {
-    clients: Arc<Mutex<Vec<SyncSender<Arc<str>>>>>,
+    clients: Clients,
     running: Arc<Mutex<Option<u16>>>,
+}
+
+/// How the app shows a message, so the overlay can show it the same way.
+pub struct Look<'a> {
+    pub ts_format: &'static str,
+    pub readable: bool,
+    pub colors: &'a HashMap<String, egui::Color32>,
 }
 
 impl Overlay {
@@ -52,38 +76,56 @@ impl Overlay {
     }
 
     pub fn viewers(&self) -> usize {
-        self.clients.lock().unwrap().len()
+        self.clients.lock().unwrap().0.len()
     }
 
-    fn broadcast(&self, data: String) {
-        let mut clients = self.clients.lock().unwrap();
-        if clients.is_empty() {
-            return;
-        }
+    /// Send to every page, and keep it for pages that connect later (`keep`).
+    fn broadcast(&self, data: String, keep: bool) {
+        let mut g = self.clients.lock().unwrap();
         let data: Arc<str> = Arc::from(data);
+        if keep {
+            g.1.recent.push_back(data.clone());
+            while g.1.recent.len() > RECENT {
+                g.1.recent.pop_front();
+            }
+        }
         // A page that stopped reading is dropped instead of blocking the chat.
-        clients.retain(|c| !matches!(c.try_send(data.clone()), Err(TrySendError::Disconnected(_))));
+        g.0.retain(|c| !matches!(c.try_send(data.clone()), Err(TrySendError::Disconnected(_))));
     }
 
-    pub fn message(&self, m: &Message) {
-        if self.clients.lock().unwrap().is_empty() {
-            return;
+    pub fn message(&self, m: &Message, look: &Look) {
+        if let Some(json) = message_json(m, look) {
+            self.broadcast(json, true);
         }
-        if let Some(json) = message_json(m) {
-            self.broadcast(json);
+    }
+
+    /// The app's look changed (or the overlay switched looks): every page redraws with it.
+    pub fn set_style(&self, json: String) {
+        self.clients.lock().unwrap().1.style = Some(Arc::from(json.as_str()));
+        self.broadcast(json, false);
+    }
+
+    /// Another tab is shown: the pages start over with its last messages (oldest first).
+    pub fn reset(&self, msgs: &[&Message], look: &Look) {
+        {
+            self.clients.lock().unwrap().1.recent.clear();
+        }
+        self.broadcast(serde_json::json!({"reset": 1}).to_string(), true);
+        for m in msgs.iter().rev().take(150).rev() {
+            self.message(m, look);
         }
     }
 
     pub fn delete(&self, source: &Source, server_id: &str) {
-        self.broadcast(serde_json::json!({"del": server_id, "src": source_key(source)}).to_string());
+        self.broadcast(serde_json::json!({"del": server_id, "src": source_key(source)}).to_string(), true);
     }
 
     pub fn clear_user(&self, source: &Source, user_id: &str) {
-        self.broadcast(serde_json::json!({"clearUser": user_id, "src": source_key(source)}).to_string());
+        self.broadcast(serde_json::json!({"clearUser": user_id, "src": source_key(source)}).to_string(), true);
     }
 
     pub fn clear(&self, source: &Source) {
-        self.broadcast(serde_json::json!({"clear": source_key(source)}).to_string());
+        self.broadcast(serde_json::json!({"clear": source_key(source)}).to_string(), true);
     }
 }
 
@@ -95,21 +137,25 @@ fn hex(c: egui::Color32) -> String {
     format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
 }
 
-fn message_json(m: &Message) -> Option<String> {
+fn message_json(m: &Message, look: &Look) -> Option<String> {
     use serde_json::json;
     if m.kind == Kind::System && m.system_text.is_none() && m.display_name.is_empty() {
         // connection notices etc. stay in the app
         return None;
     }
+    let theme = &crate::layout::THEME;
+    let fix = |c: egui::Color32| if look.readable { crate::model::readable(c, theme.bg) } else { c };
     let mut parts = Vec::new();
     for e in &m.elems {
         parts.push(match e {
-            Elem::Text(t) | Elem::Colored(t, _) => json!({"t": t}),
-            Elem::Link { text, .. } => json!({"t": text}),
-            Elem::Mention { text, .. } => json!({"t": text, "m": 1}),
+            Elem::Text(t) => json!({"t": t}),
+            Elem::Colored(t, c) => json!({"t": t, "c": hex(fix(*c))}),
+            Elem::Link { text, .. } => json!({"t": text, "l": 1}),
+            Elem::Mention { text, login } => json!({"t": text, "m": 1, "c": look.colors.get(login).map(|c| hex(fix(*c)))}),
             Elem::Emote(e) => json!({
                 "e": &*e.url, "n": e.name, "z": e.zero_width as u8,
                 "w": e.size.map(|s| s.x).unwrap_or(0.0), "h": e.size.map(|s| s.y).unwrap_or(0.0),
+                "s": e.scale, "emoji": (e.provider == "Emoji") as u8,
             }),
             Elem::Glue => json!({"g": 1}),
         });
@@ -123,6 +169,22 @@ fn message_json(m: &Message) -> Option<String> {
         })
         .collect();
     let me = m.elems.iter().any(|e| matches!(e, Elem::Colored(..)));
+    // the row's background and the bar on its left, as the app paints them (layout.rs, paint)
+    let (hl, bar) = match m.highlight {
+        Highlight::Mention => (Some(theme.mention_bg), Some(egui::Color32::from_rgb(0xE0, 0x40, 0x40))),
+        Highlight::FirstMessage => (Some(theme.first_bg), None),
+        Highlight::Redeemed => (Some(theme.redeem_bg), Some(egui::Color32::from_rgb(0x91, 0x46, 0xFF))),
+        Highlight::Notice => (Some(theme.notice_bg), Some(egui::Color32::from_rgb(0x91, 0x46, 0xFF))),
+        Highlight::Paid(c) => (Some(egui::Color32::from_rgb(c.r() / 3, c.g() / 3, c.b() / 3)), Some(c)),
+        Highlight::None => (None, None),
+    };
+    let reply = m.reply.as_ref().map(|(name, body)| {
+        let mut b: String = body.chars().take(90).collect();
+        if body.chars().count() > 90 {
+            b.push_str("...");
+        }
+        format!("Replying to @{name}: {b}")
+    });
     Some(
         json!({
             "id": m.server_id,
@@ -134,17 +196,26 @@ fn message_json(m: &Message) -> Option<String> {
             "uid": m.user_id,
             "name": m.display_name,
             "color": hex(m.color),
+            "mcolor": hex(fix(m.color)),
             "badges": badges,
             "parts": parts,
             "me": me,
+            "action": m.kind == Kind::Action,
+            "system": m.kind == Kind::System,
             "sys": m.system_text,
+            "paid": matches!(m.highlight, Highlight::Paid(_)),
             "notice": matches!(m.highlight, Highlight::Notice | Highlight::Paid(_)),
+            "ts": m.time.format(look.ts_format).to_string(),
+            "hl": hl.map(hex),
+            "bar": bar.map(hex),
+            "reply": reply,
+            "deleted": m.is_deleted(),
         })
         .to_string(),
     )
 }
 
-fn serve(stream: TcpStream, clients: Arc<Mutex<Vec<SyncSender<Arc<str>>>>>) {
+fn serve(stream: TcpStream, clients: Clients) {
     stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
     let mut reader = BufReader::new(match stream.try_clone() {
         Ok(s) => s,
@@ -169,8 +240,18 @@ fn serve(stream: TcpStream, clients: Arc<Mutex<Vec<SyncSender<Arc<str>>>>>) {
     let mut out = stream;
     match route {
         "/events" => {
-            let (tx, rx) = sync_channel::<Arc<str>>(512);
-            clients.lock().unwrap().push(tx);
+            let (tx, rx) = sync_channel::<Arc<str>>(RECENT + 512);
+            {
+                // the look and the last messages first, then everything new (one lock: nothing is missed or doubled)
+                let mut g = clients.lock().unwrap();
+                if let Some(st) = &g.1.style {
+                    let _ = tx.try_send(st.clone());
+                }
+                for d in &g.1.recent {
+                    let _ = tx.try_send(d.clone());
+                }
+                g.0.push(tx);
+            }
             events(out, rx);
         }
         "/" | "/index.html" => file(&mut out, "text/html; charset=utf-8", PAGE),

@@ -55,6 +55,14 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.4.7 (2026-12-14)
+- A chat that is not connected says so: its tag in the header is dimmed and outlined, a note above the chat says what is missing, with a button that fixes it (TikTok without a key: **Connect without a key** starts TikTok's own page in the background; a TikTok login or check: **Show the TikTok page**, which hides again by itself once the chat is there; a refused key: **Open Settings, Accounts**). A short note pops up once, and the split menu has **Connect ...** too.
+- A TikTok chat that shows offline while the other chats of the split are live gets a note too (it may want a login or a check), with **Hide**.
+- The split menu is never cut off at the bottom of the window: it scrolls when the window is short, and only offers the moves and merges that are possible.
+- The OBS overlay looks exactly like the app now (**Same as the app**, the new default, plain link `http://localhost:17564/`): it shows the tab that is open in the app, all its chats in one list, with the app's font size, timestamps, badges, platform tags, name colors, highlights, rows and deleted messages, in real pixels like the window. Changing a setting or opening another tab updates the overlay right away; the link never changes. When OBS starts or refreshes, the overlay gets the last messages at once. Option: transparent background. The ChatIS-style look with link options stays as **Own look**.
+- One connection for both: the app reads each chat once and feeds the window and the overlay from it (TikTok's page too).
+- Window size and place are saved right after every move or resize (before, only on a clean exit, so an update or shutdown could lose them). The window is only moved back to the main screen when its title bar is on no monitor at all; partly off an edge or across two monitors stays as it is.
+
 ### 0.4.6 (2026-12-14)
 - TikTok viewers with option 2 too (read from the page), counted in the split's viewers and the total.
 - A name that is the same on several platforms shows once: **[TW][YT][TT] kianfloppa**, also in tab titles.

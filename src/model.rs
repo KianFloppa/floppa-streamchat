@@ -232,6 +232,8 @@ pub enum Event {
     Status { source: Source, text: String, live: bool },
     /// Current viewer count of a live source (None = offline / unknown).
     Viewers { source: Source, viewers: Option<u64> },
+    /// A chat that is not connected and needs the user (Some: what to tell them and what fixes it), or that is fine again (None).
+    Attention { source: Source, need: Option<(String, Fix)> },
     /// The update was downloaded and checked in the background: "Restart now" can swap it in.
     UpdateReady(String),
     /// What the logged-in Twitch user is in a channel (for sending + mod buttons).
@@ -246,6 +248,17 @@ pub enum Event {
     UpdateAvailable(crate::update::UpdateInfo, bool),
     /// Twitch live status (login -> title, viewers, game), needs login.
     Live(std::collections::HashMap<String, (String, u64, String)>),
+}
+
+/// What fixes a chat that is not connected (the button next to the notice above the chat).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fix {
+    /// TikTok without a key: switch to option 2 (TikTok's own page, read in the background).
+    UseTikTokPage,
+    /// TikTok's page asks for a login or a check: show it over the chat.
+    ShowTikTokPage,
+    /// Something in Settings, Accounts (a key).
+    OpenAccounts,
 }
 
 /// Twitch's default colors for users who never picked one.
