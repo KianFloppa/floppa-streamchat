@@ -71,6 +71,10 @@ enum ApiError {
     Token(String),
     /// Too many requests (Graph API error 4, 17, 32, 613): wait a while.
     Slow,
+    /// Instagram refuses this request for this kind of token or app (Graph API error 3 or 100), so asking again
+    /// soon won't help. Meta documents live_media with the Facebook Login host, its IG User page lists it for
+    /// Instagram Login too; if a real broadcast ever answers this, the message says so plainly.
+    Unsupported(String),
     Other(String),
 }
 
@@ -83,6 +87,7 @@ fn classify(status: u16, body: &str) -> Result<Value, ApiError> {
         return Err(match code {
             4 | 17 | 32 | 613 => ApiError::Slow,
             10 | 190 | 200 => ApiError::Token(msg),
+            3 | 100 => ApiError::Unsupported(msg),
             _ => ApiError::Other(msg),
         });
     }
@@ -189,6 +194,13 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
                 }
                 continue;
             }
+            Err(ApiError::Unsupported(e)) => {
+                status(format!("Not connected: Instagram refused the account request ({e}). Trying again in 10 minutes."), false);
+                if sleep_unless(&stop, Duration::from_secs(600)) {
+                    return;
+                }
+                continue;
+            }
             Err(ApiError::Other(e)) => {
                 status(format!("Could not reach Instagram ({e}). Retrying in {backoff}s."), false);
                 if sleep_unless(&stop, Duration::from_secs(backoff)) {
@@ -261,6 +273,13 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
                         return;
                     }
                 }
+                Err(ApiError::Unsupported(e)) => {
+                    crate::log::log(format!("instagram: live_media refused: {e}"));
+                    status(format!("Not connected: Instagram doesn't give live comments to this token ({e}). Trying again in 10 minutes."), false);
+                    if sleep_unless(&stop, Duration::from_secs(600)) {
+                        return;
+                    }
+                }
                 Err(ApiError::Other(e)) => {
                     status(format!("Could not reach Instagram ({e}). Retrying in {backoff}s."), !live_id.is_empty());
                     if sleep_unless(&stop, Duration::from_secs(backoff)) {
@@ -283,6 +302,10 @@ mod tests {
         assert_eq!(classify(400, r#"{"error":{"message":"bad token","code":190}}"#), Err(ApiError::Token("bad token".into())));
         assert_eq!(classify(400, r#"{"error":{"message":"slow","code":4}}"#), Err(ApiError::Slow));
         assert_eq!(classify(500, "not json"), Err(ApiError::Other("HTTP 500".into())));
+        assert_eq!(
+            classify(400, r#"{"error":{"message":"Unsupported get request","code":100}}"#),
+            Err(ApiError::Unsupported("Unsupported get request".into()))
+        );
         assert!(classify(200, r#"{"data":[]}"#).is_ok());
     }
 

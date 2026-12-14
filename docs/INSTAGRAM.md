@@ -34,7 +34,7 @@ added in step 4 (Meta calls this Standard Access).
 | Am I live | `GET /{user-id}/live_media?fields=id,comments{...}`: empty when not live |
 | Comments | from the same request, every 4 s while live, every 30 s when not live |
 | Token | lasts 60 days; renewed with `GET /refresh_access_token?grant_type=ig_refresh_token` once it is 7 days old |
-| Errors | token errors (190, 10, 200) show "Not connected" above the chat with a button that opens Settings, Instagram Live; rate limits (4, 17, 32, 613) slow down |
+| Errors | not allowed for this token (3, 100): says so and tries again in 10 minutes; token errors (190, 10, 200) show "Not connected" above the chat with a button that opens Settings, Instagram Live; rate limits (4, 17, 32, 613) slow down |
 
 Read-only: the app never comments, deletes or moderates on Instagram.
 
@@ -50,4 +50,8 @@ Settings), sets the server and key of the Aitum output named in the field (defau
 - "Not connected: Instagram refused the token" or "needs an Instagram access token": paste a new token (step 5). Tokens end after 60 days of not using the app.
 - No comments while live: Live Producer broadcasts only show up in the API while they are on air; comments can
   take a few seconds.
+- "Instagram doesn't give live comments to this token": Meta's `live_media` page shows only the Facebook Login
+  host (`graph.facebook.com`), while its IG User page lists `live_media` for both login types. If a real broadcast
+  gives this message, the next step is the Facebook Login way (a Facebook Page linked to the Instagram account).
+  Not tested with a real broadcast yet (2026-12-14).
 - The Meta app's pages move sometimes. Checked 2026-12-14.
