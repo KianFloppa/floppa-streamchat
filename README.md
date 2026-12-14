@@ -55,6 +55,11 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.4.12 (2026-12-14)
+- Fix: TikTok chat with the Euler key showed names with empty messages. Euler names the text "comment"; only "content" was read. Gifts and viewer counts read TikTok's own field names too now ("giftDetails", "viewerCount"), and the first message of each kind is written to the log with its fields, so a format change is easy to spot.
+- Switching TikTok between the Euler key and TikTok's page says so in every TikTok chat ("switched to your Euler Stream key. TikTok's page is closed.") and closes the old way completely: its reader stops, the hidden page and its WebView2 close, and its old status and viewers are dropped.
+- The viewers tooltip says "live" for a live chat without a count yet, and "not connected" for one that needs you, instead of "offline".
+
 ### 0.4.11 (2026-12-14)
 - Viewers color-coded: every live chat shows its own viewer count in its platform's color right next to its tag ([TW] 2 [YT] 3 [TT] 2), the total at the end. The tooltip lists each chat on its own colored line with its viewers and its title or status.
 - TikTok gifts with option 2 (TikTok's page) show in the chat, highlighted in TikTok pink: "Name sent Rose x5". A gift streak shows once, with its final count, 3 seconds after it stops. (TikTok gives gift rows no marker of their own, so rows with a gift picture, "x5" or "sent" count as gifts.)

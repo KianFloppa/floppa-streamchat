@@ -684,7 +684,15 @@ impl Split {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     ui.label(egui::RichText::new(format!(" {} ", s.platform.tag())).strong().size(11.0).color(s.platform.tag_text()).background_color(s.platform.color()));
                     let n = sh.viewers.get(s).copied();
-                    ui.label(egui::RichText::new(n.map(viewers_text).unwrap_or_else(|| "offline".into())).strong().color(if n.is_some() { s.platform.text_color() } else { THEME.system }));
+                    // live without a count yet says "live", not "offline" (Kian 2026-12-14)
+                    let live = sh.statuses.get(s).is_some_and(|st| st.1) || (s.platform == Platform::Twitch && sh.live.contains_key(&s.name));
+                    let (text, color) = match n {
+                        Some(n) => (viewers_text(n), s.platform.text_color()),
+                        None if sh.attention.contains_key(s) => ("not connected".to_string(), Color32::from_rgb(0xF0, 0xA0, 0x20)),
+                        None if live => ("live".to_string(), s.platform.text_color()),
+                        None => ("offline".to_string(), THEME.system),
+                    };
+                    ui.label(egui::RichText::new(text).strong().color(color));
                     ui.label(egui::RichText::new(s.label()).color(THEME.text));
                 });
                 let (status, _) = sh.statuses.get(s).cloned().unwrap_or_default();

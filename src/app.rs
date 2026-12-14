@@ -377,15 +377,43 @@ impl App {
         }
     }
 
+    /// TikTok switched between the Euler key and TikTok's own page: the old way is closed completely (its reader
+    /// thread stops; the hidden page and its WebView2 are closed on the next frame, so nothing keeps running in the
+    /// background), its old status and viewers are dropped, and every TikTok chat says what happened.
+    fn tiktok_switched(&mut self) {
+        self.readers.retain(|s, _| s.platform != Platform::TikTok);
+        self.attention.retain(|s, _| s.platform != Platform::TikTok);
+        self.statuses.retain(|s, _| s.platform != Platform::TikTok);
+        self.viewers.retain(|s, _| s.platform != Platform::TikTok);
+        let page = cfg!(windows) && self.settings.tiktok_page;
+        let mut done: Vec<Source> = Vec::new();
+        for t in &self.tabs {
+            for sp in &t.splits {
+                for s in sp.sources.iter().filter(|s| s.platform == Platform::TikTok) {
+                    if !done.contains(s) {
+                        done.push(s.clone());
+                    }
+                }
+            }
+        }
+        for s in done {
+            let text = if page {
+                format!("TikTok @{}: switched to TikTok's own page (no key). The Euler Stream connection is closed.", s.name)
+            } else {
+                format!("TikTok @{}: switched to your Euler Stream key. TikTok's page is closed.", s.name)
+            };
+            let _ = self.tx.send(Event::Message(Arc::new(crate::model::Message::system(s, text))));
+        }
+        self.sync_sources();
+        self.settings.save();
+    }
+
     /// The button next to a "not connected" notice.
     fn fix(&mut self, ctx: &egui::Context, source: &Source, fix: Fix) {
         match fix {
             Fix::UseTikTokPage => {
                 self.settings.tiktok_page = true;
-                self.readers.retain(|s, _| s.platform != Platform::TikTok);
-                self.attention.retain(|s, _| s.platform != Platform::TikTok);
-                self.sync_sources();
-                self.settings.save();
+                self.tiktok_switched();
                 self.toast(ctx, format!("Connecting TikTok {} through TikTok's own page (in the background)...", source.label()));
             }
             Fix::ShowTikTokPage => {
@@ -2008,10 +2036,7 @@ impl App {
             ui.radio_value(&mut self.settings.tiktok_page, false, "1. Euler Stream key (recommended): reliable, needs a free account at eulerstream.com");
             ui.radio_value(&mut self.settings.tiktok_page, true, "2. TikTok's own LIVE page (no key): the app opens the page hidden and reads the chat from it");
             if before != self.settings.tiktok_page {
-                self.readers.retain(|s, _| s.platform != Platform::TikTok);
-                self.attention.retain(|s, _| s.platform != Platform::TikTok);
-                self.sync_sources();
-                self.settings.save();
+                self.tiktok_switched();
             }
             if self.settings.tiktok_page {
                 ui.label(

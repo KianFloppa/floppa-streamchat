@@ -1,11 +1,11 @@
 {
-  "version": "0.4.11",
-  "sha256": "05a659235adb8e47c3430e5da14b15b9960ecd41e516017d137cf4109f2e18f2",
+  "version": "0.4.12",
+  "sha256": "3b216813564e608a6addbc5469a90acfdab1e40b921981f8c945a12455f2931a",
   "file": "FloppaStreamChat.exe",
-  "notes": "Viewers color-coded per platform next to each tag (total at the end, colored tooltip), and TikTok gifts show in the chat with option 2 too.",
+  "notes": "TikTok with the Euler key shows its messages again (they were empty), switching between the key and TikTok's page says so and closes the old way completely, and the viewers tooltip says live instead of offline.",
   "date": "2026-12-14",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "ad7a9c0c8a69008170752be63eec44e2c84eb3a8c76b53bdc47225d79c3ce83f"
+    "sha256": "dba6d2674c24b4e6280091cce024167a706920cc0b5651045f8cf8680a1261bc"
   }
 }

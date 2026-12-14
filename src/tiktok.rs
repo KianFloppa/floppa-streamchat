@@ -246,7 +246,9 @@ fn chat(source: &Source, store: &Store, d: &Value) -> Message {
     msg.server_id = s(&d["common"]["msgId"]);
     user_fields(&mut msg, &d["user"]);
     msg.badges = badges(&d["user"], &d["userIdentity"]);
-    let content = d["content"].as_str().unwrap_or_default();
+    // Euler's JSON names the text "comment" (TikTok's own field name); older docs and other tools say "content"
+    // (0.4.12: only "content" was read, so Euler chat showed names with empty messages, Kian 2026-12-14)
+    let content = ["comment", "content", "text"].iter().find_map(|k| d[*k].as_str().filter(|t| !t.is_empty())).unwrap_or_default();
     // Subscriber emotes come as images inserted at a character index.
     let mut emotes: Vec<(usize, Emote)> = d["emotes"]
         .as_array()
@@ -342,17 +344,30 @@ fn handle(kind: &str, d: &Value, source: &Source, store: &Store, events: &Sender
         let n = u["nickname"].as_str().unwrap_or_default();
         if n.is_empty() { u["displayId"].as_str().unwrap_or("Someone").to_string() } else { n.to_string() }
     };
+    {
+        use std::sync::{Mutex, OnceLock};
+        static SEEN: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+        let first = SEEN.get_or_init(|| Mutex::new(Default::default())).lock().map(|mut x| x.insert(kind.to_string())).unwrap_or(false);
+        if first {
+            let keys: Vec<&str> = d.as_object().map(|o| o.keys().map(|k| k.as_str()).collect()).unwrap_or_default();
+            crate::log::log(format!("tiktok euler: first {kind}, fields {}", keys.join(", ")));
+        }
+    }
     match kind.trim_start_matches("Webcast") {
         "ChatMessage" => send(chat(source, store, d)),
         "GiftMessage" => {
-            let gift = &d["gift"];
+            // the gift's details: "gift" (older format) or "giftDetails" / "extendedGiftInfo" (TikTok's own names)
+            let gift = if d["gift"].is_object() { &d["gift"] } else if d["giftDetails"].is_object() { &d["giftDetails"] } else { &d["extendedGiftInfo"] };
+            let num = |v: &Value| v.as_u64().or_else(|| v.as_str().and_then(|x| x.parse().ok()));
+            let gtype = num(&gift["type"]).or_else(|| num(&gift["giftType"]));
+            let end = num(&d["repeatEnd"]).unwrap_or(0) != 0 || d["repeatEnd"] == Value::Bool(true);
             // Streak gifts send one message per step; show only the final one.
-            if gift["type"].as_u64() == Some(1) && d["repeatEnd"].as_u64().unwrap_or(0) == 0 && d["repeatEnd"] != Value::Bool(true) {
+            if gtype == Some(1) && !end {
                 return;
             }
             let count = s(&d["repeatCount"]).parse::<u64>().unwrap_or(1).max(1);
-            let gname = gift["name"].as_str().unwrap_or("a gift");
-            let diamonds = gift["diamondCount"].as_u64().unwrap_or(0) * count;
+            let gname = ["name", "giftName"].iter().find_map(|k| gift[*k].as_str().filter(|t| !t.is_empty())).unwrap_or("a gift");
+            let diamonds = num(&gift["diamondCount"]).unwrap_or(0) * count;
             let mut text = format!("{} sent {gname}", name(&d["user"]));
             if count > 1 {
                 text.push_str(&format!(" x{count}"));
@@ -361,7 +376,8 @@ fn handle(kind: &str, d: &Value, source: &Source, store: &Store, events: &Sender
                 text.push_str(&format!(" ({diamonds} diamonds)"));
             }
             let mut m = notice(source, &d["user"], text);
-            if let Some(url) = first_url(&gift["image"]) {
+            let pic = gift["giftImage"]["giftPictureUrl"].as_str().filter(|u| u.starts_with("https://")).map(Arc::from);
+            if let Some(url) = first_url(&gift["image"]).or(pic) {
                 m.elems.push(Elem::Emote(Emote { name: gname.into(), url, size: Some(egui::vec2(28.0, 28.0)), scale: 1.0, zero_width: false, provider: "TikTok gift" }));
             }
             send(m);
@@ -385,7 +401,8 @@ fn handle(kind: &str, d: &Value, source: &Source, store: &Store, events: &Sender
             }
         }
         "RoomUserSeqMessage" => {
-            let viewers = s(&d["total"]);
+            // viewers right now: "total" (TikTok's name) or "viewerCount"; never "totalUser" (everyone who came by)
+            let viewers = ["total", "viewerCount", "onlineUserForAnchor"].iter().map(|k| s(&d[*k])).find(|v| !v.is_empty() && v != "0").unwrap_or_default();
             if !viewers.is_empty() && viewers != "0" {
                 status(format!("Live: {viewers} {}", if viewers == "1" { "viewer" } else { "viewers" }), true);
                 if let Ok(n) = viewers.parse() {
@@ -448,7 +465,7 @@ mod tests {
                 "user": {"id": "123", "displayId": "floppa_fan", "nickname": "Floppa Fan",
                          "badgeList": [{"image": {"image": {"urlList": ["https://p16.tiktokcdn.com/badge.png"]}}, "text": {"defaultPattern": "Level 12"}}]},
                 "userIdentity": {"isModeratorOfAnchor": true},
-                "content": "hello world",
+                "comment": "hello world",
                 "emotes": [{"index": "5", "emote": {"emoteId": "1", "image": {"urlList": ["https://p16.tiktokcdn.com/e.webp"]}}}]
             }},
             {"type": "WebcastGiftMessage", "data": {"user": {"displayId": "rich", "nickname": "Rich"}, "repeatCount": "3", "repeatEnd": 1,
