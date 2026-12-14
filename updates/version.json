@@ -1,11 +1,11 @@
 {
-  "version": "0.4.12",
-  "sha256": "3b216813564e608a6addbc5469a90acfdab1e40b921981f8c945a12455f2931a",
+  "version": "0.5.0",
+  "sha256": "021b629084c1fda74ee815844bcebd192a579de9733c2282c7ec7be16bcb7ac6",
   "file": "FloppaStreamChat.exe",
-  "notes": "TikTok with the Euler key shows its messages again (they were empty), switching between the key and TikTok's page says so and closes the old way completely, and the viewers tooltip says live instead of offline.",
+  "notes": "Instagram Live: Settings, Instagram Live starts Floppa Studio's Instagram output with the stream key from Live Producer (Go live, Stop), and your Instagram comments show in the chat with an IG tag, read through Instagram's official API with a token from your own Meta app.",
   "date": "2026-12-14",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "dba6d2674c24b4e6280091cce024167a706920cc0b5651045f8cf8680a1261bc"
+    "sha256": "7272ae7dec0d5fac30229bc0cd8dd53d87af61ee493d1418a6d02cbcf4424bdc"
   }
 }

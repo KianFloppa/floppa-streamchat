@@ -56,6 +56,11 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.0 (2026-12-14)
+- **Instagram Live** (Windows and Linux): new Settings page **Instagram Live**. Paste the stream URL and key from Instagram's Live Producer and press **Go live**: the app logs in to Floppa Studio's obs-websocket, sets them on its Instagram output (Aitum's `set_output_target`) and starts it; **Stop** stops it. The key is not saved (it changes every broadcast).
+- Instagram comments in the chat: add your account in Change channels (field **Instagram Live**, `IG` tag, pink). They are read through Instagram's official API with an access token from your own Meta app (pasted on the same page; renewed by the app after 7 days). Setup: [docs/INSTAGRAM.md](docs/INSTAGRAM.md). Not yet tested with a real broadcast; if Instagram refuses live comments for this token type, the chat says so plainly.
+- Small obs-websocket 5 client (login with password, vendor requests), tested against a fake server.
+
 ### 0.4.12 (2026-12-14)
 - Fix: TikTok chat with the Euler key showed names with empty messages. Euler names the text "comment"; only "content" was read. Gifts and viewer counts read TikTok's own field names too now ("giftDetails", "viewerCount"), and the first message of each kind is written to the log with its fields, so a format change is easy to spot.
 - Switching TikTok between the Euler key and TikTok's page says so in every TikTok chat ("switched to your Euler Stream key. TikTok's page is closed.") and closes the old way completely: its reader stops, the hidden page and its WebView2 close, and its old status and viewers are dropped.

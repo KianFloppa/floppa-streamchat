@@ -17,7 +17,7 @@ use std::time::Duration;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BASE: &str = "https://floppastreamchat.pages.dev";
 /// Shown once after the app updated itself.
-pub const WHATS_NEW: &str = "TikTok with the Euler key shows the messages again (they were empty), switching TikTok's way of reading says so and closes the old one, and the viewers tooltip no longer says offline for a live chat.";
+pub const WHATS_NEW: &str = "Instagram Live: Settings, Instagram Live starts Floppa Studio's Instagram output with the key from Live Producer, and your Instagram comments show in the chat with a token from your own Meta app.";
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct UpdateInfo {

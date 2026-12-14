@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.0",
+  "date": "2026-12-14",
+  "notes": "Instagram Live: Settings, Instagram Live starts Floppa Studio's Instagram output with the stream key from Live Producer (Go live, Stop), and your Instagram comments show in the chat with an IG tag, read through Instagram's official API with a token from your own Meta app."
+ },
+ {
   "version": "0.4.12",
   "date": "2026-12-14",
   "notes": "TikTok with the Euler key shows its messages again (they were empty), switching between the key and TikTok's page says so and closes the old way completely, and the viewers tooltip says live instead of offline."
