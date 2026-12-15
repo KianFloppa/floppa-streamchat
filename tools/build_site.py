@@ -26,6 +26,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "updates"
 SRC = ROOT / "tools" / "site"
 HOST = "https://floppastreamchat.pages.dev"
+STUDIO = "https://floppastudio.pages.dev"   # Kian's streaming app, linked both ways
 GITHUB = "https://github.com/KianFloppa/floppa-streamchat"
 PATREON = "https://www.patreon.com/c/kianfloppa"
 IMPRINT = "https://mein.online-impressum.de/kianfloppa/"
@@ -85,7 +86,7 @@ def header(path):
 
 
 FOOTER = f"""<footer class="foot"><div class="wrap">
-<div id="kf-footer" data-by="Made by" data-links="Legal imprint|{IMPRINT};Privacy|/privacy/;Terms|/legal/;Source code|{GITHUB}" data-note="Only official download: floppastreamchat.pages.dev. Not affiliated with Twitch, YouTube, Kick or TikTok."></div>
+<div id="kf-footer" data-by="Made by" data-links="Legal imprint|{IMPRINT};Privacy|/privacy/;Terms|/legal/;Floppa Studio|{STUDIO};Source code|{GITHUB}" data-note="Only official download: floppastreamchat.pages.dev. Not affiliated with Twitch, YouTube, Kick or TikTok."></div>
 </div></footer>
 <script src="/assets/kf-footer.js?v={asset_v('kf-footer.js')}" defer></script>"""   # 2026-12-14 (Kian): the short shared footer; the other sites are one click away through @KianFloppa
 
@@ -309,7 +310,7 @@ def features():
 <li><b>YouTube extras</b><span>Super Chats and Super Stickers with their color and amount, new members, gifted memberships, member badges, moderator and owner tags, and channel emojis.</span></li>
 <li><b>Kick chat</b><span>Add a Kick channel by name or link. No login needed. Kick emotes, 7TV emotes, subscriber and moderator badges, name colors, replies, subs, gifted subs and hosts. Deleted messages and bans are shown like on Twitch. Read-only.</span></li>
 <li><b>TikTok LIVE chat</b><span>Add a TikTok user as @name. Comments with their emotes and badges, gifts with their diamond value (one line per gift streak), subscriptions, follows and the viewer count. TikTok has no public chat access, so it is read through Euler Stream with your own free key (Settings, Accounts). Read-only.</span></li>
-<li id="instagram"><b>Instagram Live (Windows and Linux)</b><span>Comments of your own Instagram Live, through Instagram's official API with an access token from your own free Meta app (Settings, Instagram Live; the token renews itself while you use the app). The same page starts your stream: paste the stream URL and key from Instagram's Live Producer, press Go live, and Floppa Studio's Instagram output starts. Read-only. Setup guide: <a href="https://github.com/KianFloppa/floppa-streamchat/blob/main/docs/INSTAGRAM.md" rel="noopener">docs/INSTAGRAM.md</a>.</span></li>
+<li id="instagram"><b>Instagram Live (Windows and Linux)</b><span>Comments of your own Instagram Live, through Instagram's official API with an access token from your own free Meta app (Settings, Instagram Live; the token renews itself while you use the app). The same page starts your stream: paste the stream URL and key from Instagram's Live Producer, press Go live, and <a href="{STUDIO}" rel="noopener">Floppa Studio</a>'s Instagram output starts. Read-only. Setup guide: <a href="https://github.com/KianFloppa/floppa-streamchat/blob/main/docs/INSTAGRAM.md" rel="noopener">docs/INSTAGRAM.md</a>.</span></li>
 <li><b>Twitch without logging in</b><span>Join any channel anonymously. The last 200 messages load when you open a channel, so a split never starts empty.</span></li>
 </ul>
 <h2 class="sub" id="emotes">Emotes and looks</h2>
@@ -337,6 +338,7 @@ def features():
 <li><b>Every platform on stream</b><span>The app runs a transparent chat page on your own PC. Add it to OBS as a Browser source and your viewers see Twitch, YouTube, Kick and TikTok chat together, with emotes, badges and optional TW, YT, KK and TT tags.</span></li>
 <li><b>ChatIS look</b><span>Bold text, a soft shadow, messages that fade out after a set time. Size, font and shadow use the same link options as ChatIS, so a link like <code>?fade=30&amp;size=3&amp;font=11&amp;shadow=1</code> looks the same.</span></li>
 <li><b>Set up in Settings</b><span>Pick the look and which tab's chats to show, then copy the link. Deleted messages and timeouts disappear from the overlay too. Common bots can be hidden.</span></li>
+<li><b>Made for Floppa Studio</b><span>Works in any streaming app with a Browser source. <a href="{STUDIO}" rel="noopener">Floppa Studio</a>, the lean streaming app built from OBS Studio, has no chat of its own and leaves that to StreamChat, and it starts Instagram Live straight from StreamChat.</span></li>
 </ul>
 <h2 class="sub">Moderation</h2>
 <ul class="ticks">
