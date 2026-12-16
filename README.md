@@ -57,6 +57,9 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.8 (2026-12-16)
+- Tray menu: the app's own menu (src/traymenu.rs, native popup on its own thread) in Floppa Studio's look: true black, larger bold text, a highlight under the mouse, opens above the mouse inside the screen, closes on a click elsewhere or Escape. Same order and words as Floppa Studio's tray: Show Floppa StreamChat, Open / Get Floppa Studio, line, Check For Updates, Exit.
+
 ### 0.5.7 (2026-12-16)
 - Check for updates (About page, tray): "up to date" and "couldn't check" show a small overlay in the corner of the screen the mouse is on (src/toast.rs: native Win32 popup on its own thread, no focus, Floppa Studio's OLED look, Windows notification sound, fades out, click closes; works while the app is hidden in the tray) and the small popup in the chat too. An update keeps the update bar, with the update sound.
 

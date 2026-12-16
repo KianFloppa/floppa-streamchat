@@ -18,6 +18,7 @@ mod settings;
 mod split;
 mod toast;
 mod tray;
+mod traymenu;
 mod store;
 mod studio;
 mod twitch;
