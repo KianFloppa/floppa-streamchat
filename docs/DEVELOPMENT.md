@@ -88,6 +88,7 @@ Not tested on real hardware or with a real login yet (ask the owner for feedback
 
 Open ideas / to do:
 - Show in the right-click menu when a redemption is already completed or refunded (`store.resolved_redemptions` has it).
+- Dependabot alert (moderate): the `glib` crate (Linux GTK dependency) has a soundness bug fixed in 0.20; update the crate that pulls it in (`cargo tree -i glib`).
 - Upgrade GitHub actions to their Node 24 versions (checkout, upload/download-artifact warn about Node 20).
 - Google Search Console: request indexing for `/overlay/` and `/limitations/` (the quota was used up on 2026-12-13).
 
