@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.14",
+  "date": "2026-12-16",
+  "notes": "0.5.14: TikTok offline re-check stays quiet, Instagram log lines"
+ },
+ {
   "version": "0.5.13",
   "date": "2026-12-16",
   "notes": "0.5.13: Instagram login finds directly picked accounts, shows errors at once"
