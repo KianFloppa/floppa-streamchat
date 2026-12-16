@@ -1,15 +1,15 @@
 {
-  "version": "0.5.19",
-  "sha256": "c7c645f1ed5ae90565108187108ccd696b8016c67f710b639276c3253f6bd25a",
+  "version": "0.5.20",
+  "sha256": "8f4a8645f214d0ef94d0717d212e3917843cb91e30ba0168041bfbd4d40d2c90",
   "file": "FloppaStreamChat.exe",
-  "notes": "0.5.19: Settings page TikTok & Instagram; connector in Documents, Install in Chrome, self-updating extension 1.0.3; stuck Instagram live fixed",
+  "notes": "0.5.20: /img for Floppa Studio's native chat source",
   "date": "2026-12-16",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "04fa0b3492bc7a514100d0173f000cdfe78ac366a37ff780d9f9f433ee0bfe07"
+    "sha256": "e5ce2f4f2b2a29e6f02068f1cda906f82fe044dc192af4dd20565644d1ad1c0a"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "a0aa036f982448c7b06e214397821d1b73090e6d1798137f29d9899e3ea503b9"
+    "sha256": "c7b85b3602000bc77331e49985baa6f1190d8ab07a9969b2cbd2ce98b9acf7db"
   }
 }
