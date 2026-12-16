@@ -5,14 +5,19 @@
 //! extension listens there to what Instagram's own page asks for (viewers, joins, comments) and posts it here.
 //! No extra login, no extra window.
 //!
-//! This is a tiny listener on 127.0.0.1:17565 (this PC only) with one route, `POST /instagram`. It only takes
-//! requests with the header `X-Floppa-Connector` (a web page can't send that to another site without the server
-//! allowing it, and this one never does) and from no web page origin, and at most 256 KB.
+//! This is a tiny listener on 127.0.0.1:17565 (this PC only). `POST /instagram` only takes requests with the header
+//! `X-Floppa-Connector` (a web page can't send that to another site without the server allowing it, and this one
+//! never does) and from no web page origin, and at most 256 KB.
+//!
+//! `GET /alerts` is a stream (Server-Sent Events) of the alerts of the streamer's own channels (subs, gifts, raids,
+//! bits, follows, Super Chats, TikTok gifts...) for Floppa Studio's native "Stream alerts" source. Web pages are
+//! refused (Origin header), the source in Floppa Studio sends none.
 
 use crate::model::Event;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Sender, SyncSender, TrySendError, sync_channel};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 pub const PORT: u16 = 17565;
@@ -70,6 +75,45 @@ pub fn is_older(have: &str, bundled: &str) -> bool {
     !have.is_empty() && p(have) < p(bundled)
 }
 const MAX_BODY: usize = 256 * 1024;
+
+/// Everyone listening on /alerts (normally one: Floppa Studio's alerts source).
+fn listeners() -> &'static Mutex<Vec<SyncSender<String>>> {
+    static L: OnceLock<Mutex<Vec<SyncSender<String>>>> = OnceLock::new();
+    L.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Hands one alert (JSON) to everyone listening; a listener that is gone or stuck is dropped.
+pub fn alert(json: String) {
+    let mut l = listeners().lock().unwrap_or_else(|e| e.into_inner());
+    l.retain(|tx| !matches!(tx.try_send(json.clone()), Err(TrySendError::Disconnected(_))));
+}
+
+/// How many are listening (Floppa Studio's alerts sources), for the settings page.
+pub fn alert_listeners() -> usize {
+    listeners().lock().map(|l| l.len()).unwrap_or(0)
+}
+
+fn serve_alerts(mut s: TcpStream) {
+    let (tx, rx) = sync_channel::<String>(64);
+    if write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: keep-alive\r\n\r\n: hello\n\n").is_err() {
+        return;
+    }
+    let _ = s.flush();
+    s.set_read_timeout(None).ok();
+    listeners().lock().unwrap_or_else(|e| e.into_inner()).push(tx);
+    crate::log::log("connector: alerts listener connected");
+    loop {
+        let out = match rx.recv_timeout(Duration::from_secs(15)) {
+            Ok(j) => format!("data: {}\n\n", j.replace('\n', " ")),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => ": ping\n\n".to_string(),
+            Err(_) => return,
+        };
+        if s.write_all(out.as_bytes()).and_then(|_| s.flush()).is_err() {
+            crate::log::log("connector: alerts listener gone");
+            return;
+        }
+    }
+}
 
 /// Starts listening in the background. A port that is taken is logged and left alone.
 pub fn start(events: Sender<Event>, ctx: egui::Context) {
@@ -131,6 +175,15 @@ fn serve(stream: TcpStream, events: Sender<Event>, ctx: egui::Context) {
     }
     let mut parts = first.split_whitespace();
     let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    if method == "GET" && path == "/alerts" {
+        if web_origin {
+            reply(&stream, "403 Forbidden");
+            return;
+        }
+        drop(reader);
+        serve_alerts(stream);
+        return;
+    }
     if method != "POST" || path != "/instagram" {
         reply(&stream, "404 Not Found");
         return;

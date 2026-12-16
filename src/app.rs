@@ -122,6 +122,8 @@ pub struct App {
     ig_connector_heard: Option<std::time::Instant>,
     /// the version the running Chrome extension reports
     ig_connector_version: String,
+    /// the Instagram chat the connector's viewers belong to, while it sends (None: silent, viewers dropped)
+    ig_connector_live: Option<Source>,
     ig_connector_seen: std::collections::HashSet<String>,
     page: Page,
     /// Floppa Studio on the same PC: connects by itself and says hello (studio.rs)
@@ -243,6 +245,7 @@ impl App {
             tiktok_pages: crate::tiktok_page::Pages::new(),
             ig_connector_heard: None,
             ig_connector_version: String::new(),
+            ig_connector_live: None,
             ig_connector_seen: Default::default(),
             page: Page::Accounts,
             studio: crate::studio::Link::new(
@@ -508,11 +511,19 @@ impl App {
     // ------------------------------------------------------------ events
 
     fn pump(&mut self, ctx: &egui::Context) {
+        self.check_connector();
+        if self.ig_connector_live.is_some() {
+            // the 45 s silence check needs a frame now and then while nothing else happens
+            ctx.request_repaint_after(std::time::Duration::from_secs(5));
+        }
         let mut sound = false;
         let limit = self.settings.message_limit;
         while let Ok(ev) = self.rx.try_recv() {
             match ev {
-                Event::Activity(m) => self.push_activity(m),
+                Event::Activity(m) => {
+                    self.send_alert(&m);
+                    self.push_activity(m)
+                }
                 Event::Rewards(res) => {
                     if let Some(w) = &mut self.rewards {
                         w.loading = false;
@@ -548,6 +559,9 @@ impl App {
                 Event::Message(m) => {
                     if m.system_text.is_some() && !matches!(m.highlight, crate::model::Highlight::None | crate::model::Highlight::Mention | crate::model::Highlight::FirstMessage) {
                         self.push_activity(m.clone());
+                        if matches!(m.highlight, Highlight::Notice | Highlight::Paid(_)) {
+                            self.send_alert(&m);
+                        }
                     }
                     if self.settings.overlay_enabled && self.overlay_wants(&m.source) {
                         self.overlay.message(&m, &self.overlay_look());
@@ -1666,6 +1680,92 @@ impl App {
         }
     }
 
+    /// An alert of one of your own channels (subs, gifts, raids, bits, follows, Super Chats, TikTok gifts) to Floppa
+    /// Studio's native "Stream alerts" source (connector.rs, GET /alerts). Your own channels: the ones named like your
+    /// Twitch login (the "YOUR CHANNEL" group, e.g. kianfloppa on Twitch, YouTube, Kick, TikTok, Instagram).
+    fn send_alert(&self, m: &crate::model::Message) {
+        if cfg!(target_os = "android") || crate::connector::alert_listeners() == 0 {
+            return;
+        }
+        if matches!(m.action, Some(crate::model::MsgAction::Automod { .. })) {
+            return;
+        }
+        let Some(me) = self.settings.account.as_ref().map(|a| a.login.to_lowercase()) else { return };
+        if m.source.label().trim_start_matches('@').to_lowercase() != me {
+            return;
+        }
+        let title = m.system_text.clone().unwrap_or_default();
+        if title.is_empty() || title.starts_with("Restricted user") {
+            return;
+        }
+        let l = title.to_lowercase();
+        let kind = if l.contains("raid") {
+            "raid"
+        } else if l.contains("gift") {
+            "gift"
+        } else if l.contains("cheer") || l.contains(" bits") {
+            "bits"
+        } else if l.contains("super chat") || l.contains("super sticker") {
+            "superchat"
+        } else if l.contains("member") {
+            "member"
+        } else if l.contains("subscri") || l.contains("tier ") || l.contains("prime") {
+            "sub"
+        } else if l.contains("follow") {
+            "follow"
+        } else if matches!(m.highlight, Highlight::Paid(_)) {
+            "paid"
+        } else {
+            "event"
+        };
+        let hex = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
+        let name = if m.display_name.is_empty() { m.user_login.clone() } else { m.display_name.clone() };
+        let json = serde_json::json!({
+            "kind": kind,
+            "platform": m.source.platform.tag(),
+            "color": hex(m.source.platform.color()),
+            "name": name,
+            "title": title,
+            "text": m.text,
+        });
+        crate::connector::alert(json.to_string());
+    }
+
+    /// A made-up alert, to set up the alerts source in Floppa Studio.
+    fn test_alert(&self) {
+        let json = serde_json::json!({
+            "kind": "sub", "platform": "TW", "color": "#9146ff", "name": "FloppaFan",
+            "title": "FloppaFan subscribed at Tier 1. They've subscribed for 3 months!", "text": "Test alert from Floppa StreamChat",
+        });
+        crate::connector::alert(json.to_string());
+    }
+
+    /// Settings, OBS overlay: alerts for Floppa Studio's native "Stream alerts" source
+    fn alerts_section(&mut self, ui: &mut Ui) {
+        if cfg!(target_os = "android") {
+            return;
+        }
+        ui.heading("Alerts for Floppa Studio");
+        ui.label(
+            egui::RichText::new("Subs, gifts, raids, bits, follows, Super Chats and TikTok gifts of your own channels (the ones named like your Twitch login) go to Floppa Studio's source \"Stream alerts (native)\". No browser source needed.")
+                .size(11.5)
+                .color(THEME.system),
+        );
+        let n = crate::connector::alert_listeners();
+        ui.horizontal_wrapped(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(10.0, 14.0), Sense::hover());
+            ui.painter().circle_filled(r.center(), 4.0, if n > 0 { Color32::from_rgb(0x60, 0xD0, 0x80) } else { THEME.system });
+            ui.label(egui::RichText::new(if n > 0 { "Floppa Studio is listening" } else { "No alerts source in Floppa Studio yet" }).size(12.0));
+            if ui.add_enabled(n > 0, egui::Button::new("Send a test alert")).clicked() {
+                self.test_alert();
+            }
+        });
+        if self.settings.account.is_none() {
+            ui.label(egui::RichText::new("Log in with Twitch (Settings, Accounts) so the app knows which channels are yours.").size(11.5).color(Color32::from_rgb(0xF0, 0xA0, 0x20)));
+        }
+        ui.add_space(14.0);
+    }
+
     fn push_activity(&mut self, m: Arc<crate::model::Message>) {
         // AutoMod and restricted-user notes are moderation, not activity.
         if matches!(m.action, Some(crate::model::MsgAction::Automod { .. })) || m.system_text.as_deref().is_some_and(|t| t.starts_with("Restricted user")) {
@@ -2309,6 +2409,21 @@ impl App {
 
     /// Instagram Live: Floppa Studio streams its vertical canvas to Instagram through an Aitum output; Instagram gives
     /// a new key every time, so this page sets it and starts the output in one click (obs-websocket, `set_output_target`).
+    /// The connector sends at least every 30 s while a live runs; silent for 45 s means the live ended or the Chrome
+    /// tab is closed: its viewer count goes away and the chat says so.
+    fn check_connector(&mut self) {
+        let silent = self.ig_connector_heard.is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(45));
+        if silent {
+            if let Some(source) = self.ig_connector_live.take() {
+                self.viewers.remove(&source);
+                let _ = self.tx.send(Event::Message(Arc::new(crate::model::Message::system(
+                    source,
+                    "Instagram viewers and joins stopped: the live ended or its Chrome tab is closed (Chrome connector)".to_string(),
+                ))));
+            }
+        }
+    }
+
     /// What the Chrome connector read from Instagram's live page: viewers for the Instagram chat, joins as quiet
     /// lines, and comments when Meta's API isn't connected (otherwise those come from instagram.rs already).
     fn ig_connector(&mut self, v: serde_json::Value) {
@@ -2331,10 +2446,20 @@ impl App {
             self.ig_connector_seen.clear();
         }
         let ended = matches!(v["status"].as_str(), Some("stopped" | "post_live" | "interrupted"));
-        if ended {
+        // with Meta's API connected, its live check counts: a live it says is over gets no viewers from a page
+        // that is still open
+        let api_offline = !self.settings.ig_token.trim().is_empty() && self.statuses.get(&source).is_some_and(|st| !st.1 && !st.0.starts_with("Checking"));
+        if ended || api_offline {
             self.viewers.remove(&source);
+            if ended && self.ig_connector_live.take().is_some() {
+                let _ = self.tx.send(Event::Message(Arc::new(crate::model::Message::system(source.clone(), "Instagram live ended (Chrome connector)".to_string()))));
+            }
         } else if let Some(n) = v["viewers"].as_u64() {
             self.viewers.insert(source.clone(), n);
+            if self.ig_connector_live.is_none() {
+                let _ = self.tx.send(Event::Message(Arc::new(crate::model::Message::system(source.clone(), "Instagram viewers and joins connected (Chrome connector)".to_string()))));
+            }
+            self.ig_connector_live = Some(source.clone());
         }
         let mut add = |app: &mut Self, m: crate::model::Message| {
             let _ = app.tx.send(Event::Message(Arc::new(m)));
@@ -2565,6 +2690,7 @@ impl App {
     }
 
     fn page_overlay(&mut self, ui: &mut Ui) {
+        self.alerts_section(ui);
         ui.heading("Chat overlay for OBS");
         ui.label(egui::RichText::new(
             "Shows your chat on stream. In OBS add a Browser source, paste the link below as its URL, and set the size (for example 600 x 1000).",

@@ -57,6 +57,10 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.18 (2026-12-16)
+- Instagram: the viewer count from the Chrome connector goes away when the connector stops sending for 45 seconds (live ended or its Chrome tab closed), and the chat says when it connects and stops. With Meta's API connected, a live it says is over gets no leftover viewers from an open page.
+- Alerts for Floppa Studio: Settings, OBS overlay, "Alerts for Floppa Studio": subs, gifts, raids, bits, follows, Super Chats and TikTok gifts of your own channels go to Floppa Studio's native "Stream alerts" source (coming in the next Floppa Studio beta), with a "Send a test alert" button.
+
 ### 0.5.17 (2026-12-16)
 - Chrome connector setup from the app: Settings, Instagram Live, **Set up** puts the connector into its own folder, opens it and copies the path, so adding it in Chrome is three clicks. The app keeps it up to date and says when Chrome needs a restart for a new connector.
 - Clearer Instagram Live settings: Comments, then Viewers and joins with a status dot.
