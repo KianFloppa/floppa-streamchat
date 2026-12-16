@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.2",
+  "date": "2026-12-16",
+  "notes": "Tray icon (Show, Check for updates, Quit), optional: closing keeps the app in the tray. Check for updates on the About page."
+ },
+ {
   "version": "0.5.1",
   "date": "2026-12-16",
   "notes": "Your sub emotes, all moderator tools, AutoMod, channel point redemptions, activity feed, full-quality badges, optional Twitch style. Log in again once to allow them."

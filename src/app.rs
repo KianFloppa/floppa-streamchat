@@ -90,6 +90,8 @@ pub struct App {
     activity: std::collections::VecDeque<Arc<crate::model::Message>>,
     activity_open: bool,
     update_checking: bool,
+    tray: Option<crate::tray::Tray>,
+    quitting: bool,
     /// Twitch channels for EventSub (where you moderate or stream).
     es_channels: crate::twitch::eventsub::Channels,
     es_last: f64,
@@ -203,6 +205,8 @@ impl App {
             activity: Default::default(),
             activity_open: false,
             update_checking: false,
+            tray: None,
+            quitting: false,
             es_channels: Default::default(),
             es_last: 0.0,
             overlay_key: String::new(),
@@ -1437,23 +1441,7 @@ impl App {
                     }
                 }
             } else if ui.button(if self.update_checking { "Checking..." } else { "Check for updates" }).clicked() && !self.update_checking {
-                self.update_checking = true;
-                let (tx, c) = (self.tx.clone(), ui.ctx().clone());
-                std::thread::spawn(move || {
-                    match crate::update::check() {
-                        Ok(Some(info)) => {
-                            let _ = tx.send(Event::UpdateAvailable(info, false));
-                        }
-                        Ok(None) => {
-                            let _ = tx.send(Event::Toast(format!("You have the newest version ({})", crate::update::VERSION)));
-                        }
-                        Err(e) => {
-                            let _ = tx.send(Event::Toast(format!("Could not check for updates: {e}")));
-                        }
-                    }
-                    let _ = tx.send(Event::UpdateChecked);
-                    c.request_repaint();
-                });
+                self.check_updates_now();
             }
         });
         ui.add_space(6.0);
@@ -1469,6 +1457,30 @@ impl App {
         if ui.link("Open settings folder").clicked() {
             let _ = crate::platform::open_url(crate::settings::config_dir());
         }
+    }
+
+    /// Manual update check (About page, tray menu): the result shows as a toast or the update bar.
+    fn check_updates_now(&mut self) {
+        if self.update_checking {
+            return;
+        }
+        self.update_checking = true;
+        let (tx, c) = (self.tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            match crate::update::check() {
+                Ok(Some(info)) => {
+                    let _ = tx.send(Event::UpdateAvailable(info, false));
+                }
+                Ok(None) => {
+                    let _ = tx.send(Event::Toast(format!("You have the newest version ({})", crate::update::VERSION)));
+                }
+                Err(e) => {
+                    let _ = tx.send(Event::Toast(format!("Could not check for updates: {e}")));
+                }
+            }
+            let _ = tx.send(Event::UpdateChecked);
+            c.request_repaint();
+        });
     }
 
     fn push_activity(&mut self, m: Arc<crate::model::Message>) {
@@ -2510,6 +2522,10 @@ impl App {
         ui.checkbox(&mut s.compact_emotes, "Limit emote height (compact lines)");
         ui.label(egui::RichText::new("Twitch, BetterTTV, FrankerFaceZ and 7TV emotes are all supported. Emoji are shown as Twemoji images.").color(THEME.system).size(12.0));
         ui.heading("Window");
+        if cfg!(windows) {
+            ui.checkbox(&mut s.tray_icon, "Icon in the tray (Show, Check for updates, Quit); after a restart");
+            ui.add_enabled(s.tray_icon, egui::Checkbox::new(&mut s.close_to_tray, "Closing the window keeps the app running in the tray"));
+        }
         ui.checkbox(&mut s.always_on_top, "Always on top");
         ui.horizontal(|ui| {
             ui.label("Renderer");
@@ -2641,6 +2657,21 @@ thread_local! {
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.ensure_overlay();
+        // Tray: Quit and Check for updates from its menu; closing can keep the app in the tray.
+        if crate::tray::take_quit() {
+            self.quitting = true;
+            self.save_now(ctx);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        if crate::tray::take_check() {
+            self.settings_open = true;
+            self.check_updates_now();
+        }
+        if self.tray.is_some() && self.settings.close_to_tray && !self.quitting && ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.save_now(ctx);
+            crate::tray::hide_window();
+        }
         self.store.twitch_style.store(self.settings.twitch_style, std::sync::atomic::Ordering::Relaxed);
         // EventSub channels: every joined Twitch channel where you are a moderator or the streamer.
         let now = ctx.input(|i| i.time);
@@ -2711,6 +2742,9 @@ impl eframe::App for App {
         {
             if self.hwnd.is_none() {
                 self.hwnd = crate::platform::win::hwnd(_frame);
+                if let (Some(h), true) = (self.hwnd, self.settings.tray_icon) {
+                    self.tray = crate::tray::create(ctx.clone(), h);
+                }
                 if let Some(h) = self.hwnd {
                     if crate::platform::win::place(h, self.settings.window_rect_px) {
                         crate::log::log("window was not on any screen: centred on the main screen");

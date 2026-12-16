@@ -17,7 +17,7 @@ use std::time::Duration;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BASE: &str = "https://floppastreamchat.pages.dev";
 /// Shown once after the app updated itself.
-pub const WHATS_NEW: &str = "Your sub emotes, all moderator tools, AutoMod and channel point redemptions, optional Twitch style. Log in again once to allow them.";
+pub const WHATS_NEW: &str = "Tray icon (Show, Check for updates, Quit), optional: closing keeps the app in the tray.";
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct UpdateInfo {

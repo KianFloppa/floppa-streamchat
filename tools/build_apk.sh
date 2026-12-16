@@ -7,8 +7,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 A=${ANDROID_HOME:-/opt/android}
 export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$A/android-ndk-r27d}
-BT=$A/android-15
-JAR=$A/android-35/android.jar
+BT=${ANDROID_BUILD_TOOLS:-$A/android-15}
+JAR=${ANDROID_JAR:-$A/android-35/android.jar}
 : "${APK_KEYSTORE:?set APK_KEYSTORE to the release keystore}"
 : "${APK_KEYPASS:?set APK_KEYPASS}"
 VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)

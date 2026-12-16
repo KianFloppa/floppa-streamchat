@@ -6,6 +6,10 @@
 # (version.json lists none for them, so those copies see no update yet) until a normal run of the same version.
 set -euo pipefail
 cd "$(dirname "$0")"
+# PREBUILT=1: the programs are already in updates/ (cloud build, .github/workflows/release.yml); only write
+# version.json, the changelog and the site. HAVE_APK=1 there means updates/FloppaStreamChat.apk is new.
+PB=${PREBUILT:-}
+if [ -z "$PB" ]; then
 # unit tests (emoji splitting, YouTube link parsing, ...) run on Linux
 cargo test --release --target x86_64-unknown-linux-gnu --quiet
 # no emoji or symbol glyphs in the app's UI text (same rule as the other KianFloppa apps)
@@ -20,10 +24,16 @@ VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
 mkdir -p updates
 cp target/x86_64-pc-windows-msvc/release/FloppaStreamChat.exe updates/FloppaStreamChat.exe
 [ -z "$WF" ] && cp target/x86_64-unknown-linux-gnu/release/FloppaStreamChat updates/FloppaStreamChat-linux-x86_64
+fi
+VER=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+WF=${WINDOWS_FIRST:-}
+mkdir -p updates
 # Android APK, signed with the release key (kept outside the repo, see tools/build_apk.sh). Without the key the
 # APK stays at its last version: version.json then lists no Android file (Android copies see no update, no loop)
 # and updates/android.json keeps the last APK for the download page.
-if [ -n "${APK_KEYSTORE:-}" ] && [ -z "$WF" ]; then
+if [ -n "$PB" ] && [ -n "${HAVE_APK:-}" ]; then
+  ASHA=$(sha256sum updates/FloppaStreamChat.apk | cut -d' ' -f1)
+elif [ -z "$PB" ] && [ -n "${APK_KEYSTORE:-}" ] && [ -z "$WF" ]; then
   ./tools/build_apk.sh
   ASHA=$(sha256sum updates/FloppaStreamChat.apk | cut -d' ' -f1)
 else

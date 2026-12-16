@@ -1,0 +1,113 @@
+# Release build in the cloud: Windows, Linux and Android build at the same time (with caches), then one job
+# writes version.json, the changelog and the website and pushes them; Cloudflare Pages deploys that push and
+# every installed app updates itself. Start it from the Actions tab or: gh workflow run release.yml -f notes="..."
+# The version is the one in Cargo.toml (bump it first). The Android key comes from the repo secrets
+# APK_KEYSTORE_B64 (base64 of the .jks) and APK_KEYPASS; without them Android stays at its last APK.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: What changed, in plain language (shown in the app and on the site)
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { key: test }
+      - run: cargo test --release --quiet
+      - run: python3 tools/glyph_check.py
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { key: windows }
+      - run: cargo build --release --target x86_64-pc-windows-msvc
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: target/x86_64-pc-windows-msvc/release/FloppaStreamChat.exe }
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { key: linux }
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-zigbuild }
+      - run: pip install ziglang
+      # glibc 2.28: one file for Ubuntu 20.04+, Debian 10+, Fedora, Arch, SteamOS
+      - run: cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.28
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: target/x86_64-unknown-linux-gnu/release/FloppaStreamChat }
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: aarch64-linux-android }
+      - uses: Swatinem/rust-cache@v2
+        with: { key: android }
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-ndk }
+      - name: Build and sign the APK
+        env:
+          KS: ${{ secrets.APK_KEYSTORE_B64 }}
+          APK_KEYPASS: ${{ secrets.APK_KEYPASS }}
+        run: |
+          if [ -z "$KS" ]; then echo "no Android key secret: Android stays at its last APK"; exit 0; fi
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
+          export APK_KEYSTORE="$RUNNER_TEMP/release.jks"
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          export ANDROID_BUILD_TOOLS="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          export ANDROID_JAR="$ANDROID_HOME/platforms/$(ls "$ANDROID_HOME/platforms" | sort -V | tail -1)/android.jar"
+          ./tools/build_apk.sh
+          rm -f "$APK_KEYSTORE"
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: updates/FloppaStreamChat.apk, if-no-files-found: ignore }
+
+  publish:
+    needs: [test, windows, linux, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: built }
+      - run: pip install pillow fonttools brotli >/dev/null
+      - name: Put the files in place and write version.json, changelog and the site
+        env:
+          NOTES: ${{ github.event.inputs.notes }}
+        run: |
+          cp built/windows/FloppaStreamChat.exe updates/FloppaStreamChat.exe
+          cp built/linux/FloppaStreamChat updates/FloppaStreamChat-linux-x86_64
+          if [ -f built/android/FloppaStreamChat.apk ]; then cp built/android/FloppaStreamChat.apk updates/FloppaStreamChat.apk; export HAVE_APK=1; fi
+          PREBUILT=1 ./release.sh "$NOTES"
+      - name: Push (Cloudflare Pages deploys it)
+        run: |
+          git config user.name "Floppa StreamChat release"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A updates
+          git commit -m "release $(grep -m1 '^version' Cargo.toml | cut -d'"' -f2): $NOTES" || exit 0
+          git pull --rebase
+          git push
+        env:
+          NOTES: ${{ github.event.inputs.notes }}

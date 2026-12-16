@@ -16,6 +16,7 @@ mod net;
 mod platform;
 mod settings;
 mod split;
+mod tray;
 mod store;
 mod twitch;
 mod update;

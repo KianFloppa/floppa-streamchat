@@ -56,6 +56,10 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.2 (2026-12-16)
+- Windows tray icon (tray-icon crate): click shows the window; menu with Show, Check for updates, Quit. Optional (Behavior): closing the window keeps the app in the tray. The window is shown/hidden through its handle (ShowWindow), which works while it's hidden.
+- About page: Check for updates, Update now / Restart now, patch notes link. Activity feed window (split menu), full-quality badges and emotes on hover, optional square platform icons (Appearance). Linux and Android builds of 0.5.1's features.
+
 ### 0.5.1 (2026-12-16)
 - Your own sub emotes (and every other emote your Twitch account owns) work in your own messages, the emote picker ("Your Twitch emotes") and Tab completion: loaded from Helix `chat/emotes/user` (new scope `user:read:emotes`; the app asks for one new login).
 - Moderator tools through Helix: typed commands `/timeout name 10m`, `/ban`, `/unban`, `/warn`, `/slow 60`, `/slowoff`, `/followers 30m`, `/subs`, `/emoteonly`, `/uniquechat` (and `...off`), `/clear`, `/shield`, `/announce`, `/raid`, `/unraid`, `/shoutout`, `/mod`, `/unmod`, `/vip`, `/unvip`; a "Moderate #channel" menu in each split; Warn and Shoutout on user cards, mod / VIP in your own channel.

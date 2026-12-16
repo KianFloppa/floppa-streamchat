@@ -1,7 +1,11 @@
 {
-  "version": "0.5.1",
-  "sha256": "75325ed754cda83de2ba229c1e29a42955fb20550f2d895c1f90139b6760b6a6",
+  "version": "0.5.2",
+  "sha256": "db1a91ced963d3a7ebf0d2b790cb420feb6a5129d4bb31ee71c372019d5661ec",
   "file": "FloppaStreamChat.exe",
-  "notes": "Your sub emotes, all moderator tools, AutoMod, channel point redemptions, activity feed, full-quality badges, optional Twitch style. Log in again once to allow them.",
-  "date": "2026-12-16"
+  "notes": "Tray icon (Show, Check for updates, Quit), optional: closing keeps the app in the tray. Check for updates on the About page.",
+  "date": "2026-12-16",
+  "linux": {
+    "file": "FloppaStreamChat-linux-x86_64",
+    "sha256": "ab6a0f176bbfdc77e7246d238598de7cd92516291001a7c4a45c6009f5825bf9"
+  }
 }
