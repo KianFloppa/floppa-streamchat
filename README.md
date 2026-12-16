@@ -57,6 +57,10 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.12 (2026-12-16)
+- Settings, Instagram Live: **Log in with Instagram**. One button opens Meta's login in your browser (through Facebook: your Instagram has to be a creator or business account linked to a Facebook Page, and you tick that Page). After the login the comments connect by themselves, no Meta app or token of your own needed. The token from this login doesn't run out.
+- Pasting a token from your own Meta app still works (under "Or connect with a token").
+
 ### 0.5.11 (2026-12-16)
 - Settings, Instagram Live is only about the comments now. Going live happens in Floppa Studio, where the Instagram output takes the stream key, once with a persistent key. So the page has no Go live, no WebSocket address and password, and no setup section any more.
 - Connecting the comments: one status line, then steps with buttons that open the right Meta pages (Create a Meta app, Open your apps) and the token field with Paste. The "Log in with Instagram" button follows once Floppa StreamChat's Meta app exists.

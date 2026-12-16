@@ -2345,6 +2345,13 @@ impl App {
             if let crate::ig_login::Login::Failed(e) = &login {
                 ui.label(egui::RichText::new(e).size(11.5).color(Color32::from_rgb(0xFF, 0x80, 0x80)));
             }
+            if !has_token {
+                ui.label(
+                    egui::RichText::new("Logs in through Facebook. Your Instagram has to be a creator or business account linked to a Facebook Page; tick that Page in the login.")
+                        .size(11.5)
+                        .color(THEME.system),
+                );
+            }
             ui.add_space(6.0);
         }
         egui::CollapsingHeader::new(if crate::ig_login::available() { "Or connect with a token" } else { "Connect" })

@@ -1,17 +1,22 @@
 //! "Log in with Instagram" (docs/INSTAGRAM.md): the easy way to get the comments token, instead of making an own Meta
 //! app and pasting a token.
 //!
-//! The app makes a random `state`, opens Instagram's login in the browser for Floppa StreamChat's Meta app, and
-//! Instagram sends the browser to floppastreamchat.pages.dev/api/ig/callback. That function swaps the one-time code
-//! for a 60-day token with the app secret (which only it knows) and keeps it 10 minutes under the state. This module
-//! asks /api/ig/pickup every 2 seconds for up to 10 minutes and takes the token once. The token then lives in
-//! settings.json like a pasted one, and instagram.rs renews it as before.
+//! The app makes a random `state` and opens Meta's login (Facebook Login for Business with the configuration
+//! "StreamChat comments") for Floppa StreamChat's Meta app. Meta sends the browser to
+//! floppastreamchat.pages.dev/api/ig/callback. That function swaps the one-time code for a token with the app secret
+//! (which only it knows), finds the Facebook Page linked to the Instagram account and keeps that Page's token (it
+//! doesn't expire) 10 minutes under the state. This module asks /api/ig/pickup every 2 seconds for up to 10 minutes
+//! and takes the token once. The token then lives in settings.json like a pasted one; instagram.rs sees from its
+//! kind which Meta host to ask.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Floppa StreamChat's Meta app (Instagram API with Instagram Login). Empty until the app exists: the button stays hidden.
-pub const APP_ID: &str = "";
+/// Floppa StreamChat's Meta app ("Floppa StreamChat", business portfolio KianFloppa). Empty = the button stays hidden.
+pub const APP_ID: &str = "1966011194812478";
+/// Its Facebook Login for Business configuration "StreamChat comments" (user token; instagram_basic,
+/// instagram_manage_comments, pages_show_list, pages_read_engagement).
+const CONFIG_ID: &str = "2150303895601162";
 const REDIRECT: &str = "https://floppastreamchat.pages.dev/api/ig/callback";
 const PICKUP: &str = "https://floppastreamchat.pages.dev/api/ig/pickup";
 
@@ -43,7 +48,7 @@ pub fn start(slot: Arc<Mutex<Login>>, ctx: egui::Context) {
         return;
     };
     let url = format!(
-        "https://www.instagram.com/oauth/authorize?client_id={APP_ID}&redirect_uri={}&response_type=code&scope=instagram_business_basic%2Cinstagram_business_manage_comments&state={state}",
+        "https://www.facebook.com/dialog/oauth?client_id={APP_ID}&redirect_uri={}&response_type=code&config_id={CONFIG_ID}&state={state}",
         urlencode(REDIRECT)
     );
     if let Err(e) = crate::platform::open_url(&url) {

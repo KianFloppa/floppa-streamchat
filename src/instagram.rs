@@ -1,8 +1,12 @@
-//! Instagram Live comments (read-only) through Instagram's official API ("Instagram API with Instagram Login").
+//! Instagram Live comments (read-only) through Instagram's official API.
 //!
-//! Instagram has no open chat. The streamer makes a Meta developer app once and copies the access token from its
-//! App Dashboard (Instagram > API setup with Instagram business login > Generate token; valid 60 days). This reader:
-//! - asks `GET /me` which account the token belongs to,
+//! Instagram has no open chat. Two kinds of token work, told apart by how they start:
+//! - "Log in with Instagram" (ig_login.rs) gives a Facebook Page token ("EAA..."), read through graph.facebook.com
+//!   ("Instagram API with Facebook Login", where live_media is documented). It doesn't expire.
+//! - A token pasted from an own Meta app's "API setup with Instagram business login" ("IG..."), read through
+//!   graph.instagram.com, valid 60 days and refreshed here.
+//! This reader:
+//! - asks `GET /me` which account the token belongs to (for a Page token: its linked Instagram account),
 //! - while that account is live, asks `GET /{user-id}/live_media?fields=id,comments{...}` every few seconds
 //!   (comments on a live video can only be read while it is broadcast),
 //! - refreshes the token (`GET /refresh_access_token`) when it is a week old, so it never runs out while used.
@@ -17,7 +21,13 @@ use std::sync::mpsc::Sender;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const API: &str = "https://graph.instagram.com";
+const API_IG: &str = "https://graph.instagram.com";
+const API_FB: &str = "https://graph.facebook.com";
+
+/// Instagram Login tokens start with "IG"; Facebook Login (Page or user) tokens with "EAA".
+fn is_ig_token(token: &str) -> bool {
+    token.starts_with("IG")
+}
 /// Instagram's pink for its tag in the chat.
 pub const PINK: egui::Color32 = egui::Color32::from_rgb(0xD6, 0x29, 0x76);
 /// While live: a new look every few seconds (well inside Instagram's limits for one account).
@@ -99,11 +109,49 @@ fn classify(status: u16, body: &str) -> Result<Value, ApiError> {
 
 fn api_get(path: &str, token: &str) -> Result<Value, ApiError> {
     let sep = if path.contains('?') { '&' } else { '?' };
-    let url = format!("{API}{path}{sep}access_token={}", crate::net::urlenc(token));
+    let api = if is_ig_token(token) { API_IG } else { API_FB };
+    let url = format!("{api}{path}{sep}access_token={}", crate::net::urlenc(token));
     let mut resp = crate::net::agent().get(&url).call().map_err(|e| ApiError::Other(e.to_string()))?;
     let status = resp.status().as_u16();
     let body = resp.body_mut().with_config().limit(4 * 1024 * 1024).read_to_string().map_err(|e| ApiError::Other(e.to_string()))?;
     classify(status, &body)
+}
+
+/// Which Instagram account a token reads: (Instagram user id, username).
+fn find_account(token: &str, want: &str) -> Result<(String, String), ApiError> {
+    if is_ig_token(token) {
+        let me = api_get("/me?fields=user_id,username", token)?;
+        let uid = me["user_id"].as_str().or(me["id"].as_str()).unwrap_or_default().to_string();
+        return Ok((uid, me["username"].as_str().unwrap_or_default().to_lowercase()));
+    }
+    // A Page token: the Page's own linked account.
+    match api_get("/me?fields=instagram_business_account{id,username}", token) {
+        Ok(me) => {
+            let a = &me["instagram_business_account"];
+            if let Some(id) = a["id"].as_str() {
+                return Ok((id.to_string(), a["username"].as_str().unwrap_or_default().to_lowercase()));
+            }
+        }
+        // a user token has no such field on /me: fall through to its Pages
+        Err(ApiError::Unsupported(_)) => {}
+        Err(e) => return Err(e),
+    }
+    let pages = api_get("/me/accounts?fields=instagram_business_account{id,username}&limit=100", token)?;
+    let accounts: Vec<(String, String)> = pages["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            let a = &p["instagram_business_account"];
+            Some((a["id"].as_str()?.to_string(), a["username"].as_str().unwrap_or_default().to_lowercase()))
+        })
+        .collect();
+    accounts
+        .iter()
+        .find(|(_, u)| u == want)
+        .or(accounts.first())
+        .cloned()
+        .ok_or_else(|| ApiError::Token("no Instagram professional account is linked to a Facebook Page of this login".into()))
 }
 
 /// One comment from the API as a chat message (plain text; Instagram sends emoji as text).
@@ -159,14 +207,14 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
     };
     if token.is_empty() {
         status("Not connected: needs an Instagram access token (Settings, Instagram Live)".into(), false);
-        attention(Some(("Instagram needs your access token from your Meta app (Settings, Instagram Live).".into(), Fix::OpenInstagram)));
+        attention(Some(("Instagram is not connected yet: Settings, Instagram Live, Log in with Instagram.".into(), Fix::OpenInstagram)));
         return;
     }
     let mut made_at = if token_age == 0 { now() } else { now().saturating_sub(token_age) };
     let mut backoff = 5u64;
     'outer: while !stop.load(Ordering::Relaxed) {
         // Refresh a week-old token (works once it is 24 hours old; each refresh gives 60 more days).
-        if now().saturating_sub(made_at) > REFRESH_AFTER {
+        if is_ig_token(&token) && now().saturating_sub(made_at) > REFRESH_AFTER {
             match api_get("/refresh_access_token?grant_type=ig_refresh_token", &token) {
                 Ok(v) => {
                     if let Some(t) = v["access_token"].as_str().filter(|t| !t.is_empty()) {
@@ -180,11 +228,11 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
             }
         }
         status("Checking if live...".into(), false);
-        let me = match api_get("/me?fields=user_id,username", &token) {
+        let (uid, account) = match find_account(&token, &source.name) {
             Ok(v) => v,
             Err(ApiError::Token(m)) => {
                 status(format!("Not connected: Instagram refused the token ({m})"), false);
-                attention(Some(("Instagram refused the access token: make a new one in your Meta app (Settings, Instagram Live).".into(), Fix::OpenInstagram)));
+                attention(Some(("Instagram refused the access token: log in again (Settings, Instagram Live).".into(), Fix::OpenInstagram)));
                 return;
             }
             Err(ApiError::Slow) => {
@@ -212,8 +260,6 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
         };
         backoff = 5;
         attention(None);
-        let uid = me["user_id"].as_str().map(str::to_string).or_else(|| me["id"].as_str().map(str::to_string)).unwrap_or_default();
-        let account = me["username"].as_str().unwrap_or_default().to_lowercase();
         if !account.is_empty() && account != source.name {
             system(format!("Instagram: this token belongs to @{account}, so its live comments are shown here."));
         }
@@ -256,7 +302,7 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
                             if sleep_unless(&stop, OFFLINE_EVERY) {
                                 return;
                             }
-                            if now().saturating_sub(made_at) > REFRESH_AFTER {
+                            if is_ig_token(&token) && now().saturating_sub(made_at) > REFRESH_AFTER {
                                 continue 'outer;
                             }
                         }
@@ -264,7 +310,7 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
                 }
                 Err(ApiError::Token(m)) => {
                     status(format!("Not connected: Instagram refused the token ({m})"), false);
-                    attention(Some(("Instagram refused the access token: make a new one in your Meta app (Settings, Instagram Live).".into(), Fix::OpenInstagram)));
+                    attention(Some(("Instagram refused the access token: log in again (Settings, Instagram Live).".into(), Fix::OpenInstagram)));
                     return;
                 }
                 Err(ApiError::Slow) => {
@@ -296,6 +342,12 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn token_kinds() {
+        assert!(is_ig_token("IGAAabc"));
+        assert!(!is_ig_token("EAAabc"));
+    }
 
     #[test]
     fn errors_are_sorted() {

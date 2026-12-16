@@ -1,18 +1,26 @@
 # Instagram Live in Floppa StreamChat
 
-## Log in with Instagram (prepared 2026-12-16, waiting for the Meta app)
+## Log in with Instagram (set up 2026-12-16)
 
-The easy way: one button in Settings, Instagram Live. Code: `src/ig_login.rs` (app) and `functions/api/ig/callback.js`,
-`functions/api/ig/pickup.js` (Cloudflare Pages Functions of floppastreamchat.pages.dev). To switch it on:
+The easy way: one button in Settings, Instagram Live. Code: `src/ig_login.rs` (app), `functions/api/ig/callback.js`
+and `functions/api/ig/pickup.js` (Cloudflare Pages Functions of floppastreamchat.pages.dev), reader in
+`src/instagram.rs`.
 
-1. Make Floppa StreamChat's Meta app (developers.facebook.com, use case "Manage messaging and content on Instagram",
-   Instagram API with Instagram Login), add the redirect URI `https://floppastreamchat.pages.dev/api/ig/callback`.
-2. Cloudflare Pages project `floppastreamchat`: KV namespace `floppastreamchat-ig-login` bound as `IG_LOGIN` (done
-   2026-12-16, production and preview), secrets `IG_APP_ID` and
-   `IG_APP_SECRET`.
-3. Put the app ID into `APP_ID` in src/ig_login.rs (the button shows only then) and release.
-4. Until Meta's App Review approves `instagram_business_basic` and `instagram_business_manage_comments`, only accounts
-   added as testers of the app can log in.
+- Meta app "Floppa StreamChat", App ID 1966011194812478, business portfolio KianFloppa, use case "Manage messaging
+  and content on Instagram". New apps can't use "API setup with Instagram login" any more, so the login is
+  **Facebook Login for Business**, configuration "StreamChat comments" (ID 2150303895601162): user access token,
+  permissions instagram_basic, instagram_manage_comments, pages_show_list, pages_read_engagement (added under the
+  use case's "Permissions and features"). Valid OAuth redirect URI: `https://floppastreamchat.pages.dev/api/ig/callback`.
+- The callback swaps the code for a user token (graph.facebook.com/oauth/access_token), makes it long-lived
+  (fb_exchange_token), reads `/me/accounts` with `instagram_business_account{id,username}` and hands the app the
+  Page token of the Page linked to the Instagram account. Page tokens made from a long-lived user token don't expire.
+- The reader tells tokens apart: "EAA..." (Facebook Login) goes to graph.facebook.com, "IG..." (a pasted Instagram
+  Login token) to graph.instagram.com and gets refreshed weekly.
+- Cloudflare Pages project `floppastreamchat`: KV `floppastreamchat-ig-login` bound as `IG_LOGIN`, variable
+  `IG_APP_ID`, secret `IG_APP_SECRET` (set by Kian in the dashboard; the App Secret is never in the repo or chat).
+- Needs: an Instagram creator or business account linked to a Facebook Page. While the Meta app is unpublished
+  (development mode), only people with a role in the app (Kian as admin) can log in; other streamers need Meta's App
+  Review for the four permissions.
 
 The manual way below stays as the fallback.
 
