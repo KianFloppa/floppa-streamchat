@@ -48,6 +48,8 @@ pub struct Style {
     pub ts_seconds: bool,
     pub show_badges: bool,
     pub show_platform: bool,
+    /// Square platform icons instead of the TW / YT / KK / TT text tags (optional).
+    pub platform_icons: bool,
     pub bold_names: bool,
     pub readable_colors: bool,
     pub compact_emotes: bool,
@@ -258,8 +260,15 @@ impl Entry {
             }
             if style.show_platform && msg.kind != Kind::System {
                 let p = msg.source.platform;
-                let g = text(p.tag(), &FontId::new((style.font_size - 4.0).max(8.0), FontFamily::Name("bold".into())), p.tag_text());
-                let mut piece = simple(PieceKind::BoxLabel { galley: g, bg: p.color() });
+                let mut piece = if style.platform_icons {
+                    let bs = (row_h * 0.95).round().max(14.0);
+                    let url: Arc<str> = Arc::from(p.icon_url());
+                    let frames = images.peek(&url);
+                    simple(PieceKind::Badge { url, size: vec2(bs, bs), frames })
+                } else {
+                    let g = text(p.tag(), &FontId::new((style.font_size - 4.0).max(8.0), FontFamily::Name("bold".into())), p.tag_text());
+                    simple(PieceKind::BoxLabel { galley: g, bg: p.color() })
+                };
                 piece.tooltip = Some(Arc::from(match p {
                     Platform::Twitch | Platform::Kick => format!("{}: #{}", p.name(), msg.source.name),
                     Platform::YouTube => format!("YouTube: {}", msg.source.name),
@@ -468,7 +477,9 @@ impl Entry {
 
     pub fn emote_url(&self, i: usize) -> Option<Arc<str>> {
         match &self.pieces.get(i)?.kind {
-            PieceKind::Image { url, .. } => Some(url.clone()),
+            PieceKind::Image { url, .. } => Some(big_emote(url)),
+            // Badges show big on hover too, in the largest file the service has (Twitch: 72 px).
+            PieceKind::Badge { url, .. } => Some(big_badge(url)),
             _ => None,
         }
     }
@@ -561,4 +572,31 @@ fn paint_image(painter: &Painter, frames: &Frames, r: Rect, animate: bool, time:
     if let Some(d) = next {
         painter.ctx().request_repaint_after(d);
     }
+}
+
+/// Twitch badge ".../badges/v1/ID/1" or "/2" -> "/3" (72 px); other badges stay as they are.
+pub fn big_badge(url: &Arc<str>) -> Arc<str> {
+    if url.contains("static-cdn.jtvnw.net/badges/v1/") && (url.ends_with("/1") || url.ends_with("/2")) {
+        Arc::from(format!("{}3", &url[..url.len() - 1]))
+    } else {
+        url.clone()
+    }
+}
+
+/// Largest file for the hover preview where the service always has one (Twitch 3.0, 7TV 4x, BTTV 3x).
+pub fn big_emote(url: &Arc<str>) -> Arc<str> {
+    let u: &str = url;
+    let swap = |from: &[&str], to: &str| -> Option<Arc<str>> {
+        from.iter().find(|f| u.ends_with(**f)).map(|f| Arc::from(format!("{}{to}", &u[..u.len() - f.len()])))
+    };
+    if u.contains("static-cdn.jtvnw.net/emoticons/v2/") {
+        return swap(&["/1.0", "/2.0"], "/3.0").unwrap_or_else(|| url.clone());
+    }
+    if u.contains("cdn.7tv.app/emote/") {
+        return swap(&["/1x.webp", "/2x.webp"], "/4x.webp").unwrap_or_else(|| url.clone());
+    }
+    if u.contains("cdn.betterttv.net/emote/") {
+        return swap(&["/1x", "/2x"], "/3x").unwrap_or_else(|| url.clone());
+    }
+    url.clone()
 }

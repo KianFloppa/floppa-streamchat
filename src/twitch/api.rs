@@ -330,3 +330,268 @@ fn ivr_profile(user_id: &str, login: &str) -> Option<Profile> {
             .map(|t| t.format("%-d %B %Y").to_string()),
     })
 }
+
+/// All emotes the logged-in account can use (subscriptions, follower emotes, bits tiers, globals).
+pub fn load_user_emotes(store: &Store) {
+    let Some(acc) = store.account.read().unwrap().clone() else { return };
+    if !acc.scopes.iter().any(|s| s == "user:read:emotes") {
+        return;
+    }
+    let mut map = HashMap::new();
+    let mut after = String::new();
+    for _ in 0..40 {
+        let mut path = format!("chat/emotes/user?user_id={}", net::urlenc(&acc.user_id));
+        if !after.is_empty() {
+            path.push_str(&format!("&after={}", net::urlenc(&after)));
+        }
+        let Ok(v) = helix(&path, &acc.token, &acc.client_id) else { break };
+        for e in v["data"].as_array().into_iter().flatten() {
+            let (Some(id), Some(name)) = (e["id"].as_str(), e["name"].as_str()) else { continue };
+            let animated = e["format"].as_array().is_some_and(|f| f.iter().any(|x| x == "animated"));
+            map.insert(
+                name.to_string(),
+                Emote {
+                    name: name.to_string(),
+                    url: Arc::from(format!(
+                        "https://static-cdn.jtvnw.net/emoticons/v2/{id}/{}/dark/{}.0",
+                        if animated { "animated" } else { "static" },
+                        net::img_scale()
+                    )),
+                    size: None,
+                    scale: net::img_scale() as f32,
+                    zero_width: false,
+                    provider: "Twitch",
+                },
+            );
+        }
+        match v["pagination"]["cursor"].as_str() {
+            Some(c) if !c.is_empty() => after = c.to_string(),
+            _ => break,
+        }
+    }
+    crate::log::log(format!("loaded {} of your Twitch emotes", map.len()));
+    *store.my_emotes.write().unwrap() = map;
+}
+
+/// Moderator and streamer actions, all through Twitch's official Helix API.
+#[derive(Clone, Debug)]
+pub enum ModCmd {
+    Ban { user: String, secs: Option<u32>, reason: String },
+    Unban { user: String },
+    Warn { user: String, reason: String },
+    AddMod { user: String },
+    RemoveMod { user: String },
+    AddVip { user: String },
+    RemoveVip { user: String },
+    Shoutout { user: String },
+    Clear,
+    /// Chat settings, e.g. {"slow_mode": true, "slow_mode_wait_time": 30}
+    Settings(Value),
+    Shield(bool),
+    Announce { text: String, color: String },
+    Raid { user: String },
+    Unraid,
+    /// AutoMod held message: allow or deny
+    Automod { msg_id: String, user: String, allow: bool },
+    /// Channel point redemption of your own channel: fulfil or refund
+    Redemption { reward_id: String, id: String, fulfil: bool },
+}
+
+/// One Helix request with the account's token. `body` None = no body.
+pub fn helix_call(store: &Store, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
+    let acc = store.account.read().unwrap().clone().ok_or("Not logged in")?;
+    let url = format!("https://api.twitch.tv/helix/{path}");
+    let auth = format!("Bearer {}", acc.token);
+    let a = net::agent();
+    let resp = match (method, body) {
+        ("GET", _) => a.get(&url).header("Authorization", &auth).header("Client-Id", &acc.client_id).call(),
+        ("DELETE", _) => a.delete(&url).header("Authorization", &auth).header("Client-Id", &acc.client_id).call(),
+        (m, b) => {
+            let req = match m {
+                "PATCH" => a.patch(&url),
+                "PUT" => a.put(&url),
+                _ => a.post(&url),
+            };
+            let req = req.header("Authorization", &auth).header("Client-Id", &acc.client_id).header("Content-Type", "application/json");
+            match b {
+                Some(b) => req.send(b.to_string().as_bytes()),
+                None => req.send_empty(),
+            }
+        }
+    };
+    let mut resp = resp.map_err(|e| e.to_string())?;
+    let status = resp.status().as_u16();
+    let text = resp.body_mut().read_to_string().unwrap_or_default();
+    let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    if (200..300).contains(&status) {
+        Ok(v)
+    } else {
+        Err(v["message"].as_str().map(String::from).unwrap_or_else(|| format!("HTTP {status}")))
+    }
+}
+
+/// User id from a login name ("@Name" works too).
+pub fn user_id(store: &Store, login: &str) -> Result<String, String> {
+    let login = login.trim().trim_start_matches('@').to_lowercase();
+    let v = helix_call(store, "GET", &format!("users?login={}", net::urlenc(&login)), None)?;
+    v["data"][0]["id"].as_str().map(String::from).ok_or_else(|| format!("No Twitch user named {login}"))
+}
+
+/// Run a moderator action in a channel (room = the channel's user id). Returns a short result text.
+pub fn moderate(store: &Store, room: &str, cmd: ModCmd) -> Result<String, String> {
+    let me = store.account.read().unwrap().clone().ok_or("Not logged in")?.user_id;
+    let q = format!("broadcaster_id={room}&moderator_id={me}");
+    let uid = |u: &str| if u.chars().all(|c| c.is_ascii_digit()) && !u.is_empty() { Ok(u.to_string()) } else { user_id(store, u) };
+    match cmd {
+        ModCmd::Ban { user, secs, reason } => {
+            let mut data = serde_json::json!({ "user_id": uid(&user)? });
+            if let Some(s) = secs {
+                data["duration"] = s.into();
+            }
+            if !reason.is_empty() {
+                data["reason"] = reason.into();
+            }
+            helix_call(store, "POST", &format!("moderation/bans?{q}"), Some(serde_json::json!({ "data": data })))?;
+            Ok(if secs.is_some() { "Timed out".into() } else { "Banned".into() })
+        }
+        ModCmd::Unban { user } => {
+            helix_call(store, "DELETE", &format!("moderation/bans?{q}&user_id={}", uid(&user)?), None)?;
+            Ok("Unbanned".into())
+        }
+        ModCmd::Warn { user, reason } => {
+            let reason = if reason.trim().is_empty() { "Please follow the chat rules".to_string() } else { reason };
+            helix_call(store, "POST", &format!("moderation/warnings?{q}"), Some(serde_json::json!({ "data": { "user_id": uid(&user)?, "reason": reason } })))?;
+            Ok("Warning sent".into())
+        }
+        ModCmd::AddMod { user } => helix_call(store, "POST", &format!("moderation/moderators?broadcaster_id={room}&user_id={}", uid(&user)?), None).map(|_| "Now a moderator".into()),
+        ModCmd::RemoveMod { user } => helix_call(store, "DELETE", &format!("moderation/moderators?broadcaster_id={room}&user_id={}", uid(&user)?), None).map(|_| "No longer a moderator".into()),
+        ModCmd::AddVip { user } => helix_call(store, "POST", &format!("channels/vips?broadcaster_id={room}&user_id={}", uid(&user)?), None).map(|_| "Now a VIP".into()),
+        ModCmd::RemoveVip { user } => helix_call(store, "DELETE", &format!("channels/vips?broadcaster_id={room}&user_id={}", uid(&user)?), None).map(|_| "No longer a VIP".into()),
+        ModCmd::Shoutout { user } => helix_call(
+            store,
+            "POST",
+            &format!("chat/shoutouts?from_broadcaster_id={room}&to_broadcaster_id={}&moderator_id={me}", uid(&user)?),
+            None,
+        )
+        .map(|_| "Shoutout sent".into()),
+        ModCmd::Clear => helix_call(store, "DELETE", &format!("moderation/chat?{q}"), None).map(|_| "Chat cleared".into()),
+        ModCmd::Settings(body) => helix_call(store, "PATCH", &format!("chat/settings?{q}"), Some(body)).map(|_| "Chat settings changed".into()),
+        ModCmd::Shield(on) => helix_call(store, "PUT", &format!("moderation/shield_mode?{q}"), Some(serde_json::json!({ "is_active": on })))
+            .map(|_| if on { "Shield Mode on".into() } else { "Shield Mode off".into() }),
+        ModCmd::Announce { text, color } => helix_call(
+            store,
+            "POST",
+            &format!("chat/announcements?{q}"),
+            Some(serde_json::json!({ "message": text, "color": if color.is_empty() { "primary".to_string() } else { color } })),
+        )
+        .map(|_| "Announcement sent".into()),
+        ModCmd::Raid { user } => helix_call(store, "POST", &format!("raids?from_broadcaster_id={room}&to_broadcaster_id={}", uid(&user)?), None)
+            .map(|_| "Raid started: it goes out in about 90 seconds".into()),
+        ModCmd::Unraid => helix_call(store, "DELETE", &format!("raids?broadcaster_id={room}"), None).map(|_| "Raid cancelled".into()),
+        ModCmd::Automod { msg_id, user: _, allow } => helix_call(
+            store,
+            "POST",
+            "moderation/automod/message",
+            Some(serde_json::json!({ "user_id": me.clone(), "msg_id": msg_id, "action": if allow { "ALLOW" } else { "DENY" } })),
+        )
+        .map(|_| if allow { "Message allowed".into() } else { "Message denied".into() }),
+        ModCmd::Redemption { reward_id, id, fulfil } => helix_call(
+            store,
+            "PATCH",
+            &format!("channel_points/custom_rewards/redemptions?broadcaster_id={room}&reward_id={reward_id}&id={id}"),
+            Some(serde_json::json!({ "status": if fulfil { "FULFILLED" } else { "CANCELED" } })),
+        )
+        .map(|_| if fulfil { "Redemption completed".into() } else { "Redemption refunded".into() }),
+    }
+}
+
+/// Twitch chat commands typed into the input (like Chatterino): /ban, /timeout, /slow, /raid ...
+/// Returns None when the text isn't one of these.
+pub fn parse_command(text: &str) -> Option<Result<ModCmd, String>> {
+    let t = text.trim();
+    let t = t.strip_prefix('/').or_else(|| t.strip_prefix('.'))?;
+    let mut it = t.split_whitespace();
+    let cmd = it.next()?.to_lowercase();
+    let args: Vec<&str> = it.collect();
+    let rest = |from: usize| args.get(from..).map(|a| a.join(" ")).unwrap_or_default();
+    let user = |i: usize| args.get(i).map(|s| s.trim_start_matches('@').to_string()).ok_or_else(|| format!("/{cmd} needs a user name"));
+    let dur = |s: &str| -> Option<u32> {
+        let s = s.to_lowercase();
+        let (n, unit) = s.split_at(s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len()));
+        let n: u32 = n.parse().ok()?;
+        Some(n * match unit { "" | "s" => 1, "m" => 60, "h" => 3600, "d" => 86400, "w" => 604800, _ => return None })
+    };
+    let settings = |v: Value| Some(Ok(ModCmd::Settings(v)));
+    Some(match cmd.as_str() {
+        "ban" => user(0).map(|u| ModCmd::Ban { user: u, secs: None, reason: rest(1) }),
+        "timeout" => user(0).map(|u| ModCmd::Ban {
+            user: u,
+            secs: Some(args.get(1).and_then(|d| dur(d)).unwrap_or(600)),
+            reason: rest(2),
+        }),
+        "untimeout" | "unban" => user(0).map(|u| ModCmd::Unban { user: u }),
+        "warn" => user(0).map(|u| ModCmd::Warn { user: u, reason: rest(1) }),
+        "mod" => user(0).map(|u| ModCmd::AddMod { user: u }),
+        "unmod" => user(0).map(|u| ModCmd::RemoveMod { user: u }),
+        "vip" => user(0).map(|u| ModCmd::AddVip { user: u }),
+        "unvip" => user(0).map(|u| ModCmd::RemoveVip { user: u }),
+        "shoutout" | "so" => user(0).map(|u| ModCmd::Shoutout { user: u }),
+        "raid" => user(0).map(|u| ModCmd::Raid { user: u }),
+        "unraid" => Ok(ModCmd::Unraid),
+        "clear" => Ok(ModCmd::Clear),
+        "shield" => Ok(ModCmd::Shield(true)),
+        "shieldoff" => Ok(ModCmd::Shield(false)),
+        "announce" | "announceblue" | "announcegreen" | "announceorange" | "announcepurple" => {
+            if args.is_empty() {
+                Err("/announce needs a message".into())
+            } else {
+                Ok(ModCmd::Announce { text: rest(0), color: cmd.trim_start_matches("announce").to_string() })
+            }
+        }
+        "slow" => return settings(serde_json::json!({ "slow_mode": true, "slow_mode_wait_time": args.first().and_then(|d| dur(d)).unwrap_or(30).clamp(3, 120) })),
+        "slowoff" => return settings(serde_json::json!({ "slow_mode": false })),
+        "followers" => return settings(serde_json::json!({ "follower_mode": true, "follower_mode_duration": args.first().and_then(|d| dur(d)).map(|s| s / 60).unwrap_or(0) })),
+        "followersoff" => return settings(serde_json::json!({ "follower_mode": false })),
+        "subscribers" | "subs" => return settings(serde_json::json!({ "subscriber_mode": true })),
+        "subscribersoff" | "subsoff" => return settings(serde_json::json!({ "subscriber_mode": false })),
+        "emoteonly" => return settings(serde_json::json!({ "emote_mode": true })),
+        "emoteonlyoff" => return settings(serde_json::json!({ "emote_mode": false })),
+        "uniquechat" | "r9kbeta" => return settings(serde_json::json!({ "unique_chat_mode": true })),
+        "uniquechatoff" | "r9kbetaoff" => return settings(serde_json::json!({ "unique_chat_mode": false })),
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod command_tests {
+    use super::*;
+    #[test]
+    fn commands() {
+        assert!(matches!(parse_command("/timeout @bob 10m spam"), Some(Ok(ModCmd::Ban { secs: Some(600), .. }))));
+        assert!(matches!(parse_command("/ban bob"), Some(Ok(ModCmd::Ban { secs: None, .. }))));
+        assert!(matches!(parse_command("/slow 45"), Some(Ok(ModCmd::Settings(_)))));
+        assert!(matches!(parse_command("/announce hello all"), Some(Ok(ModCmd::Announce { .. }))));
+        assert!(matches!(parse_command("/ban"), Some(Err(_))));
+        assert!(parse_command("/me waves").is_none());
+        assert!(parse_command("hello").is_none());
+    }
+}
+
+/// Cheer images (Cheer100 etc.) of a channel, including the global ones.
+pub fn load_cheermotes(store: &Store, room: &str) {
+    let Ok(v) = helix_call(store, "GET", &format!("bits/cheermotes?broadcaster_id={room}"), None) else { return };
+    let mut list = Vec::new();
+    for c in v["data"].as_array().into_iter().flatten() {
+        let Some(prefix) = c["prefix"].as_str() else { continue };
+        let mut tiers = Vec::new();
+        for t in c["tiers"].as_array().into_iter().flatten() {
+            let scale = if net::hidpi() { "2" } else { "1" };
+            let Some(url) = t["images"]["dark"]["animated"][scale].as_str().or(t["images"]["dark"]["static"][scale].as_str()) else { continue };
+            let color = t["color"].as_str().and_then(crate::model::parse_hex_color).unwrap_or(egui::Color32::from_rgb(0x91, 0x47, 0xff));
+            tiers.push((t["min_bits"].as_u64().unwrap_or(1), Arc::from(url), color));
+        }
+        tiers.sort_by_key(|t| t.0);
+        list.push((prefix.to_lowercase(), tiers));
+    }
+    store.cheermotes.write().unwrap().insert(room.to_string(), list);
+}

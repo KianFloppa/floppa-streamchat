@@ -196,7 +196,7 @@
     }
     appRow++;
     if (m.hl) line.style.background = m.hl;
-    else if (st.alt && appRow % 2 === 0) line.style.background = st.bgAlt;
+    else if (st.alt && !st.transparent && appRow % 2 === 0) line.style.background = st.bgAlt;
     if (m.bar) line.style.boxShadow = "inset " + 3 * st.ppp + "px 0 0 " + m.bar;
     if (m.reply) { line.appendChild(el("span", "reply", m.reply)); line.appendChild(document.createElement("br")); }
     if (m.sys) {

@@ -3,3 +3,4 @@ __pycache__/
 *.pyc
 *.jks
 *.pass
+updates/version.json.prev

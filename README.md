@@ -56,6 +56,13 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.1 (2026-12-16)
+- Your own sub emotes (and every other emote your Twitch account owns) work in your own messages, the emote picker ("Your Twitch emotes") and Tab completion: loaded from Helix `chat/emotes/user` (new scope `user:read:emotes`; the app asks for one new login).
+- Moderator tools through Helix: typed commands `/timeout name 10m`, `/ban`, `/unban`, `/warn`, `/slow 60`, `/slowoff`, `/followers 30m`, `/subs`, `/emoteonly`, `/uniquechat` (and `...off`), `/clear`, `/shield`, `/announce`, `/raid`, `/unraid`, `/shoutout`, `/mod`, `/unmod`, `/vip`, `/unvip`; a "Moderate #channel" menu in each split; Warn and Shoutout on user cards, mod / VIP in your own channel.
+- EventSub (WebSocket): AutoMod held messages (right-click Allow / Deny), messages of restricted suspicious users (only moderators see them), channel point redemptions in your own channel (right-click Complete / Refund), hype trains.
+- Optional "Twitch style" (Appearance): animated cheer images with their amounts, gift bombs as one line, colored sub, bits, raid and announcement notices.
+- OBS overlay with the plain link: transparent background by default (it used the app's dark background), no alternating lines when transparent.
+
 ### 0.5.0 (2026-12-14)
 - **Instagram Live** (Windows and Linux): new Settings page **Instagram Live**. Paste the stream URL and key from Instagram's Live Producer and press **Go live**: the app logs in to Floppa Studio's obs-websocket, sets them on its Instagram output (Aitum's `set_output_target`) and starts it; **Stop** stops it. The key is not saved (it changes every broadcast).
 - Instagram comments in the chat: add your account in Change channels (field **Instagram Live**, `IG` tag, pink). They are read through Instagram's official API with an access token from your own Meta app (pasted on the same page; renewed by the app after 7 days). Setup: [docs/INSTAGRAM.md](docs/INSTAGRAM.md). Not yet tested with a real broadcast; if Instagram refuses live comments for this token type, the chat says so plainly.

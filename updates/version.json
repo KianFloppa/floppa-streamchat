@@ -1,11 +1,7 @@
 {
-  "version": "0.5.0",
-  "sha256": "021b629084c1fda74ee815844bcebd192a579de9733c2282c7ec7be16bcb7ac6",
+  "version": "0.5.1",
+  "sha256": "75325ed754cda83de2ba229c1e29a42955fb20550f2d895c1f90139b6760b6a6",
   "file": "FloppaStreamChat.exe",
-  "notes": "Instagram Live: Settings, Instagram Live starts Floppa Studio's Instagram output with the stream key from Live Producer (Go live, Stop), and your Instagram comments show in the chat with an IG tag, read through Instagram's official API with a token from your own Meta app.",
-  "date": "2026-12-14",
-  "linux": {
-    "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "7272ae7dec0d5fac30229bc0cd8dd53d87af61ee493d1418a6d02cbcf4424bdc"
-  }
+  "notes": "Your sub emotes, all moderator tools, AutoMod, channel point redemptions, activity feed, full-quality badges, optional Twitch style. Log in again once to allow them.",
+  "date": "2026-12-16"
 }

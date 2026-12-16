@@ -52,7 +52,8 @@ EXE_MB = (OUT / EXE).stat().st_size / 1_000_000
 VER = VERSION["version"]
 UPDATED = nice_date(VERSION.get("date") or LOG[0]["date"])
 SIZE = f"{EXE_MB:.1f} MB"
-LINUX = VERSION.get("linux") or {}
+# a Windows-first release keeps the last Linux file in linux.json until the new one is built
+LINUX = VERSION.get("linux") or (json.loads((OUT / "linux.json").read_text(encoding="utf-8")) if (OUT / "linux.json").exists() else {})
 LINUX_FILE = LINUX.get("file", "")
 # a release without a new APK keeps the last one in android.json (older apps on Android see no update then)
 ANDROID = VERSION.get("android") or (json.loads((OUT / "android.json").read_text(encoding="utf-8")) if (OUT / "android.json").exists() else {})
@@ -344,6 +345,10 @@ def features():
 <ul class="ticks">
 <li><b>From the usercard</b><span>Timeouts of 1 minute, 10 minutes, 1 hour or 1 day, ban and unban, in channels where you are a moderator.</span></li>
 <li><b>From the message</b><span>Right-click a message to delete it.</span></li>
+<li><b>Every moderator tool</b><span>Chat modes (slow, followers, subs, emote only, unique chat), Shield Mode, clear chat, warnings, raids, shoutouts and announcements, from a menu or typed like /timeout name 10m. AutoMod held messages can be allowed or denied, and messages from restricted users show for mods.</span></li>
+<li><b>Your sub emotes</b><span>Every emote your Twitch account owns works in your messages, the emote picker and Tab completion.</span></li>
+<li><b>Your channel</b><span>Channel point redemptions show in chat and can be completed or refunded, hype trains are announced, and you can add moderators and VIPs from a user card.</span></li>
+<li><b>Twitch style, if you like it</b><span>Optional: animated cheer images, gift bombs as one line and colored sub, bits and raid notices.</span></li>
 </ul>
 <h2 class="sub" id="light">Light on your PC</h2>
 <ul class="ticks">

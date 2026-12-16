@@ -32,8 +32,21 @@ pub fn client_id(custom: &str) -> Option<String> {
 
 pub const REDIRECT_PORT: u16 = 17563;
 pub const REDIRECT_URI: &str = "http://localhost:17563";
-pub const SCOPES: &str =
-    "chat:read chat:edit moderator:manage:banned_users moderator:manage:chat_messages user:read:chat";
+/// Login permissions: chat, your emotes (sub emotes), and the moderator / streamer tools.
+pub const SCOPES: &str = "chat:read chat:edit user:read:chat user:read:emotes \
+moderator:manage:banned_users moderator:manage:chat_messages moderator:manage:chat_settings \
+moderator:manage:announcements moderator:manage:automod moderator:manage:shield_mode moderator:manage:warnings \
+moderator:manage:shoutouts moderator:read:suspicious_users moderator:manage:unban_requests moderator:read:followers \
+channel:manage:moderators channel:manage:vips channel:manage:raids channel:read:redemptions channel:manage:redemptions \
+bits:read channel:read:hype_train";
+
+/// Permissions the account's token doesn't have yet (logged in with an older version).
+pub fn missing_scopes(acc: &Account) -> Vec<&'static str> {
+    if acc.scopes.is_empty() && acc.client_id.is_empty() {
+        return Vec::new(); // pasted token, unknown
+    }
+    SCOPES.split_whitespace().filter(|s| !acc.scopes.iter().any(|h| h == s)).collect()
+}
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Account {
@@ -41,6 +54,9 @@ pub struct Account {
     pub user_id: String,
     pub token: String,
     pub client_id: String,
+    /// What the token may do (from Twitch's validate endpoint).
+    #[serde(default)]
+    pub scopes: Vec<String>,
 }
 
 /// Check a token with Twitch and build the account from it.
@@ -55,6 +71,7 @@ pub fn validate(token: &str) -> Result<Account, String> {
         login: v["login"].as_str().ok_or("No login in response")?.to_string(),
         user_id: v["user_id"].as_str().unwrap_or_default().to_string(),
         client_id: v["client_id"].as_str().unwrap_or_default().to_string(),
+        scopes: v["scopes"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(String::from)).collect(),
         token,
     })
 }

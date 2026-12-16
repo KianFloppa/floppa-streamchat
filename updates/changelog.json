@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.1",
+  "date": "2026-12-16",
+  "notes": "Your sub emotes, all moderator tools, AutoMod, channel point redemptions, activity feed, full-quality badges, optional Twitch style. Log in again once to allow them."
+ },
+ {
   "version": "0.5.0",
   "date": "2026-12-14",
   "notes": "Instagram Live: Settings, Instagram Live starts Floppa Studio's Instagram output with the stream key from Live Producer (Go live, Stop), and your Instagram comments show in the chat with an IG tag, read through Instagram's official API with a token from your own Meta app."

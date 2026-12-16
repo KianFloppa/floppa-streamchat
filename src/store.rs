@@ -3,7 +3,7 @@
 use crate::model::{Badge, Emote};
 use crate::twitch::auth::Account;
 use std::collections::HashMap;
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 
 #[derive(Default)]
 pub struct Store {
@@ -13,6 +13,8 @@ pub struct Store {
     pub channel_emotes: RwLock<HashMap<String, HashMap<String, Emote>>>,
     /// Twitch emotes seen in chat (for tab completion).
     pub seen_twitch_emotes: RwLock<HashMap<String, Emote>>,
+    /// Twitch emotes the logged-in account owns (sub emotes etc.), for own messages, picker, Tab.
+    pub my_emotes: RwLock<HashMap<String, Emote>>,
     /// "set/version" -> badge, from Twitch (needs login) or built in.
     pub global_badges: RwLock<HashMap<String, Badge>>,
     /// Channel login -> "set/version" -> badge.
@@ -23,6 +25,10 @@ pub struct Store {
     pub highlight_words: RwLock<Vec<String>>,
     /// Load recent messages when joining a Twitch channel.
     pub load_history: std::sync::atomic::AtomicBool,
+    /// "Twitch style": cheer images, gift bombs as one line, colored sub / bits notices.
+    pub twitch_style: std::sync::atomic::AtomicBool,
+    /// Cheer images per channel id ("" = global): (prefix lower case, tiers (min bits, image, color)).
+    pub cheermotes: RwLock<HashMap<String, Vec<(String, Vec<(u64, Arc<str>, egui::Color32)>)>>>,
 }
 
 impl Store {
@@ -65,6 +71,10 @@ impl Store {
                 out.push((format!("#{channel}"), sort(m.values().cloned().collect())));
             }
         }
+        let mine: Vec<Emote> = self.my_emotes.read().unwrap().values().cloned().collect();
+        if !mine.is_empty() {
+            out.push(("Your Twitch emotes".to_string(), sort(mine)));
+        }
         let seen: Vec<Emote> = self.seen_twitch_emotes.read().unwrap().values().cloned().collect();
         if !seen.is_empty() {
             out.push(("Twitch emotes seen in chat".to_string(), sort(seen)));
@@ -80,6 +90,7 @@ impl Store {
         }
         v.extend(self.global_emotes.read().unwrap().keys().cloned());
         v.extend(self.seen_twitch_emotes.read().unwrap().keys().cloned());
+        v.extend(self.my_emotes.read().unwrap().keys().cloned());
         v.sort_unstable_by_key(|s| s.to_lowercase());
         v.dedup();
         v

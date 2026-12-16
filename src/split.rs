@@ -58,6 +58,10 @@ pub enum SplitAction {
     EmotePicker,
     ReloadEmotes,
     Toast(String),
+    /// Open the activity feed window.
+    Activity,
+    /// A moderator / streamer action in a Twitch channel.
+    Mod { channel: String, cmd: crate::twitch::api::ModCmd },
     /// The button of a "not connected" note above the chat.
     Fix(Source, Fix),
 }
@@ -500,6 +504,28 @@ impl Split {
                     ui.ctx().copy_text(format!("{} {}: {}", m.time.format("%H:%M"), m.display_name, m.text));
                     ui.close();
                 }
+                {
+                    use crate::model::MsgAction;
+                    use crate::twitch::api::ModCmd;
+                    let ch = m.source.name.clone();
+                    let opts: Vec<(&str, ModCmd)> = match &m.action {
+                        Some(MsgAction::Automod { msg_id }) => vec![
+                            ("Allow message", ModCmd::Automod { msg_id: msg_id.clone(), user: String::new(), allow: true }),
+                            ("Deny message", ModCmd::Automod { msg_id: msg_id.clone(), user: String::new(), allow: false }),
+                        ],
+                        Some(MsgAction::Redemption { reward_id, id }) => vec![
+                            ("Complete redemption", ModCmd::Redemption { reward_id: reward_id.clone(), id: id.clone(), fulfil: true }),
+                            ("Refund points", ModCmd::Redemption { reward_id: reward_id.clone(), id: id.clone(), fulfil: false }),
+                        ],
+                        None => Vec::new(),
+                    };
+                    for (label, cmd) in opts {
+                        if ui.button(label).clicked() {
+                            actions.push(SplitAction::Mod { channel: ch.clone(), cmd });
+                            ui.close();
+                        }
+                    }
+                }
                 if m.source.platform == Platform::Twitch && !m.server_id.is_empty() && sh.logged_in {
                     if ui.button("Reply").clicked() {
                         self.reply_to = Some((m.server_id.clone(), m.display_name.split(" (").next().unwrap_or("").to_string()));
@@ -769,9 +795,55 @@ impl Split {
                 if self.twitch_channel().is_some() && ui.button("Reload emotes").clicked() {
                     actions.push(SplitAction::ReloadEmotes);
                 }
+                if ui.button("Activity feed").on_hover_text("Subs, gifts, bits, raids, follows and redemptions of all your channels in their own window").clicked() {
+                    actions.push(SplitAction::Activity);
+                    ui.close();
+                }
                 if ui.button("Clear messages").clicked() {
                     self.entries.clear();
                     self.offset = 0.0;
+                }
+                // Moderator tools for each Twitch channel of this split where you are a moderator.
+                let mod_chans: Vec<String> = self
+                    .sources
+                    .iter()
+                    .filter(|s| s.platform == crate::model::Platform::Twitch && (sh.mod_in)(&s.name))
+                    .map(|s| s.name.clone())
+                    .collect();
+                for ch in mod_chans {
+                    use crate::twitch::api::ModCmd;
+                    let set = |v: serde_json::Value| ModCmd::Settings(v);
+                    ui.separator();
+                    ui.menu_button(format!("Moderate #{ch}"), |ui| {
+                        let mut pick = |ui: &mut Ui, label: &str, cmd: ModCmd| {
+                            if ui.button(label).clicked() {
+                                actions.push(SplitAction::Mod { channel: ch.clone(), cmd });
+                                ui.close();
+                            }
+                        };
+                        ui.label(egui::RichText::new("Chat modes").small().color(THEME.system));
+                        pick(ui, "Slow mode 30 s", set(serde_json::json!({ "slow_mode": true, "slow_mode_wait_time": 30 })));
+                        pick(ui, "Slow mode off", set(serde_json::json!({ "slow_mode": false })));
+                        pick(ui, "Followers only (10 min)", set(serde_json::json!({ "follower_mode": true, "follower_mode_duration": 10 })));
+                        pick(ui, "Followers only off", set(serde_json::json!({ "follower_mode": false })));
+                        pick(ui, "Subscribers only", set(serde_json::json!({ "subscriber_mode": true })));
+                        pick(ui, "Subscribers only off", set(serde_json::json!({ "subscriber_mode": false })));
+                        pick(ui, "Emote only", set(serde_json::json!({ "emote_mode": true })));
+                        pick(ui, "Emote only off", set(serde_json::json!({ "emote_mode": false })));
+                        pick(ui, "Unique chat", set(serde_json::json!({ "unique_chat_mode": true })));
+                        pick(ui, "Unique chat off", set(serde_json::json!({ "unique_chat_mode": false })));
+                        ui.separator();
+                        pick(ui, "Shield Mode on", ModCmd::Shield(true));
+                        pick(ui, "Shield Mode off", ModCmd::Shield(false));
+                        pick(ui, "Clear chat for everyone", ModCmd::Clear);
+                        pick(ui, "Cancel raid", ModCmd::Unraid);
+                        ui.separator();
+                        ui.label(
+                            egui::RichText::new("Type in the chat box: /announce, /raid name, /shoutout name, /warn name reason, /timeout name 10m, /ban, /unban, /mod, /vip, /slow 60, /followers 30m")
+                                .small()
+                                .color(THEME.system),
+                        );
+                    });
                 }
                 if sh.has_left || sh.has_right {
                     ui.separator();

@@ -51,10 +51,16 @@ pub struct Settings {
     pub timestamp_seconds: bool,
     pub show_badges: bool,
     pub show_platform_tags: bool,
+    /// Square platform icons instead of text tags (optional, still being improved).
+    #[serde(default)]
+    pub platform_icons: bool,
     pub alternate_rows: bool,
     /// Split header: one total of the viewers of all live chats in the split, instead of a count per chat.
     #[serde(default = "yes")]
     pub total_viewers: bool,
+    /// Optional Twitch look: cheer images, gift bombs as one line, colored sub / bits / raid notices.
+    #[serde(default)]
+    pub twitch_style: bool,
     /// Animations at 12.5 fps instead of 25 while the window isn't focused (less GPU while gaming).
     #[serde(default = "yes")]
     pub slow_background: bool,
@@ -83,7 +89,9 @@ pub struct Settings {
     #[serde(default = "yes")]
     pub overlay_same: bool,
     /// Same-as-the-app look without the app's dark background (only the messages over the game).
-    #[serde(default)]
+    /// Overlay background: transparent by default (an OBS overlay goes over the game).
+    /// New name, so everyone who had the old dark default gets transparent once.
+    #[serde(default = "yes", rename = "overlay_clear")]
     pub overlay_transparent: bool,
     pub overlay_port: u16,
     /// -1 = chats of every tab, otherwise only the chats of this tab
@@ -139,8 +147,10 @@ impl Default for Settings {
             timestamp_seconds: false,
             show_badges: true,
             show_platform_tags: true,
+            platform_icons: false,
             alternate_rows: false,
             total_viewers: true,
+            twitch_style: false,
             slow_background: true,
             separator_lines: false,
             animate_emotes: true,
@@ -160,7 +170,7 @@ impl Default for Settings {
             always_on_top: false,
             overlay_enabled: true,
             overlay_same: true,
-            overlay_transparent: false,
+            overlay_transparent: true,
             overlay_port: crate::overlay::DEFAULT_PORT,
             overlay_tab: -1,
             overlay_fade: 30,

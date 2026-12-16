@@ -17,7 +17,7 @@ use std::time::Duration;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BASE: &str = "https://floppastreamchat.pages.dev";
 /// Shown once after the app updated itself.
-pub const WHATS_NEW: &str = "Instagram Live: Settings, Instagram Live starts Floppa Studio's Instagram output with the key from Live Producer, and your Instagram comments show in the chat with a token from your own Meta app.";
+pub const WHATS_NEW: &str = "Your sub emotes, all moderator tools, AutoMod and channel point redemptions, optional Twitch style. Log in again once to allow them.";
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct UpdateInfo {

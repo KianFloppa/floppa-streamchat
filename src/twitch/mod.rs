@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod auth;
+pub mod eventsub;
 
 use crate::model::{self, Badge, Elem, Emote, Event, Highlight, Kind, Message, Source};
 use crate::store::Store;
@@ -260,8 +261,43 @@ fn user_message(store: &Store, m: &IrcMsg, channel: &str, text: &str) -> Message
     if let Some(bits) = m.tags.get("bits") {
         msg.system_text = Some(format!("Cheered {bits} bits"));
         msg.highlight = Highlight::Notice;
+        if store.twitch_style.load(std::sync::atomic::Ordering::Relaxed) {
+            msg.highlight = Highlight::Paid(Color32::from_rgb(0x3b, 0x22, 0x6e));
+            cheer_images(store, m.tags.get("room-id").map(|s| s.as_str()).unwrap_or(""), &mut msg);
+        }
     }
     msg
+}
+
+/// "Cheer100" -> the animated cheer image and "100" in the tier's color (like on Twitch).
+fn cheer_images(store: &Store, room: &str, msg: &mut Message) {
+    let all = store.cheermotes.read().unwrap();
+    let Some(list) = all.get(room) else { return };
+    let mut out = Vec::with_capacity(msg.elems.len() + 4);
+    for el in msg.elems.drain(..) {
+        let found = match &el {
+            Elem::Text(w) => {
+                let split = w.find(|c: char| c.is_ascii_digit()).filter(|&i| i > 0);
+                split.and_then(|i| {
+                    let (p, n) = w.split_at(i);
+                    let n: u64 = n.parse().ok()?;
+                    let (_, tiers) = list.iter().find(|(pre, _)| *pre == p.to_lowercase())?;
+                    let tier = tiers.iter().rev().find(|t| t.0 <= n).or(tiers.first())?;
+                    Some((w.clone(), n, tier.1.clone(), tier.2))
+                })
+            }
+            _ => None,
+        };
+        match found {
+            Some((name, n, url, color)) => {
+                out.push(Elem::Emote(Emote { name, url, size: None, scale: if crate::net::hidpi() { 2.0 } else { 1.0 }, zero_width: false, provider: "Cheer" }));
+                out.push(Elem::Glue);
+                out.push(Elem::Colored(n.to_string(), color));
+            }
+            None => out.push(el),
+        }
+    }
+    msg.elems = out;
 }
 
 fn send_msg(events: &Sender<Event>, ctx: &egui::Context, msg: Message) {
@@ -383,6 +419,19 @@ fn run(rx: Receiver<Cmd>, store: Arc<Store>, events: Sender<Event>, ctx: egui::C
                             let fake = IrcMsg { tags, nick: login, command: "PRIVMSG", params: vec![], trailing: None };
                             let mut msg = user_message(&store, &fake, &channel, &text);
                             msg.badges = badges;
+                            // Twitch marks emotes only in other people's messages: mark our own here.
+                            {
+                                let mine = store.my_emotes.read().unwrap();
+                                if !mine.is_empty() {
+                                    for el in msg.elems.iter_mut() {
+                                        if let Elem::Text(t) = el {
+                                            if let Some(e) = mine.get(t.as_str()) {
+                                                *el = Elem::Emote(e.clone());
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             send_msg(&events, &ctx, msg);
                         }
                     }
@@ -438,12 +487,28 @@ fn run(rx: Receiver<Cmd>, store: Arc<Store>, events: Sender<Event>, ctx: egui::C
                         send_msg(&events, &ctx, msg);
                     }
                     "USERNOTICE" => {
+                        let style = store.twitch_style.load(std::sync::atomic::Ordering::Relaxed);
+                        let kind = m.tags.get("msg-id").map(|s| s.as_str()).unwrap_or("");
+                        // Twitch style: a gift bomb is one line ("X is gifting 50 subs"), not 50 more.
+                        if style && kind == "subgift" && m.tags.contains_key("msg-param-community-gift-id") {
+                            continue;
+                        }
                         let mut msg = user_message(&store, &m, &chan, m.trailing.unwrap_or(""));
                         msg.system_text = m.tags.get("system-msg").cloned();
-                        if msg.system_text.is_none() && m.tags.get("msg-id").map(|s| s.as_str()) == Some("announcement") {
+                        if msg.system_text.is_none() && kind == "announcement" {
                             msg.system_text = Some("Announcement".into());
                         }
                         msg.highlight = Highlight::Notice;
+                        if style {
+                            msg.highlight = match kind {
+                                "sub" | "resub" | "subgift" | "submysterygift" | "giftpaidupgrade" | "primepaidupgrade" => {
+                                    Highlight::Paid(Color32::from_rgb(0x2e, 0x1f, 0x52))
+                                }
+                                "raid" => Highlight::Paid(Color32::from_rgb(0x12, 0x3a, 0x4a)),
+                                "announcement" => Highlight::Paid(Color32::from_rgb(0x2a, 0x2a, 0x40)),
+                                _ => Highlight::Notice,
+                            };
+                        }
                         if m.trailing.is_none() {
                             msg.display_name.clear();
                             msg.badges.clear();
@@ -503,6 +568,9 @@ fn run(rx: Receiver<Cmd>, store: Arc<Store>, events: Sender<Event>, ctx: egui::C
                                 let (store, ch, rid, ctx) = (store.clone(), chan.clone(), room_id.clone(), ctx.clone());
                                 let ev = events.clone();
                                 std::thread::spawn(move || {
+                                    if store.account.read().unwrap().is_some() {
+                                        api::load_cheermotes(&store, &rid);
+                                    }
                                     api::load_channel_emotes(&store, &ch, &rid);
                                     api::load_channel_badges(&store, &ch, &rid);
                                     if store.load_history.load(std::sync::atomic::Ordering::Relaxed) {

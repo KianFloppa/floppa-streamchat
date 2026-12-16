@@ -85,6 +85,14 @@ pub struct App {
     applied_ig_token: String,
     overlay: crate::overlay::Overlay,
     overlay_error: Option<String>,
+    scope_hint_shown: bool,
+    /// Activity feed: subs, gifts, bits, raids, follows, redemptions (newest last).
+    activity: std::collections::VecDeque<Arc<crate::model::Message>>,
+    activity_open: bool,
+    update_checking: bool,
+    /// Twitch channels for EventSub (where you moderate or stream).
+    es_channels: crate::twitch::eventsub::Channels,
+    es_last: f64,
     /// What the overlay was last told: the shown tab and its chats, and the look (same-as-the-app overlay)
     overlay_key: String,
     overlay_style: String,
@@ -172,6 +180,7 @@ impl App {
             let store = store.clone();
             let ctx = ctx.clone();
             std::thread::spawn(move || {
+                api::load_user_emotes(&store);
                 api::load_global_emotes(&store);
                 api::load_global_badges(&store);
                 ctx.request_repaint();
@@ -190,6 +199,12 @@ impl App {
             applied_ig_token: settings.ig_token.clone(),
             overlay: crate::overlay::Overlay::default(),
             overlay_error: None,
+            scope_hint_shown: false,
+            activity: Default::default(),
+            activity_open: false,
+            update_checking: false,
+            es_channels: Default::default(),
+            es_last: 0.0,
             overlay_key: String::new(),
             overlay_style: String::new(),
             joined: HashSet::new(),
@@ -265,6 +280,7 @@ impl App {
         app.selected = app.selected.min(app.tabs.len() - 1);
         app.update_highlights();
         app.sync_sources();
+        crate::twitch::eventsub::start(app.store.clone(), app.es_channels.clone(), app.tx.clone(), app.ctx.clone());
         if app.settings.first_start {
             app.open_dialog(DialogTarget::NewSplit(0));
             if let Some(d) = &mut app.dialog {
@@ -394,6 +410,7 @@ impl App {
             ts_seconds: s.timestamp_seconds,
             show_badges: s.show_badges,
             show_platform: s.show_platform_tags && multi,
+            platform_icons: s.platform_icons,
             bold_names: s.bold_usernames,
             readable_colors: s.readable_colors,
             compact_emotes: s.compact_emotes,
@@ -466,7 +483,12 @@ impl App {
         let limit = self.settings.message_limit;
         while let Ok(ev) = self.rx.try_recv() {
             match ev {
+                Event::Activity(m) => self.push_activity(m),
+                Event::UpdateChecked => self.update_checking = false,
                 Event::Message(m) => {
+                    if m.system_text.is_some() && !matches!(m.highlight, crate::model::Highlight::None | crate::model::Highlight::Mention | crate::model::Highlight::FirstMessage) {
+                        self.push_activity(m.clone());
+                    }
                     if self.settings.overlay_enabled && self.overlay_wants(&m.source) {
                         self.overlay.message(&m, &self.overlay_look());
                     }
@@ -594,6 +616,7 @@ impl App {
                             let c = ctx.clone();
                             std::thread::spawn(move || {
                                 api::load_global_badges(&store);
+                                api::load_user_emotes(&store);
                                 c.request_repaint();
                             });
                             self.token_input.clear();
@@ -1230,7 +1253,14 @@ impl App {
                     }
                 }
             }
-            SplitAction::Send { channel, text, reply_to } => self.twitch.send(&channel, &text, reply_to),
+            SplitAction::Send { channel, text, reply_to } => match api::parse_command(&text) {
+                // Mod commands go through Twitch's API (Twitch chat no longer runs typed commands).
+                Some(Ok(cmd)) => self.mod_cmd(&channel, cmd),
+                Some(Err(e)) => self.toast(ctx, e),
+                None => self.twitch.send(&channel, &text, reply_to),
+            },
+            SplitAction::Mod { channel, cmd } => self.mod_cmd(&channel, cmd),
+            SplitAction::Activity => self.activity_open = true,
             SplitAction::Delete(m) => {
                 let room = self.store.room_ids.read().unwrap().get(&m.source.name).cloned();
                 if let Some(room) = room {
@@ -1368,6 +1398,142 @@ impl App {
         self.usercard = Some(UserCard { msg, entries, tab, split, profile });
     }
 
+    /// Run a moderator / streamer action in the background; the result shows as a toast.
+    fn mod_cmd(&mut self, channel: &str, cmd: api::ModCmd) {
+        let Some(room) = self.store.room_ids.read().unwrap().get(channel).cloned() else {
+            self.toast(&self.ctx.clone(), format!("#{channel} isn't connected yet"));
+            return;
+        };
+        let (store, tx, c) = (self.store.clone(), self.tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let text = match api::moderate(&store, &room, cmd) {
+                Ok(t) => t,
+                Err(e) if e.contains("scope") || e.contains("Missing") => {
+                    format!("{e}. Log out and log in once in Settings, Accounts to allow this.")
+                }
+                Err(e) => e,
+            };
+            let _ = tx.send(Event::Toast(text));
+            c.request_repaint();
+        });
+    }
+
+    fn page_about(&mut self, ui: &mut Ui) {
+        ui.heading("Floppa StreamChat");
+        ui.label(format!("Version {}", crate::update::VERSION));
+        ui.label("Twitch, YouTube, Kick, TikTok and Instagram chat in one window, written in Rust.");
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let ready = self.update.as_ref().is_some_and(|u| self.update_ready.as_deref() == Some(u.version.as_str()));
+            if let Some(u) = self.update.clone() {
+                ui.label(egui::RichText::new(format!("Version {} is {}", u.version, if ready { "ready" } else { "available" })).strong());
+                let label = if ready { "Restart now" } else if self.update_preparing { "Downloading..." } else { "Update now" };
+                if ui.button(label).clicked() && !self.update_preparing {
+                    self.save_now(ui.ctx());
+                    let res = if ready { crate::update::install(&u) } else { crate::update::apply(&u) };
+                    if let Err(e) = res {
+                        let c = ui.ctx().clone();
+                        self.toast(&c, format!("Update failed: {e}"));
+                    }
+                }
+            } else if ui.button(if self.update_checking { "Checking..." } else { "Check for updates" }).clicked() && !self.update_checking {
+                self.update_checking = true;
+                let (tx, c) = (self.tx.clone(), ui.ctx().clone());
+                std::thread::spawn(move || {
+                    match crate::update::check() {
+                        Ok(Some(info)) => {
+                            let _ = tx.send(Event::UpdateAvailable(info, false));
+                        }
+                        Ok(None) => {
+                            let _ = tx.send(Event::Toast(format!("You have the newest version ({})", crate::update::VERSION)));
+                        }
+                        Err(e) => {
+                            let _ = tx.send(Event::Toast(format!("Could not check for updates: {e}")));
+                        }
+                    }
+                    let _ = tx.send(Event::UpdateChecked);
+                    c.request_repaint();
+                });
+            }
+        });
+        ui.add_space(6.0);
+        if ui.link("Source code and docs on GitHub").clicked() {
+            let _ = crate::platform::open_url("https://github.com/KianFloppa/floppa-streamchat");
+        }
+        if ui.link("Patch notes").clicked() {
+            let _ = crate::platform::open_url("https://floppastreamchat.pages.dev/patch-notes/");
+        }
+        if ui.link("Open log file").clicked() {
+            let _ = crate::platform::open_url(crate::log::path());
+        }
+        if ui.link("Open settings folder").clicked() {
+            let _ = crate::platform::open_url(crate::settings::config_dir());
+        }
+    }
+
+    fn push_activity(&mut self, m: Arc<crate::model::Message>) {
+        // AutoMod and restricted-user notes are moderation, not activity.
+        if matches!(m.action, Some(crate::model::MsgAction::Automod { .. })) || m.system_text.as_deref().is_some_and(|t| t.starts_with("Restricted user")) {
+            return;
+        }
+        self.activity.push_back(m);
+        while self.activity.len() > 500 {
+            self.activity.pop_front();
+        }
+    }
+
+    /// Activity feed in its own window (inside the main window where extra windows aren't possible).
+    fn activity_ui(&mut self, ctx: &egui::Context) {
+        if !self.activity_open {
+            return;
+        }
+        let items: Vec<Arc<crate::model::Message>> = self.activity.iter().rev().cloned().collect();
+        let mut close = false;
+        let body = |ui: &mut Ui| {
+            ui.label(egui::RichText::new("Newest first. Follows need you to be a moderator of the channel or its streamer.").small().color(THEME.system));
+            ui.separator();
+            if items.is_empty() {
+                ui.label(egui::RichText::new("Nothing yet: subs, gifts, bits, raids, follows and redemptions show up here.").color(THEME.system));
+            }
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                for m in &items {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(egui::RichText::new(m.time.format("%H:%M").to_string()).small().color(THEME.system));
+                        let tag = m.source.platform;
+                        ui.label(egui::RichText::new(tag.tag()).small().strong().background_color(tag.color()).color(tag.tag_text()));
+                        ui.label(egui::RichText::new(format!("#{}", m.source.name)).small().color(THEME.system));
+                        if let crate::model::Highlight::Paid(c) = m.highlight {
+                            let (r, _) = ui.allocate_exact_size(vec2(4.0, 14.0), Sense::hover());
+                            ui.painter().rect_filled(r, 1.0, c.gamma_multiply(2.5));
+                        }
+                        ui.label(egui::RichText::new(m.system_text.as_deref().unwrap_or("")).strong().color(THEME.text));
+                        if !m.text.is_empty() {
+                            ui.label(egui::RichText::new(&m.text).color(THEME.text));
+                        }
+                    });
+                    ui.add_space(2.0);
+                }
+            });
+        };
+        if cfg!(target_os = "android") {
+            egui::Window::new("Activity feed").open(&mut self.activity_open).default_size([360.0, 480.0]).show(ctx, body);
+            return;
+        }
+        ctx.show_viewport_immediate(
+            egui::ViewportId::from_hash_of("activity-feed"),
+            egui::ViewportBuilder::default().with_title("Activity feed - Floppa StreamChat").with_inner_size([380.0, 520.0]),
+            |ctx, _class| {
+                egui::CentralPanel::default().frame(egui::Frame::new().fill(THEME.bg).inner_margin(8)).show(ctx, body);
+                if ctx.input(|i| i.viewport().close_requested()) {
+                    close = true;
+                }
+            },
+        );
+        if close {
+            self.activity_open = false;
+        }
+    }
+
     fn usercard_ui(&mut self, ctx: &egui::Context) {
         let style = self.style(false);
         let Some(card) = &mut self.usercard else { return };
@@ -1377,7 +1543,10 @@ impl App {
         let mut actions: Vec<SplitAction> = Vec::new();
         let mut moderation: Option<Option<u32>> = None;
         let mut unban = false;
+        let mut extra: Option<api::ModCmd> = None;
         let is_mod = msg.source.platform == Platform::Twitch && self.mod_channels.contains(&msg.source.name);
+        let is_owner = msg.source.platform == Platform::Twitch
+            && self.settings.account.as_ref().is_some_and(|a| self.store.room_ids.read().unwrap().get(&msg.source.name) == Some(&a.user_id));
         let style_gen = self.style_gen + 1000;
         let profile = card.profile.lock().unwrap().clone();
         let avatar = profile.as_ref().and_then(|p| p.avatar.clone()).and_then(|u| match self.images.get(&u) {
@@ -1454,6 +1623,27 @@ impl App {
                         if ui.button("Unban").clicked() {
                             unban = true;
                         }
+                        if ui.button("Warn").on_hover_text("Twitch shows them a warning they must accept before chatting again").clicked() {
+                            extra = Some(api::ModCmd::Warn { user: msg.user_id.clone(), reason: String::new() });
+                        }
+                        if ui.button("Shoutout").clicked() {
+                            extra = Some(api::ModCmd::Shoutout { user: msg.user_id.clone() });
+                        }
+                    });
+                }
+                if is_owner {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(egui::RichText::new("Your channel:").color(THEME.system));
+                        for (label, cmd) in [
+                            ("Make mod", api::ModCmd::AddMod { user: msg.user_id.clone() }),
+                            ("Remove mod", api::ModCmd::RemoveMod { user: msg.user_id.clone() }),
+                            ("Make VIP", api::ModCmd::AddVip { user: msg.user_id.clone() }),
+                            ("Remove VIP", api::ModCmd::RemoveVip { user: msg.user_id.clone() }),
+                        ] {
+                            if ui.button(label).clicked() {
+                                extra = Some(cmd);
+                            }
+                        }
                     });
                 }
                 ui.separator();
@@ -1485,6 +1675,9 @@ impl App {
                     s.focus_input = true;
                 }
             }
+        }
+        if let Some(cmd) = extra {
+            self.mod_cmd(&msg.source.name, cmd);
         }
         if moderation.is_some() || unban {
             let room = self.store.room_ids.read().unwrap().get(&msg.source.name).cloned();
@@ -1770,7 +1963,7 @@ impl App {
                             Page::Behavior => self.page_behavior(ui),
                             Page::Overlay => self.page_overlay(ui),
                             Page::Instagram => self.page_instagram(ui),
-                            Page::About => page_about(ui),
+                            Page::About => self.page_about(ui),
                         });
                     });
                 });
@@ -2173,6 +2366,15 @@ impl App {
     }
 
     fn page_accounts(&mut self, ui: &mut Ui) {
+        if let Some(acc) = &self.settings.account {
+            if !crate::twitch::auth::missing_scopes(acc).is_empty() {
+                ui.label(
+                    egui::RichText::new("Log out and log in once more: Twitch then allows your sub emotes and the new moderator and streamer tools.")
+                        .color(Color32::from_rgb(0xFF, 0xB0, 0x40)),
+                );
+                ui.add_space(6.0);
+            }
+        }
         ui.heading("Twitch account");
         ui.add_space(4.0);
         if let Some(a) = self.settings.account.clone() {
@@ -2295,10 +2497,12 @@ impl App {
         });
         ui.checkbox(&mut s.show_badges, "Show badges");
         ui.checkbox(&mut s.show_platform_tags, "Show TW / YT tags in merged chats");
+        ui.checkbox(&mut s.platform_icons, "Square platform icons instead of TW / YT text (test)");
         ui.checkbox(&mut s.bold_usernames, "Bold usernames");
         ui.checkbox(&mut s.readable_colors, "Make dark name colors readable");
         ui.checkbox(&mut s.alternate_rows, "Alternate message backgrounds");
         ui.checkbox(&mut s.total_viewers, "Add up the viewers of all platforms in a split (one total)");
+        ui.checkbox(&mut s.twitch_style, "Twitch style: cheer images, gift bombs as one line, colored sub, bits and raid notices");
         ui.checkbox(&mut s.slow_background, "Slower emote animations while the window is in the background (less GPU use while gaming)");
         ui.checkbox(&mut s.separator_lines, "Lines between messages");
         ui.heading("Emotes");
@@ -2411,21 +2615,6 @@ fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-fn page_about(ui: &mut Ui) {
-    ui.heading("Floppa StreamChat");
-    ui.label(format!("Version {}", crate::update::VERSION));
-    ui.label("Twitch and YouTube chat in one window, written in Rust.");
-    ui.add_space(6.0);
-    if ui.link("Source code and docs on GitHub").clicked() {
-        let _ = crate::platform::open_url("https://github.com/KianFloppa/floppa-streamchat");
-    }
-    if ui.link("Open log file").clicked() {
-        let _ = crate::platform::open_url(crate::log::path());
-    }
-    if ui.link("Open settings folder").clicked() {
-        let _ = crate::platform::open_url(crate::settings::config_dir());
-    }
-}
 
 fn setup_visuals(ctx: &egui::Context) {
     let mut v = egui::Visuals::dark();
@@ -2452,6 +2641,37 @@ thread_local! {
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.ensure_overlay();
+        self.store.twitch_style.store(self.settings.twitch_style, std::sync::atomic::Ordering::Relaxed);
+        // EventSub channels: every joined Twitch channel where you are a moderator or the streamer.
+        let now = ctx.input(|i| i.time);
+        if now - self.es_last > 2.0 {
+            self.es_last = now;
+            if let Some(me) = self.settings.account.as_ref().map(|a| a.user_id.clone()) {
+                let rooms = self.store.room_ids.read().unwrap().clone();
+                let mut list: Vec<crate::twitch::eventsub::EsChannel> = Vec::new();
+                for t in &self.tabs {
+                    for sp in &t.splits {
+                        for s in sp.sources.iter().filter(|s| s.platform == Platform::Twitch) {
+                            let Some(room) = rooms.get(&s.name) else { continue };
+                            let owner = room == &me;
+                            if (owner || self.mod_channels.contains(&s.name)) && !list.iter().any(|c| &c.room_id == room) {
+                                list.push(crate::twitch::eventsub::EsChannel { login: s.name.clone(), room_id: room.clone(), owner });
+                            }
+                        }
+                    }
+                }
+                let mut cur = self.es_channels.write().unwrap();
+                if *cur != list {
+                    *cur = list;
+                }
+            }
+        }
+        if !self.scope_hint_shown {
+            self.scope_hint_shown = true;
+            if self.settings.account.as_ref().is_some_and(|a| !crate::twitch::auth::missing_scopes(a).is_empty()) {
+                self.toast(ctx, "New: your sub emotes and moderator tools. Log out and log in once in Settings, Accounts to allow them.");
+            }
+        }
         crate::images::set_background(self.settings.slow_background && !ctx.input(|i| i.focused));
         if std::env::var_os("FLOPPA_DEBUG").is_some() {
             DEBUG_FRAMES.with(|f| {
@@ -2564,6 +2784,7 @@ impl eframe::App for App {
             .show(ui, |ui| self.splits_ui(ui));
         self.dialog_ui(&ctx);
         self.usercard_ui(&ctx);
+        self.activity_ui(&ctx);
         self.picker_ui(&ctx);
         self.settings_ui(&ctx);
         self.rename_ui(&ctx);

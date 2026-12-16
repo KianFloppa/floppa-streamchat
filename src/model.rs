@@ -49,6 +49,16 @@ impl Platform {
             _ => Color32::WHITE,
         }
     }
+    /// Small square icon of the platform (its own website icon, as PNG through Google's icon service).
+    pub fn icon_url(self) -> &'static str {
+        match self {
+            Platform::Twitch => "https://www.google.com/s2/favicons?domain=twitch.tv&sz=64",
+            Platform::YouTube => "https://www.google.com/s2/favicons?domain=youtube.com&sz=64",
+            Platform::Kick => "https://www.google.com/s2/favicons?domain=kick.com&sz=64",
+            Platform::TikTok => "https://www.google.com/s2/favicons?domain=tiktok.com&sz=64",
+            Platform::Instagram => "https://www.google.com/s2/favicons?domain=instagram.com&sz=64",
+        }
+    }
     pub fn name(self) -> &'static str {
         match self {
             Platform::Twitch => "Twitch",
@@ -195,6 +205,17 @@ pub struct Message {
     pub system_text: Option<String>,
     pub highlight: Highlight,
     pub deleted: AtomicBool,
+    /// Something a moderator / the streamer can answer from the right-click menu.
+    pub action: Option<MsgAction>,
+}
+
+/// Right-click actions on special Twitch messages (from EventSub).
+#[derive(Clone, Debug)]
+pub enum MsgAction {
+    /// A message AutoMod held back: Allow or Deny.
+    Automod { msg_id: String },
+    /// A channel point redemption waiting in your own channel: Complete or Refund.
+    Redemption { reward_id: String, id: String },
 }
 
 static NEXT_UID: AtomicU64 = AtomicU64::new(1);
@@ -218,6 +239,7 @@ impl Message {
             system_text: None,
             highlight: Highlight::None,
             deleted: AtomicBool::new(false),
+            action: None,
         }
     }
 
@@ -256,6 +278,10 @@ pub enum Event {
     Attention { source: Source, need: Option<(String, Fix)> },
     /// The update was downloaded and checked in the background: "Restart now" can swap it in.
     UpdateReady(String),
+    /// Only for the activity feed (not chat), e.g. a new follower.
+    Activity(Arc<Message>),
+    /// A manual update check finished (About page).
+    UpdateChecked,
     /// What the logged-in Twitch user is in a channel (for sending + mod buttons).
     UserState { channel: String, color: Option<Color32>, badges: Vec<Badge>, is_mod: bool },
     RoomId { channel: String, room_id: String },
