@@ -472,6 +472,26 @@ LIMITS = [
          "TikTok has no public way for apps to send LIVE comments.",
          "TikTok chat is read-only."),
     ]),
+    ("Instagram Live", [
+        ("Comments of other people's lives",
+         "Meta's official API only gives the live comments of the account that logged in.",
+         "It reads the comments of your own lives, every few seconds, whatever stream key you use."),
+        ("Instagram accounts without a Facebook Page",
+         "For new apps Meta only offers its API through Facebook login, and that needs a creator or business account linked to a Facebook Page.",
+         "Log in with Instagram says what is missing. Link the Page in the Instagram app (Edit profile, Page) and log in again."),
+        ("Log in with Instagram for every streamer",
+         "Until Meta reviews and approves the app, its login only works for accounts added to the app.",
+         "Anyone can paste a token from their own free Meta app instead (Settings, Instagram Live)."),
+        ("Viewer count and who joined",
+         "Meta's API gives the comments of a live, but not how many people watch or who joined.",
+         "Reading them from Instagram's own Live Producer page (like the TikTok page option) is being built for Windows."),
+        ("Badges (paid hearts)",
+         "Meta's API doesn't say which comments come with a badge.",
+         "Badge comments show as normal comments."),
+        ("Instant comments",
+         "Meta has no live push for live comments, apps have to ask again and again.",
+         "It asks every 4 seconds while you are live (well inside Instagram's limits)."),
+    ]),
 ]
 
 
@@ -482,12 +502,12 @@ def limitations():
         parts.append(f'<h2 class="sub">{e(head)}</h2>\n<ul class="ticks">{rows}</ul>')
     main = f"""<div class="wrap narrow">
 <h1>What the platforms don't allow</h1>
-<p class="lede">Things we would like Floppa StreamChat to do, but that Twitch, TikTok and the other sites don't let apps do. These are their rules, not missing work: as soon as a platform opens something up, it goes into the app.</p>
+<p class="lede">Things we would like Floppa StreamChat to do, but that Twitch, TikTok, Instagram and the other sites don't let apps do. These are their rules, not missing work: as soon as a platform opens something up, it goes into the app.</p>
 {"".join(parts)}
 <p class="small">Something here changed, or you know a safe official way? Tell us on the <a href="/contact/">contact page</a>. Everything the app does is on the <a href="/features/">features page</a>.</p>
 </div>"""
     page("/limitations/", "What the platforms don't allow – Floppa StreamChat",
-         "Channel points balance, redeeming, the bonus chest, drops and more: what Twitch and TikTok don't let chat apps do, and what Floppa StreamChat does instead.",
+         "Channel points, bonus chest, drops, Instagram Live viewers and more: what Twitch, TikTok and Instagram don't let chat apps do, and what we do instead.",
          main, crumb="Limitations")
 
 
