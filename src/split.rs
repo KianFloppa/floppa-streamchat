@@ -60,6 +60,8 @@ pub enum SplitAction {
     Toast(String),
     /// Open the activity feed window.
     Activity,
+    /// Open the channel points window of your own channel.
+    Rewards(String),
     /// A moderator / streamer action in a Twitch channel.
     Mod { channel: String, cmd: crate::twitch::api::ModCmd },
     /// The button of a "not connected" note above the chat.
@@ -82,6 +84,8 @@ pub struct Shared<'a> {
     pub pause_on_hover: bool,
     pub logged_in: bool,
     pub mod_in: &'a dyn Fn(&str) -> bool,
+    /// The logged-in Twitch login ("" when logged out): your own channel looks different.
+    pub my_login: &'a str,
     pub focused: bool,
     /// chats that are not connected and need the user
     pub attention: &'a HashMap<Source, (String, Fix)>,
@@ -637,7 +641,13 @@ impl Split {
         // Titles never run under the buttons on the right.
         let tp = ui.painter_at(Rect::from_min_max(r.min, pos2(r.right() - 3.0 * 24.0 - 6.0, r.bottom())));
         p.rect_filled(r, 0.0, Color32::from_rgb(0x1E, 0x1E, 0x1E));
-        p.hline(r.x_range(), r.bottom() - 0.5, (1.0, Color32::from_rgb(0x2C, 0x2C, 0x2C)));
+        let own = !sh.my_login.is_empty() && self.sources.iter().any(|s| s.platform == Platform::Twitch && s.name == sh.my_login);
+        if own {
+            // Your own channel: an accent line under the header and a "YOUR CHANNEL" tag after its name.
+            p.hline(r.x_range(), r.bottom() - 1.0, (2.0, THEME.accent));
+        } else {
+            p.hline(r.x_range(), r.bottom() - 0.5, (1.0, Color32::from_rgb(0x2C, 0x2C, 0x2C)));
+        }
         let buttons = 3.0 * 24.0;
         let mut x = r.left() + 8.0;
         let cy = r.center().y;
@@ -693,6 +703,13 @@ impl Split {
             let name_g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(label, FontId::proportional(13.0), THEME.text));
             tp.galley(pos2(x, cy - name_g.size().y / 2.0), name_g.clone(), THEME.text);
             x += name_g.size().x + 10.0;
+            if own && g.iter().any(|s| s.platform == Platform::Twitch && s.name == sh.my_login) && x < max_x - 70.0 {
+                let yg = ui.ctx().fonts_mut(|f| f.layout_no_wrap("YOUR CHANNEL".into(), tag_font.clone(), THEME.accent));
+                let yr = Rect::from_min_size(pos2(x - 4.0, cy - 8.0), vec2(yg.size().x + 8.0, 16.0));
+                tp.rect_stroke(yr, 2.0, Stroke::new(1.0, THEME.accent), egui::StrokeKind::Inside);
+                tp.galley(yr.center() - yg.size() / 2.0, yg, THEME.accent);
+                x = yr.right() + 8.0;
+            }
         }
         if show_total && x < max_x - 20.0 {
             let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(format!("{} total", fmt_count(total)), count_font.clone(), Color32::WHITE));
@@ -794,6 +811,12 @@ impl Split {
                 }
                 if self.twitch_channel().is_some() && ui.button("Reload emotes").clicked() {
                     actions.push(SplitAction::ReloadEmotes);
+                }
+                if !sh.my_login.is_empty() && self.sources.iter().any(|s| s.platform == Platform::Twitch && s.name == sh.my_login) {
+                    if ui.button("Channel points").on_hover_text("Your rewards, the redemption queue, new rewards").clicked() {
+                        actions.push(SplitAction::Rewards(sh.my_login.to_string()));
+                        ui.close();
+                    }
                 }
                 if ui.button("Activity feed").on_hover_text("Subs, gifts, bits, raids, follows and redemptions of all your channels in their own window").clicked() {
                     actions.push(SplitAction::Activity);
@@ -931,9 +954,14 @@ impl Split {
                     .id(id)
                     .hint_text(hint)
                     .char_limit(500)
-                    .desired_width(ui.available_width() - 90.0)
-                    .frame(egui::Frame::new().fill(Color32::from_rgb(0x22, 0x22, 0x22)).inner_margin(egui::Margin::symmetric(6, 4)).corner_radius(3));
+                    .desired_width(ui.available_width() - 48.0 - 2.0 * ui.spacing().item_spacing.x)
+                    .frame(egui::Frame::new().fill(Color32::from_rgb(0x22, 0x22, 0x22)).inner_margin(egui::Margin { left: 6, right: if counter.is_empty() { 6 } else { 30 }, top: 4, bottom: 4 }).corner_radius(3));
                 let resp = ui.add(te);
+                // Letter counter inside the text box on the right, only while typing.
+                if !counter.is_empty() {
+                    let c = if len > 450 { Color32::from_rgb(0xE0, 0x60, 0x40) } else { THEME.system };
+                    ui.painter().text(resp.rect.right_center() - vec2(6.0, 0.0), egui::Align2::RIGHT_CENTER, &counter, egui::FontId::proportional(11.0), c);
+                }
                 if self.focus_input {
                     resp.request_focus();
                     self.focus_input = false;
@@ -984,8 +1012,6 @@ impl Split {
                     send = true;
                     self.focus_input = true;
                 }
-                let c = if len > 450 { Color32::from_rgb(0xE0, 0x60, 0x40) } else { THEME.system };
-                ui.label(egui::RichText::new(counter).size(11.0).color(c));
             });
         });
         if send {

@@ -296,6 +296,8 @@ pub enum Event {
     Live(std::collections::HashMap<String, (String, u64, String)>),
     /// The Instagram reader refreshed the access token (60 more days): save it.
     InstagramToken(String),
+    /// Channel points window: your rewards and the waiting redemptions (or what went wrong).
+    Rewards(Result<(Vec<crate::twitch::rewards::Reward>, Vec<crate::twitch::rewards::Redemption>), String>),
 }
 
 /// What fixes a chat that is not connected (the button next to the notice above the chat).

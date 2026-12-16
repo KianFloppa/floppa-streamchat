@@ -87,7 +87,7 @@ def header(path):
 
 
 FOOTER = f"""<footer class="foot"><div class="wrap">
-<div id="kf-footer" data-by="Made by" data-links="Legal imprint|{IMPRINT};Privacy|/privacy/;Terms|/legal/;Floppa Studio|{STUDIO};Source code|{GITHUB}" data-note="Only official download: floppastreamchat.pages.dev. Not affiliated with Twitch, YouTube, Kick or TikTok."></div>
+<div id="kf-footer" data-by="Made by" data-links="Legal imprint|{IMPRINT};Privacy|/privacy/;Terms|/legal/;Limitations|/limitations/;Floppa Studio|{STUDIO};Source code|{GITHUB}" data-note="Only official download: floppastreamchat.pages.dev. Not affiliated with Twitch, YouTube, Kick or TikTok."></div>
 </div></footer>
 <script src="/assets/kf-footer.js?v={asset_v('kf-footer.js')}" defer></script>"""   # 2026-12-14 (Kian): the short shared footer; the other sites are one click away through @KianFloppa
 
@@ -329,7 +329,7 @@ def features():
 <li><b>Live notifications</b><span>A notice, a sound and a flashing taskbar button when a channel in your splits goes live.</span></li>
 <li><b>Usercards</b><span>A person's messages in that chat at a glance, with buttons to open their channel, copy their name or mention them.</span></li>
 <li><b>Highlights</b><span>Messages with your name or your own words get a red background, a sound and a flashing taskbar button.</span></li>
-<li><b>Typing</b><span>Tab completes names and emotes, the emote picker (Ctrl+E) shows every emote of the channel, the arrow keys bring back what you sent before, and a counter shows Twitch's 500 character limit.</span></li>
+<li><b>Typing</b><span>Tab completes names and emotes, the emote picker (Ctrl+E) shows every emote of the channel, the arrow keys bring back what you sent before, a counter shows Twitch's 500 character limit, and the send button sends.</span></li>
 <li><b>Replies and search</b><span>Reply to a message (right-click it), see what a reply answers above it, and search a split with Ctrl+F.</span></li>
 <li><b>Scrolling that stays put</b><span>Scroll up and the chat holds still while new messages arrive; click the bar at the bottom to catch up. Optional: pause while the mouse is over the chat.</span></li>
 <li><b>Deleted messages</b><span>Timeouts, bans and deleted messages are greyed out instead of vanishing, like in Chatterino.</span></li>
@@ -347,7 +347,8 @@ def features():
 <li><b>From the message</b><span>Right-click a message to delete it.</span></li>
 <li><b>Every moderator tool</b><span>Chat modes (slow, followers, subs, emote only, unique chat), Shield Mode, clear chat, warnings, raids, shoutouts and announcements, from a menu or typed like /timeout name 10m. AutoMod held messages can be allowed or denied, and messages from restricted users show for mods.</span></li>
 <li><b>Your sub emotes</b><span>Every emote your Twitch account owns works in your messages, the emote picker and Tab completion.</span></li>
-<li><b>Your channel</b><span>Channel point redemptions show in chat and can be completed or refunded, hype trains are announced, and you can add moderators and VIPs from a user card.</span></li>
+<li><b>Your channel</b><span>Your own channel is marked in its split. Channel point redemptions show in chat in the reward's color with its name and cost, hype trains are announced, and you can add moderators and VIPs from a user card.</span></li>
+<li><b>Channel points</b><span>A window with all your rewards and the redemption queue. Make rewards in the app, then pause, edit, delete, complete or refund them there. Built-in rewards like emote unlocks show up too. In other channels, redemptions, giant emotes and message effects are marked. Some things Twitch doesn't allow apps to do: see <a href="/limitations/">limitations</a>.</span></li>
 <li><b>Twitch style, if you like it</b><span>Optional: animated cheer images, gift bombs as one line and colored sub, bits and raid notices.</span></li>
 </ul>
 <h2 class="sub" id="light">Light on your PC</h2>
@@ -424,11 +425,70 @@ def help_page():
 <details><summary>Emotes are missing</summary>
 <p>BetterTTV, FrankerFaceZ and 7TV emotes load when you open a channel. If a channel added new emotes while the app was open, choose <b>Reload emotes</b> in the split's menu (the three lines in its title bar).</p>
 </details>
-<p class="small">Something else? See the <a href="/contact/">contact page</a>.</p>
+<p class="small">Wondering why the app can't show your channel points balance or claim the bonus chest? The <a href="/limitations/">limitations page</a> lists what the platforms don't allow. Something else? See the <a href="/contact/">contact page</a>.</p>
 </div>"""
     page("/help/", "Help – Floppa StreamChat",
          "How to add Twitch, YouTube, Kick and TikTok chats to Floppa StreamChat, log in to Twitch to write, the keyboard shortcuts, and where settings are saved.",
          main, crumb="Help")
+
+
+LIMITS = [
+    ("Twitch: channel points", [
+        ("See your channel points balance",
+         "Twitch's public API has no way for apps to read how many points a viewer has. Only Twitch's own website and app show it.",
+         "It shows your own channel's rewards, costs and redemptions."),
+        ("Redeem a reward as a viewer",
+         "Apps can't spend a viewer's points. Redeeming only works on twitch.tv or in Twitch's own app.",
+         "Redemptions by others show in chat as soon as they happen."),
+        ("Claim the bonus chest",
+         "The public API has no way to claim it. Tools that do it use Twitch's private website interface with your login, which puts your account at risk, so we don't.",
+         "Nothing, sorry. Claim it on twitch.tv."),
+        ("Change, complete or refund rewards made on the Twitch dashboard",
+         "Twitch only lets the app that made a reward change it or complete and refund its redemptions. Rewards you made on twitch.tv belong to Twitch's website.",
+         "Make rewards in the app (split menu, Channel points): those can be paused, edited, completed and refunded right from the app. Dashboard rewards still show in chat with their name, cost and color."),
+        ("Show which reward someone redeemed in another channel",
+         "In channels that aren't yours, Twitch's chat only says that a reward with a text was redeemed, not which one. Rewards without a text aren't sent to apps at all.",
+         "Those messages are marked as redeemed with channel points."),
+    ]),
+    ("Twitch: other things", [
+        ("Drops progress and claiming",
+         "Drop progress and claiming are only on twitch.tv. The public API gives drop info only to the game companies that run them.",
+         "None yet."),
+        ("Vote in polls and predictions",
+         "The public API lets streamers start and end them, but viewers can't vote through an app.",
+         "None yet."),
+        ("Follows of any channel",
+         "Twitch only tells moderators and the streamer who followed.",
+         "Follows show in the Activity feed in channels where you are a moderator or the streamer."),
+        ("Messages of restricted users for everyone",
+         "Twitch sends messages of users that a channel restricted only to its moderators.",
+         "Moderators see them in the app, marked as restricted."),
+    ]),
+    ("TikTok", [
+        ("TikTok LIVE chat without a key",
+         "TikTok has no public way for apps to read LIVE chat.",
+         "It is read through Euler Stream with your own free key, or on Windows through TikTok's own LIVE page."),
+        ("Write in TikTok chat",
+         "TikTok has no public way for apps to send LIVE comments.",
+         "TikTok chat is read-only."),
+    ]),
+]
+
+
+def limitations():
+    parts = []
+    for head, items in LIMITS:
+        rows = "".join(f'<li><b>{e(what)}</b><span>{e(why)} <i>What the app does instead:</i> {e(instead)}</span></li>' for what, why, instead in items)
+        parts.append(f'<h2 class="sub">{e(head)}</h2>\n<ul class="ticks">{rows}</ul>')
+    main = f"""<div class="wrap narrow">
+<h1>What the platforms don't allow</h1>
+<p class="lede">Things we would like Floppa StreamChat to do, but that Twitch, TikTok and the other sites don't let apps do. These are their rules, not missing work: as soon as a platform opens something up, it goes into the app.</p>
+{"".join(parts)}
+<p class="small">Something here changed, or you know a safe official way? Tell us on the <a href="/contact/">contact page</a>. Everything the app does is on the <a href="/features/">features page</a>.</p>
+</div>"""
+    page("/limitations/", "What the platforms don't allow – Floppa StreamChat",
+         "Channel points balance, redeeming, the bonus chest, drops and more: what Twitch and TikTok don't let chat apps do, and what Floppa StreamChat does instead.",
+         main, crumb="Limitations")
 
 
 def patch_notes():
@@ -702,6 +762,7 @@ def sitemap_and_more():
 - [Download]({HOST}/download/): the download, SHA-256, and what to do about SmartScreen warnings
 - [Features]({HOST}/features/): everything the app does
 - [Help]({HOST}/help/): adding chats, logging in to Twitch, shortcuts
+- [Limitations]({HOST}/limitations/): what Twitch and TikTok don't let chat apps do (channel points balance, redeeming, bonus chest, drops)
 - [Patch notes]({HOST}/patch-notes/): every version in plain language
 - [Live stats]({HOST}/stats/): visitors, downloads and app updates (totals only)
 - [Privacy policy]({HOST}/privacy/), [Terms and license]({HOST}/legal/), [Contact]({HOST}/contact/)
@@ -737,7 +798,7 @@ def main():
             target.write_bytes(data)
     icons()
     og_image()
-    for build in (home, overlay_maker, download, features, help_page, patch_notes, stats, privacy, legal, contact, not_found):
+    for build in (home, overlay_maker, download, features, help_page, limitations, patch_notes, stats, privacy, legal, contact, not_found):
         build()
     for path, doc in PAGES.items():
         write("404.html" if path == "/404/" else ("index.html" if path == "/" else path.strip("/") + "/index.html"), doc)

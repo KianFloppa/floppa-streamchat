@@ -3,6 +3,7 @@
 pub mod api;
 pub mod auth;
 pub mod eventsub;
+pub mod rewards;
 
 use crate::model::{self, Badge, Elem, Emote, Event, Highlight, Kind, Message, Source};
 use crate::store::Store;
@@ -254,6 +255,22 @@ fn user_message(store: &Store, m: &IrcMsg, channel: &str, text: &str) -> Message
     } else if m.tags.get("msg-id").map(|s| s.as_str()) == Some("highlighted-message") {
         msg.highlight = Highlight::Redeemed;
         msg.system_text = Some("Redeemed Highlight My Message".into());
+    } else if m.tags.contains_key("custom-reward-id") {
+        // Twitch only tells other channels that a reward with a text was redeemed, not which one.
+        msg.highlight = Highlight::Redeemed;
+        msg.system_text = Some("Redeemed a reward with channel points".into());
+    } else if m.tags.get("msg-id").map(|s| s.as_str()) == Some("gigantified-emote-message") {
+        msg.system_text = Some("Redeemed Gigantify an Emote".into());
+        gigantify(&mut msg);
+    } else if m.tags.get("msg-id").map(|s| s.as_str()) == Some("animated-message") {
+        let (name, c) = match m.tags.get("animation-id").map(|s| s.as_str()).unwrap_or("") {
+            "simmer" => ("Simmer", Color32::from_rgb(0xd0, 0x5a, 0x1e)),
+            "rainbow-eclipse" => ("Rainbow Eclipse", Color32::from_rgb(0xc8, 0x3c, 0xc8)),
+            "cosmic-abyss" => ("Cosmic Abyss", Color32::from_rgb(0x3c, 0x50, 0xd2)),
+            _ => ("a message effect", Color32::from_rgb(0x91, 0x46, 0xff)),
+        };
+        msg.highlight = Highlight::Paid(c);
+        msg.system_text = Some(format!("Redeemed Message Effects: {name}"));
     } else if m.tags.get("first-msg").map(|s| s.as_str()) == Some("1") {
         msg.highlight = Highlight::FirstMessage;
         msg.system_text = Some("First message in this channel".into());
@@ -267,6 +284,18 @@ fn user_message(store: &Store, m: &IrcMsg, channel: &str, text: &str) -> Message
         }
     }
     msg
+}
+
+/// Gigantify an Emote: the last emote of the message three times as big, like on Twitch.
+fn gigantify(msg: &mut Message) {
+    let Some(em) = msg.elems.iter_mut().rev().find_map(|e| if let Elem::Emote(em) = e { Some(em) } else { None }) else { return };
+    if em.url.contains("/emoticons/v2/") {
+        if let Some(cut) = em.url.rfind('/') {
+            em.url = Arc::from(format!("{}/3.0", &em.url[..cut]));
+        }
+        em.scale = 1.0;
+    }
+    em.size = Some(egui::vec2(112.0, 112.0));
 }
 
 /// "Cheer100" -> the animated cheer image and "100" in the tier's color (like on Twitch).
@@ -483,6 +512,13 @@ fn run(rx: Receiver<Cmd>, store: Arc<Store>, events: Sender<Event>, ctx: egui::C
                     "001" => backoff = 1,
                     "RECONNECT" => break,
                     "PRIVMSG" => {
+                        // Your own channel: EventSub already shows the redemption with the reward name and cost.
+                        if m.tags.contains_key("custom-reward-id")
+                            && store.own_redemptions_live.load(std::sync::atomic::Ordering::Relaxed)
+                            && store.account.read().unwrap().as_ref().is_some_and(|a| a.login == chan)
+                        {
+                            continue;
+                        }
                         let msg = user_message(&store, &m, &chan, m.trailing.unwrap_or(""));
                         send_msg(&events, &ctx, msg);
                     }
@@ -654,7 +690,27 @@ fn fmt_duration(s: u64) -> String {
 
 #[cfg(test)]
 mod parse_tests {
-    use super::parse_line;
+    use super::{parse_line, user_message};
+    use crate::model::{Elem, Highlight};
+    use crate::store::Store;
+
+    #[test]
+    fn channel_points_in_chat() {
+        let store = Store::default();
+        let m = parse_line("@custom-reward-id=abc;display-name=A :a!a@a.tmi.twitch.tv PRIVMSG #x :hello there").unwrap();
+        let msg = user_message(&store, &m, "x", m.trailing.unwrap());
+        assert_eq!(msg.highlight, Highlight::Redeemed);
+        assert!(msg.system_text.unwrap().contains("channel points"));
+        let m = parse_line("@msg-id=gigantified-emote-message;emotes=25:4-8;display-name=A :a!a@a.tmi.twitch.tv PRIVMSG #x :wow Kappa").unwrap();
+        let msg = user_message(&store, &m, "x", m.trailing.unwrap());
+        let big = msg.elems.iter().find_map(|e| if let Elem::Emote(em) = e { Some(em.clone()) } else { None }).unwrap();
+        assert_eq!(big.size, Some(egui::vec2(112.0, 112.0)));
+        assert!(big.url.ends_with("/3.0"));
+        let m = parse_line("@msg-id=animated-message;animation-id=simmer;display-name=A :a!a@a.tmi.twitch.tv PRIVMSG #x :hot").unwrap();
+        let msg = user_message(&store, &m, "x", m.trailing.unwrap());
+        assert!(matches!(msg.highlight, Highlight::Paid(_)));
+    }
+
     #[test]
     fn single_word_without_colon() {
         let m = parse_line("@id=1 :a!a@a.tmi.twitch.tv PRIVMSG #kaicenat Kaaaai").unwrap();

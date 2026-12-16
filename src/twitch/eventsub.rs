@@ -1,7 +1,8 @@
 //! Twitch EventSub over WebSocket (official): things IRC doesn't carry.
 //! - AutoMod held messages (moderators): shown with Allow / Deny in the right-click menu
 //! - messages of restricted suspicious users, which only moderators see
-//! - channel point redemptions (your own channel), with Complete / Refund
+//! - channel point redemptions (your own channel) in the reward's color, with Complete / Refund
+//!   for rewards made in this app; built-in rewards (emote unlocks, highlights...); status changes
 //! - hype trains (your own channel)
 //! The app keeps `channels` up to date (where you are a moderator or the streamer); new ones are
 //! subscribed within a few seconds. Subscriptions belong to the session and end with it.
@@ -76,6 +77,7 @@ fn run(store: Arc<Store>, channels: Channels, events: Sender<Event>, ctx: egui::
         let mut keepalive = Duration::from_secs(30);
         let mut last_msg = Instant::now();
         let mut subscribed: HashSet<EsChannel> = HashSet::new();
+        store.own_redemptions_live.store(false, std::sync::atomic::Ordering::Relaxed);
         let mut last_check = Instant::now() - Duration::from_secs(60);
         loop {
             // logged out or another account: start over
@@ -121,7 +123,28 @@ fn run(store: Arc<Store>, channels: Channels, events: Sender<Event>, ctx: egui::
                         m.highlight = Highlight::Notice;
                         let _ = events.send(Event::Activity(Arc::new(m)));
                         ctx.request_repaint();
-                    } else if let Some(m) = notification(kind, &v["payload"]["event"]) {
+                    } else if kind == "channel.channel_points_custom_reward_redemption.update" {
+                        let ev = &v["payload"]["event"];
+                        let done = ev["status"].as_str() == Some("fulfilled");
+                        if let Some(id) = ev["id"].as_str() {
+                            store.resolved_redemptions.write().unwrap().insert(id.to_string(), done);
+                        }
+                        let mut m = base(ev);
+                        let title = ev["reward"]["title"].as_str().unwrap_or("a reward");
+                        m.system_text = Some(if done {
+                            format!("Completed: {title} for {}", m.display_name)
+                        } else {
+                            format!("Refunded: {title} for {}", m.display_name)
+                        });
+                        m.highlight = Highlight::Notice;
+                        let _ = events.send(Event::Activity(Arc::new(m)));
+                        ctx.request_repaint();
+                    } else if kind == "channel.channel_points_automatic_reward_redemption.add" {
+                        let (m, in_chat) = automatic(&v["payload"]["event"]);
+                        let m = Arc::new(m);
+                        let _ = events.send(if in_chat { Event::Message(m) } else { Event::Activity(m) });
+                        ctx.request_repaint();
+                    } else if let Some(m) = notification(&store, kind, &v["payload"]["event"]) {
                         let _ = events.send(Event::Message(Arc::new(m)));
                         ctx.request_repaint();
                     }
@@ -145,14 +168,24 @@ fn subscribe(store: &Store, session: &str, me: &str, ch: &EsChannel) {
         ("channel.follow", "2", modr),
     ];
     if ch.owner {
+        // Reward colors and which rewards this app may complete (fails quietly without channel points).
+        if let Err(e) = super::rewards::load(store, &ch.room_id) {
+            crate::log::log(format!("rewards: {e}"));
+        }
         list.push(("channel.channel_points_custom_reward_redemption.add", "1", own.clone()));
+        list.push(("channel.channel_points_custom_reward_redemption.update", "1", own.clone()));
+        list.push(("channel.channel_points_automatic_reward_redemption.add", "2", own.clone()));
         list.push(("channel.hype_train.begin", "2", own.clone()));
         list.push(("channel.hype_train.end", "2", own));
     }
     for (kind, version, condition) in list {
         let body = json!({ "type": kind, "version": version, "condition": condition, "transport": { "method": "websocket", "session_id": session } });
-        if let Err(e) = super::api::helix_call(store, "POST", "eventsub/subscriptions", Some(body)) {
-            crate::log::log(format!("eventsub: {kind} for #{}: {e}", ch.login));
+        match super::api::helix_call(store, "POST", "eventsub/subscriptions", Some(body)) {
+            Ok(_) if kind == "channel.channel_points_custom_reward_redemption.add" => {
+                store.own_redemptions_live.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            Ok(_) => {}
+            Err(e) => crate::log::log(format!("eventsub: {kind} for #{}: {e}", ch.login)),
         }
     }
 }
@@ -174,7 +207,46 @@ fn text_message(m: &mut Message, text: &str) {
     }
 }
 
-fn notification(kind: &str, ev: &Value) -> Option<Message> {
+/// A built-in channel point reward (not one you made). Returns the message and whether it belongs
+/// in chat; highlights, sub-only messages, giant emotes and message effects already come with the
+/// chat message itself, so those only go to the activity feed.
+fn automatic(ev: &Value) -> (Message, bool) {
+    let mut m = base(ev);
+    let r = &ev["reward"];
+    let cost = r["channel_points"].as_u64().or(r["cost"].as_u64()).unwrap_or(0);
+    let emote = r["emote"]["name"].as_str().or(r["unlocked_emote"]["name"].as_str()).unwrap_or("");
+    let (title, in_chat) = match r["type"].as_str().unwrap_or("") {
+        "send_highlighted_message" => ("Highlight My Message".to_string(), false),
+        "single_message_bypass_sub_mode" => ("Send a Message in Sub-Only Mode".to_string(), false),
+        "gigantify_an_emote" => ("Gigantify an Emote".to_string(), false),
+        "message_effect" => ("Message Effects".to_string(), false),
+        "random_sub_emote_unlock" => (format!("Unlock a Random Sub Emote{}", if emote.is_empty() { String::new() } else { format!(": {emote}") }), true),
+        "chosen_sub_emote_unlock" => (format!("Choose an Emote to Unlock{}", if emote.is_empty() { String::new() } else { format!(": {emote}") }), true),
+        "chosen_modified_sub_emote_unlock" => (format!("Modify a Single Emote{}", if emote.is_empty() { String::new() } else { format!(": {emote}") }), true),
+        other => (other.replace('_', " "), true),
+    };
+    m.system_text = Some(format!("{} redeemed {title} - {} points", m.display_name, fmt_points(cost)));
+    m.highlight = Highlight::Redeemed;
+    (m, in_chat)
+}
+
+/// 12500 -> "12.5K" like Twitch, small numbers as they are.
+pub fn fmt_points(n: u64) -> String {
+    if n >= 1_000_000 {
+        format!("{}M", trim_num(n as f64 / 1_000_000.0))
+    } else if n >= 10_000 {
+        format!("{}K", trim_num(n as f64 / 1_000.0))
+    } else {
+        n.to_string()
+    }
+}
+
+fn trim_num(x: f64) -> String {
+    let s = format!("{x:.1}");
+    s.trim_end_matches(".0").to_string()
+}
+
+fn notification(store: &Store, kind: &str, ev: &Value) -> Option<Message> {
     match kind {
         "automod.message.hold" => {
             let mut m = base(ev);
@@ -203,10 +275,22 @@ fn notification(kind: &str, ev: &Value) -> Option<Message> {
             let mut m = base(ev);
             let title = ev["reward"]["title"].as_str().unwrap_or("a reward");
             let cost = ev["reward"]["cost"].as_u64().unwrap_or(0);
-            m.system_text = Some(format!("{} redeemed {title} ({cost} points)", m.display_name));
+            let reward_id = ev["reward"]["id"].as_str().unwrap_or_default();
+            // Your own channel: the reward's own color; Complete / Refund only where Twitch allows it.
+            let known = store.rewards.read().unwrap().get(reward_id).copied();
+            let waiting = ev["status"].as_str() == Some("unfulfilled");
+            let state = match (waiting, known) {
+                (false, _) => " (done automatically)",
+                (true, Some((_, true))) | (true, None) => " (right-click: Complete or Refund)",
+                (true, Some((_, false))) => " (waiting in your Twitch reward queue)",
+            };
+            m.system_text = Some(format!("{} redeemed {title} - {} points{state}", m.display_name, fmt_points(cost)));
             text_message(&mut m, ev["user_input"].as_str().unwrap_or_default());
-            m.highlight = Highlight::Redeemed;
-            if ev["status"].as_str() == Some("unfulfilled") {
+            m.highlight = match known {
+                Some((c, _)) => Highlight::Paid(c),
+                None => Highlight::Redeemed,
+            };
+            if waiting && known.is_none_or(|k| k.1) {
                 m.action = Some(MsgAction::Redemption {
                     reward_id: ev["reward"]["id"].as_str()?.to_string(),
                     id: ev["id"].as_str()?.to_string(),
@@ -227,5 +311,45 @@ fn notification(kind: &str, ev: &Value) -> Option<Message> {
             Some(m)
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn points_like_twitch() {
+        assert_eq!(fmt_points(500), "500");
+        assert_eq!(fmt_points(9999), "9999");
+        assert_eq!(fmt_points(12_500), "12.5K");
+        assert_eq!(fmt_points(50_000), "50K");
+        assert_eq!(fmt_points(1_200_000), "1.2M");
+    }
+
+    #[test]
+    fn built_in_rewards() {
+        let ev = json!({ "broadcaster_user_login": "kian", "user_login": "a", "user_name": "A",
+            "reward": { "type": "random_sub_emote_unlock", "channel_points": 2400, "emote": { "id": "1", "name": "kianHype" } } });
+        let (m, chat) = automatic(&ev);
+        assert!(chat);
+        assert_eq!(m.system_text.as_deref(), Some("A redeemed Unlock a Random Sub Emote: kianHype - 2400 points"));
+        let ev = json!({ "broadcaster_user_login": "kian", "user_login": "a", "user_name": "A", "reward": { "type": "send_highlighted_message", "channel_points": 300 } });
+        assert!(!automatic(&ev).1);
+    }
+
+    #[test]
+    fn own_redemption_buttons_only_for_app_rewards() {
+        let store = Store::default();
+        store.rewards.write().unwrap().insert("dash".into(), (egui::Color32::RED, false));
+        store.rewards.write().unwrap().insert("app".into(), (egui::Color32::BLUE, true));
+        let ev = |rid: &str| json!({ "broadcaster_user_login": "kian", "user_login": "a", "user_name": "A", "id": "r1", "status": "unfulfilled",
+            "user_input": "hi", "reward": { "id": rid, "title": "Hydrate", "cost": 1000 } });
+        let kind = "channel.channel_points_custom_reward_redemption.add";
+        let m = notification(&store, kind, &ev("dash")).unwrap();
+        assert!(m.action.is_none());
+        assert_eq!(m.highlight, Highlight::Paid(egui::Color32::RED));
+        let m = notification(&store, kind, &ev("app")).unwrap();
+        assert!(m.action.is_some());
     }
 }

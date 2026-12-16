@@ -89,6 +89,8 @@ pub struct App {
     /// Activity feed: subs, gifts, bits, raids, follows, redemptions (newest last).
     activity: std::collections::VecDeque<Arc<crate::model::Message>>,
     activity_open: bool,
+    /// Channel points window of your own channel.
+    rewards: Option<RewardsWin>,
     update_checking: bool,
     tray: Option<crate::tray::Tray>,
     quitting: bool,
@@ -206,6 +208,7 @@ impl App {
             scope_hint_shown: false,
             activity: Default::default(),
             activity_open: false,
+            rewards: None,
             update_checking: false,
             tray: None,
             quitting: false,
@@ -491,6 +494,19 @@ impl App {
         while let Ok(ev) = self.rx.try_recv() {
             match ev {
                 Event::Activity(m) => self.push_activity(m),
+                Event::Rewards(res) => {
+                    if let Some(w) = &mut self.rewards {
+                        w.loading = false;
+                        match res {
+                            Ok((list, queue)) => {
+                                w.list = list;
+                                w.queue = queue;
+                                w.error = None;
+                            }
+                            Err(e) => w.error = Some(e),
+                        }
+                    }
+                }
                 Event::UpdateChecked => {
                     self.update_checking = false;
                     if std::mem::take(&mut self.tray_check) {
@@ -1159,6 +1175,7 @@ impl App {
         let emote_names = move |ch: &str| store.emote_names(ch);
         let mods = self.mod_channels.clone();
         let mod_in = move |ch: &str| mods.contains(ch);
+        let my_login = self.settings.account.as_ref().map(|a| a.login.clone()).unwrap_or_default();
         let total: f32 = self.tabs[t].splits.iter().map(|s| s.weight).sum::<f32>().max(0.01);
         let mut all_actions = Vec::new();
         let mut x = area.left();
@@ -1184,6 +1201,7 @@ impl App {
                 pause_on_hover: self.settings.pause_on_hover,
                 logged_in: self.settings.account.is_some(),
                 mod_in: &mod_in,
+                my_login: &my_login,
                 focused: n > 1 && i == self.focused,
                 attention: &self.attention,
                 has_left: i > 0,
@@ -1286,6 +1304,7 @@ impl App {
             },
             SplitAction::Mod { channel, cmd } => self.mod_cmd(&channel, cmd),
             SplitAction::Activity => self.activity_open = true,
+            SplitAction::Rewards(channel) => self.open_rewards(channel),
             SplitAction::Delete(m) => {
                 let room = self.store.room_ids.read().unwrap().get(&m.source.name).cloned();
                 if let Some(room) = room {
@@ -1472,6 +1491,9 @@ impl App {
         if ui.link("Patch notes").clicked() {
             let _ = crate::platform::open_url("https://floppastreamchat.pages.dev/patch-notes/");
         }
+        if ui.link("What the platforms don't allow (limitations)").clicked() {
+            let _ = crate::platform::open_url("https://floppastreamchat.pages.dev/limitations/");
+        }
         if ui.link("Open log file").clicked() {
             let _ = crate::platform::open_url(crate::log::path());
         }
@@ -1502,6 +1524,95 @@ impl App {
             let _ = tx.send(Event::UpdateChecked);
             c.request_repaint();
         });
+    }
+
+    fn open_rewards(&mut self, channel: String) {
+        let Some(room) = self.store.room_ids.read().unwrap().get(&channel).cloned() else {
+            self.toast(&self.ctx.clone(), format!("#{channel} isn't connected yet"));
+            return;
+        };
+        self.rewards = Some(RewardsWin { channel, room, loading: true, ..Default::default() });
+        self.rewards_reload();
+    }
+
+    fn rewards_reload(&mut self) {
+        let Some(w) = &mut self.rewards else { return };
+        w.loading = true;
+        let (store, tx, c, room) = (self.store.clone(), self.tx.clone(), self.ctx.clone(), w.room.clone());
+        std::thread::spawn(move || {
+            let res = crate::twitch::rewards::load(&store, &room).map(|list| {
+                let queue = crate::twitch::rewards::queue(&store, &room, &list);
+                (list, queue)
+            });
+            let _ = tx.send(Event::Rewards(res));
+            c.request_repaint();
+        });
+    }
+
+    /// Run a channel points change in the background, show the result, then reload the window.
+    fn rewards_run(&mut self, f: impl FnOnce(&crate::store::Store, &str) -> Result<String, String> + Send + 'static) {
+        let Some(w) = &mut self.rewards else { return };
+        w.loading = true;
+        let (store, tx, c, room) = (self.store.clone(), self.tx.clone(), self.ctx.clone(), w.room.clone());
+        std::thread::spawn(move || {
+            let text = f(&store, &room).unwrap_or_else(|e| e);
+            let res = crate::twitch::rewards::load(&store, &room).map(|list| {
+                let queue = crate::twitch::rewards::queue(&store, &room, &list);
+                (list, queue)
+            });
+            let _ = tx.send(Event::Toast(text));
+            let _ = tx.send(Event::Rewards(res));
+            c.request_repaint();
+        });
+    }
+
+    fn rewards_ui(&mut self, ctx: &egui::Context) {
+        let Some(mut win) = self.rewards.take() else { return };
+        let mut acts: Vec<RewardAct> = Vec::new();
+        let mut close = false;
+        if cfg!(target_os = "android") {
+            let mut open = true;
+            egui::Window::new("Channel points").open(&mut open).default_size([420.0, 560.0]).show(ctx, |ui| rewards_body(ui, &mut win, &mut acts));
+            close = !open;
+        } else {
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of("channel-points"),
+                egui::ViewportBuilder::default().with_title(format!("Channel points of #{} - Floppa StreamChat", win.channel)).with_inner_size([460.0, 620.0]),
+                |ctx, _class| {
+                    egui::CentralPanel::default().frame(egui::Frame::new().fill(THEME.bg).inner_margin(10)).show(ctx, |ui| rewards_body(ui, &mut win, &mut acts));
+                    if ctx.input(|i| i.viewport().close_requested()) {
+                        close = true;
+                    }
+                },
+            );
+        }
+        if close {
+            return;
+        }
+        self.rewards = Some(win);
+        use crate::twitch::rewards as rw;
+        for a in acts {
+            match a {
+                RewardAct::Reload => self.rewards_reload(),
+                RewardAct::Create(form) => self.rewards_run(move |s, room| rw::create(s, room, &form)),
+                RewardAct::Save(id, form) => self.rewards_run(move |s, room| {
+                    let body = form.body()?;
+                    rw::update(s, room, &id, body).map(|_| format!("Reward \"{}\" saved", form.title.trim()))
+                }),
+                RewardAct::Set(id, key, on, label) => self.rewards_run(move |s, room| rw::update(s, room, &id, serde_json::json!({ key: on })).map(|_| label)),
+                RewardAct::Delete(id, title) => self.rewards_run(move |s, room| rw::delete(s, room, &id).map(|_| format!("Reward \"{title}\" deleted"))),
+                RewardAct::Resolve(reward_id, id, fulfil) => self.rewards_run(move |s, room| {
+                    crate::twitch::api::moderate(s, room, crate::twitch::api::ModCmd::Redemption { reward_id, id, fulfil })
+                }),
+                RewardAct::OpenDashboard => {
+                    let login = self.settings.account.as_ref().map(|a| a.login.clone()).unwrap_or_default();
+                    let _ = crate::platform::open_url(format!("https://dashboard.twitch.tv/u/{login}/viewer-rewards/channel-points/rewards"));
+                }
+                RewardAct::OpenLimits => {
+                    let _ = crate::platform::open_url("https://floppastreamchat.pages.dev/limitations/");
+                }
+            }
+        }
     }
 
     fn push_activity(&mut self, m: Arc<crate::model::Message>) {
@@ -2530,7 +2641,7 @@ impl App {
         });
         ui.checkbox(&mut s.show_badges, "Show badges");
         ui.checkbox(&mut s.show_platform_tags, "Show TW / YT tags in merged chats");
-        ui.checkbox(&mut s.platform_icons, "Square platform icons instead of TW / YT text (test)");
+        ui.checkbox(&mut s.platform_icons, "Square platform icons instead of TW / YT text");
         ui.checkbox(&mut s.bold_usernames, "Bold usernames");
         ui.checkbox(&mut s.readable_colors, "Make dark name colors readable");
         ui.checkbox(&mut s.alternate_rows, "Alternate message backgrounds");
@@ -2840,6 +2951,7 @@ impl eframe::App for App {
         self.dialog_ui(&ctx);
         self.usercard_ui(&ctx);
         self.activity_ui(&ctx);
+        self.rewards_ui(&ctx);
         self.picker_ui(&ctx);
         self.settings_ui(&ctx);
         self.rename_ui(&ctx);
@@ -2897,4 +3009,220 @@ fn paint_gear(p: &egui::Painter, c: egui::Pos2, r: f32, color: Color32, bg: Colo
     }
     p.circle_filled(c, r * 0.82, color);
     p.circle_filled(c, r * 0.36, bg);
+}
+
+/// Channel points window of your own channel.
+#[derive(Default)]
+struct RewardsWin {
+    channel: String,
+    room: String,
+    list: Vec<crate::twitch::rewards::Reward>,
+    queue: Vec<crate::twitch::rewards::Redemption>,
+    loading: bool,
+    error: Option<String>,
+    /// The open form: None = closed, Some(None) = new reward, Some(Some(id)) = editing that reward.
+    form_for: Option<Option<String>>,
+    form: crate::twitch::rewards::RewardForm,
+    form_error: Option<String>,
+    /// Reward id whose Delete was clicked once (a second click deletes).
+    confirm_delete: Option<String>,
+}
+
+enum RewardAct {
+    Reload,
+    Create(crate::twitch::rewards::RewardForm),
+    Save(String, crate::twitch::rewards::RewardForm),
+    /// Reward id, field ("is_paused" / "is_enabled"), value, result text.
+    Set(String, &'static str, bool, String),
+    Delete(String, String),
+    /// Reward id, redemption id, complete (true) or refund (false).
+    Resolve(String, String, bool),
+    OpenDashboard,
+    OpenLimits,
+}
+
+fn rewards_body(ui: &mut Ui, w: &mut RewardsWin, acts: &mut Vec<RewardAct>) {
+    use crate::twitch::eventsub::fmt_points;
+    use crate::twitch::rewards::RewardForm;
+    let small = |t: &str| egui::RichText::new(t.to_string()).small().color(THEME.system);
+    ui.horizontal(|ui| {
+        ui.heading(egui::RichText::new(format!("#{}", w.channel)).color(THEME.text));
+        ui.label(egui::RichText::new("YOUR CHANNEL").small().strong().color(THEME.accent));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.add_enabled(!w.loading, egui::Button::new(if w.loading { "Loading..." } else { "Refresh" })).clicked() {
+                acts.push(RewardAct::Reload);
+            }
+            if w.form_for.is_none() && ui.button("New reward").clicked() {
+                w.form_for = Some(None);
+                w.form = RewardForm::default();
+                w.form_error = None;
+            }
+        });
+    });
+    if let Some(e) = &w.error {
+        ui.label(egui::RichText::new(e).color(Color32::from_rgb(0xF0, 0x80, 0x60)));
+    }
+    ui.separator();
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        // ---- form (new reward or edit)
+        if let Some(target) = w.form_for.clone() {
+            egui::Frame::new().fill(Color32::from_rgb(0x24, 0x24, 0x28)).corner_radius(4).inner_margin(8).show(ui, |ui| {
+                ui.label(egui::RichText::new(if target.is_some() { "Edit reward" } else { "New reward" }).strong().color(THEME.text));
+                let f = &mut w.form;
+                egui::Grid::new("reward-form").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+                    ui.label("Title");
+                    ui.add(egui::TextEdit::singleline(&mut f.title).char_limit(45).hint_text("Hydrate!").desired_width(240.0));
+                    ui.end_row();
+                    ui.label("Cost (points)");
+                    ui.add(egui::TextEdit::singleline(&mut f.cost).desired_width(100.0));
+                    ui.end_row();
+                    ui.label("Text for viewers");
+                    ui.add(egui::TextEdit::singleline(&mut f.prompt).char_limit(200).hint_text("optional").desired_width(240.0));
+                    ui.end_row();
+                    ui.label("Cooldown (minutes)");
+                    ui.add(egui::TextEdit::singleline(&mut f.cooldown_min).hint_text("none").desired_width(100.0));
+                    ui.end_row();
+                    ui.label("Max per stream");
+                    ui.add(egui::TextEdit::singleline(&mut f.max_per_stream).hint_text("no limit").desired_width(100.0));
+                    ui.end_row();
+                    ui.label("Color");
+                    ui.color_edit_button_srgb(&mut f.color);
+                    ui.end_row();
+                });
+                ui.checkbox(&mut f.input, "Viewers type a text when they redeem it");
+                ui.checkbox(&mut f.skip_queue, "Done automatically (skips your queue)");
+                if let Some(e) = &w.form_error {
+                    ui.label(egui::RichText::new(e).color(Color32::from_rgb(0xF0, 0x80, 0x60)));
+                }
+                ui.horizontal(|ui| {
+                    if ui.button(if target.is_some() { "Save" } else { "Create" }).clicked() {
+                        match f.body() {
+                            Err(e) => w.form_error = Some(e),
+                            Ok(_) => {
+                                acts.push(match &target {
+                                    Some(id) => RewardAct::Save(id.clone(), f.clone()),
+                                    None => RewardAct::Create(f.clone()),
+                                });
+                                w.form_for = None;
+                            }
+                        }
+                    }
+                    if ui.button("Cancel").clicked() {
+                        w.form_for = None;
+                    }
+                });
+            });
+            ui.add_space(8.0);
+        }
+
+        // ---- waiting redemptions
+        ui.label(egui::RichText::new(format!("Waiting redemptions ({})", w.queue.len())).strong().color(THEME.text));
+        if w.queue.is_empty() {
+            ui.label(small("None waiting. Only rewards made here can be completed or refunded in this app (a Twitch rule)."));
+        }
+        for q in w.queue.clone() {
+            egui::Frame::new().fill(Color32::from_rgb(0x22, 0x22, 0x22)).corner_radius(3).inner_margin(6).show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(small(&q.time));
+                    ui.label(egui::RichText::new(&q.user).strong().color(THEME.text));
+                    ui.label(egui::RichText::new(format!("{} - {} points", q.reward_title, fmt_points(q.cost))).color(THEME.text));
+                    if !q.input.is_empty() {
+                        ui.label(egui::RichText::new(format!("\"{}\"", q.input)).italics().color(THEME.text));
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if ui.button("Complete").clicked() {
+                        acts.push(RewardAct::Resolve(q.reward_id.clone(), q.id.clone(), true));
+                    }
+                    if ui.button("Refund").on_hover_text("Gives the points back").clicked() {
+                        acts.push(RewardAct::Resolve(q.reward_id.clone(), q.id.clone(), false));
+                    }
+                });
+            });
+        }
+        ui.add_space(10.0);
+
+        // ---- rewards
+        let (mine, theirs): (Vec<_>, Vec<_>) = w.list.iter().cloned().partition(|r| r.manageable);
+        ui.label(egui::RichText::new(format!("Rewards made here ({})", mine.len())).strong().color(THEME.text));
+        if mine.is_empty() && !w.loading {
+            ui.label(small("None yet. Click New reward: rewards made here can be paused, edited, completed and refunded from this app."));
+        }
+        for r in &mine {
+            reward_row(ui, r, w, acts, true);
+        }
+        ui.add_space(10.0);
+        ui.label(egui::RichText::new(format!("Rewards made on Twitch ({})", theirs.len())).strong().color(THEME.text));
+        ui.label(small("Twitch lets only the app that made a reward change it. These still show up in chat with their name, cost and color."));
+        for r in &theirs {
+            reward_row(ui, r, w, acts, false);
+        }
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            if ui.link("Edit these on Twitch").clicked() {
+                acts.push(RewardAct::OpenDashboard);
+            }
+            ui.label(small("   "));
+            if ui.link("What Twitch doesn't allow apps to do").clicked() {
+                acts.push(RewardAct::OpenLimits);
+            }
+        });
+    });
+}
+
+fn reward_row(ui: &mut Ui, r: &crate::twitch::rewards::Reward, w: &mut RewardsWin, acts: &mut Vec<RewardAct>, manageable: bool) {
+    use crate::twitch::eventsub::fmt_points;
+    egui::Frame::new().fill(Color32::from_rgb(0x22, 0x22, 0x22)).corner_radius(3).inner_margin(6).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            let (sw, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+            ui.painter().rect_filled(sw, 3.0, r.color);
+            ui.label(egui::RichText::new(&r.title).strong().color(if r.enabled { THEME.text } else { THEME.system }));
+            ui.label(egui::RichText::new(format!("{} points", fmt_points(r.cost))).color(THEME.system));
+            let mut state = Vec::new();
+            if !r.enabled {
+                state.push("off");
+            }
+            if r.paused {
+                state.push("paused");
+            }
+            if r.input {
+                state.push("with text");
+            }
+            if r.cooldown > 0 {
+                state.push("cooldown");
+            }
+            if !state.is_empty() {
+                ui.label(egui::RichText::new(state.join(", ")).small().color(THEME.system));
+            }
+        });
+        if !r.prompt.is_empty() {
+            ui.label(egui::RichText::new(&r.prompt).small().color(THEME.system));
+        }
+        if manageable {
+            ui.horizontal(|ui| {
+                let pause = if r.paused { ("Resume", false, "Reward resumed") } else { ("Pause", true, "Reward paused") };
+                if ui.button(pause.0).clicked() {
+                    acts.push(RewardAct::Set(r.id.clone(), "is_paused", pause.1, pause.2.into()));
+                }
+                let en = if r.enabled { ("Turn off", false, "Reward turned off") } else { ("Turn on", true, "Reward turned on") };
+                if ui.button(en.0).on_hover_text("Off: viewers don't see it at all").clicked() {
+                    acts.push(RewardAct::Set(r.id.clone(), "is_enabled", en.1, en.2.into()));
+                }
+                if ui.button("Edit").clicked() {
+                    w.form_for = Some(Some(r.id.clone()));
+                    w.form = crate::twitch::rewards::RewardForm::from_reward(r);
+                    w.form_error = None;
+                }
+                let sure = w.confirm_delete.as_deref() == Some(r.id.as_str());
+                if ui.button(if sure { "Click again to delete" } else { "Delete" }).clicked() {
+                    if sure {
+                        acts.push(RewardAct::Delete(r.id.clone(), r.title.clone()));
+                        w.confirm_delete = None;
+                    } else {
+                        w.confirm_delete = Some(r.id.clone());
+                    }
+                }
+            });
+        }
+    });
 }

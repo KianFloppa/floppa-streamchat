@@ -34,6 +34,9 @@ pub struct Settings {
     /// True when there was no settings file yet (first start): the app shows its welcome window.
     #[serde(skip)]
     pub first_start: bool,
+    /// Settings changes for people who already have a settings file (see `migrate`).
+    #[serde(default)]
+    pub settings_rev: u32,
     pub selected_tab: usize,
     pub account: Option<Account>,
     pub twitch_client_id: String,
@@ -141,6 +144,7 @@ impl Default for Settings {
             // New users start with one empty tab and pick their own chats in the welcome window.
             tabs: vec![TabConfig { title: String::new(), splits: Vec::new() }],
             first_start: false,
+            settings_rev: SETTINGS_REV,
             selected_tab: 0,
             account: None,
             twitch_client_id: String::new(),
@@ -153,7 +157,7 @@ impl Default for Settings {
             timestamp_seconds: false,
             show_badges: true,
             show_platform_tags: true,
-            platform_icons: false,
+            platform_icons: true,
             alternate_rows: false,
             total_viewers: true,
             tray_icon: true,
@@ -230,13 +234,29 @@ pub fn cache_dir() -> PathBuf {
     base.join("FloppaStreamChat").join("images")
 }
 
+/// Bump when `migrate` gets a new step.
+const SETTINGS_REV: u32 = 1;
+
 impl Settings {
     pub fn load() -> Self {
         let path = config_dir().join("settings.json");
         match std::fs::read_to_string(path) {
-            Ok(s) => serde_json::from_str(&s).unwrap_or_default(),
+            Ok(s) => {
+                let mut st: Settings = serde_json::from_str(&s).unwrap_or_default();
+                st.migrate();
+                st
+            }
             Err(_) => Settings { first_start: true, ..Default::default() },
         }
+    }
+
+    /// One-time changes of defaults for existing users (each runs once; they can switch back).
+    fn migrate(&mut self) {
+        if self.settings_rev < 1 {
+            // 0.5.4: square platform icons are the default now.
+            self.platform_icons = true;
+        }
+        self.settings_rev = SETTINGS_REV;
     }
 
     pub fn save(&self) {

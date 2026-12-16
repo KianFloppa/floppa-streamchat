@@ -495,13 +495,17 @@ pub fn moderate(store: &Store, room: &str, cmd: ModCmd) -> Result<String, String
             Some(serde_json::json!({ "user_id": me.clone(), "msg_id": msg_id, "action": if allow { "ALLOW" } else { "DENY" } })),
         )
         .map(|_| if allow { "Message allowed".into() } else { "Message denied".into() }),
-        ModCmd::Redemption { reward_id, id, fulfil } => helix_call(
-            store,
-            "PATCH",
-            &format!("channel_points/custom_rewards/redemptions?broadcaster_id={room}&reward_id={reward_id}&id={id}"),
-            Some(serde_json::json!({ "status": if fulfil { "FULFILLED" } else { "CANCELED" } })),
-        )
-        .map(|_| if fulfil { "Redemption completed".into() } else { "Redemption refunded".into() }),
+        ModCmd::Redemption { reward_id, id, fulfil } => {
+            helix_call(
+                store,
+                "PATCH",
+                &format!("channel_points/custom_rewards/redemptions?broadcaster_id={room}&reward_id={reward_id}&id={id}"),
+                Some(serde_json::json!({ "status": if fulfil { "FULFILLED" } else { "CANCELED" } })),
+            )
+            .map_err(|e| if e.contains("403") || e.to_lowercase().contains("forbidden") || e.contains("client") { format!("{e}: Twitch only lets the app that made a reward complete or refund it") } else { e })?;
+            store.resolved_redemptions.write().unwrap().insert(id, fulfil);
+            Ok(if fulfil { "Redemption completed".into() } else { "Redemption refunded, the points went back".into() })
+        }
     }
 }
 

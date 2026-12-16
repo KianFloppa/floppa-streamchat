@@ -56,6 +56,14 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.4 (2026-12-16)
+- Channel points (src/twitch/rewards.rs): split menu, Channel points opens a window for your own channel with all rewards (color, cost, paused / off), the queue of waiting redemptions with Complete / Refund, and New reward / Edit / Pause / Turn off / Delete for rewards made in the app. Twitch only lets the app that made a reward change it or complete and refund its redemptions, so dashboard rewards are listed read-only and their chat lines have no Complete / Refund.
+- Own channel: accent line and a YOUR CHANNEL tag in the split header; redemptions in the reward's own color with name and cost (12.5K style); EventSub also gets redemption status changes and built-in rewards (emote unlocks, highlight, sub-only message, gigantify, message effects; v2). The IRC copy of a redemption is skipped while EventSub delivers it.
+- Other channels: messages with custom-reward-id are marked "Redeemed a reward with channel points"; Gigantify an Emote shows the emote big (112 px); message effects (Simmer, Rainbow Eclipse, Cosmic Abyss) get a colored background.
+- Square platform icons are on by default, also for existing users once (settings_rev migration); they can still be turned off.
+- Input row: the text box fills the space up to the emote and send buttons (no gap at the right edge); the character counter sits inside the box while typing.
+- Site: new /limitations/ page (what Twitch and TikTok don't let apps do: points balance, redeeming, bonus chest, dashboard rewards, drops, voting), linked in the footer, help page and the app's About page.
+
 ### 0.5.3 (2026-12-16)
 - Send button next to the emote button (drawn arrow, bright when there is text).
 - Tray: Check for updates works quietly (tooltip says when you're up to date; the window only comes up for an update).
@@ -70,7 +78,7 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 ### 0.5.1 (2026-12-16)
 - Your own sub emotes (and every other emote your Twitch account owns) work in your own messages, the emote picker ("Your Twitch emotes") and Tab completion: loaded from Helix `chat/emotes/user` (new scope `user:read:emotes`; the app asks for one new login).
 - Moderator tools through Helix: typed commands `/timeout name 10m`, `/ban`, `/unban`, `/warn`, `/slow 60`, `/slowoff`, `/followers 30m`, `/subs`, `/emoteonly`, `/uniquechat` (and `...off`), `/clear`, `/shield`, `/announce`, `/raid`, `/unraid`, `/shoutout`, `/mod`, `/unmod`, `/vip`, `/unvip`; a "Moderate #channel" menu in each split; Warn and Shoutout on user cards, mod / VIP in your own channel.
-- EventSub (WebSocket): AutoMod held messages (right-click Allow / Deny), messages of restricted suspicious users (only moderators see them), channel point redemptions in your own channel (right-click Complete / Refund), hype trains.
+- EventSub (WebSocket): AutoMod held messages (right-click Allow / Deny), messages of restricted suspicious users (only moderators see them), channel point redemptions in your own channel (reward color, name and cost; Complete / Refund for rewards made in the app), built-in reward redemptions, redemption status changes, hype trains. The Channel points window (split menu) manages your rewards and queue. What the platforms don't allow is on https://floppastreamchat.pages.dev/limitations/.
 - Optional "Twitch style" (Appearance): animated cheer images with their amounts, gift bombs as one line, colored sub, bits, raid and announcement notices.
 - OBS overlay with the plain link: transparent background by default (it used the app's dark background), no alternating lines when transparent.
 

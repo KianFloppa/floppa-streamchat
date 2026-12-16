@@ -29,6 +29,13 @@ pub struct Store {
     pub twitch_style: std::sync::atomic::AtomicBool,
     /// Cheer images per channel id ("" = global): (prefix lower case, tiers (min bits, image, color)).
     pub cheermotes: RwLock<HashMap<String, Vec<(String, Vec<(u64, Arc<str>, egui::Color32)>)>>>,
+    /// Channel points of your own channel: reward id -> (color, made by this app). Only rewards
+    /// made by this app can be completed or refunded here (a Twitch rule).
+    pub rewards: RwLock<HashMap<String, (egui::Color32, bool)>>,
+    /// EventSub delivers redemptions of your own channel (so IRC copies of them are skipped).
+    pub own_redemptions_live: std::sync::atomic::AtomicBool,
+    /// Redemption id -> true when completed, false when refunded.
+    pub resolved_redemptions: RwLock<HashMap<String, bool>>,
 }
 
 impl Store {
