@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 const SCRIPT: &str = include_str!("tiktok_page.js");
 
 /// The main window as the parent of the pages.
-struct Parent(isize);
+pub(crate) struct Parent(pub(crate) isize);
 
 impl HasWindowHandle for Parent {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
@@ -122,7 +122,7 @@ impl Pages {
                 .build_as_child(&Parent(hwnd));
             match built {
                 Ok(web) => {
-                    if let Err(e) = chat_only(&web) {
+                    if let Err(e) = chat_only(&web, blocked) {
                         crate::log::log(format!("tiktok page {}: could not block the video ({e}), it stays paused", s.name));
                     }
                     use wry::WebViewExtWindows;
@@ -135,7 +135,7 @@ impl Pages {
                 Err(e) => {
                     crate::log::log(format!("tiktok page {}: {e}", s.name));
                     let _ = events.send(Event::Status { source: s.clone(), text: format!("Could not open the TikTok page ({e}). WebView2 is needed."), live: false });
-                    let need = (format!("TikTok @{}: the TikTok page could not open here (WebView2 is missing). Use an Euler Stream key instead.", s.name), Fix::OpenAccounts);
+                    let need = (format!("TikTok @{}: the TikTok page could not open here (WebView2 is missing). Use an Euler Stream key instead.", s.name), Fix::OpenLive);
                     let _ = events.send(Event::Attention { source: s.clone(), need: Some(need) });
                 }
             }
@@ -308,7 +308,9 @@ fn blocked(uri: &str, context: webview2_com::Microsoft::Web::WebView2::Win32::CO
 }
 
 /// Refuses everything `blocked` names, for the page and its workers.
-fn chat_only(web: &wry::WebView) -> windows_core::Result<()> {
+pub(crate) type Blocked = fn(&str, webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_RESOURCE_CONTEXT) -> bool;
+
+pub(crate) fn chat_only(web: &wry::WebView, blocked: Blocked) -> windows_core::Result<()> {
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::WebResourceRequestedEventHandler;
     use windows_core::{HSTRING, Interface, PWSTR};
@@ -344,7 +346,7 @@ fn chat_only(web: &wry::WebView) -> windows_core::Result<()> {
     Ok(())
 }
 
-fn hidden_bounds() -> wry::Rect {
+pub(crate) fn hidden_bounds() -> wry::Rect {
     // outside the window: the page still runs like a visible one (no throttling), the user never sees it
     wry::Rect { position: wry::dpi::PhysicalPosition::new(-5000, -5000).into(), size: wry::dpi::PhysicalSize::new(1000u32, 700u32).into() }
 }

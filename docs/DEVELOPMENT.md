@@ -81,7 +81,12 @@ Without `APK_KEYSTORE` (the key is on the owner's PC) `release.sh` builds Window
 - Search engines (done 2026-12-12): Google Search Console verified with `updates/googlee3e2342532254b80.html` (written by the generator; never remove it) and `sitemap.xml` submitted; Bing Webmaster Tools verified with the `msvalidate.01` meta tag on the home page and `sitemap.xml` submitted; IndexNow pings changed pages on every push (`.github/workflows/indexnow.yml`).
 - Cloudflare Pages project `floppastreamchat` (created 2026-12-12 through the API, GitHub source `KianFloppa/floppa-streamchat`, branch `main`, output `updates`, Durable Object binding `PRESENCE` to the `kianfloppa-live` worker's namespace).
 
-## Status (2026-12-16, version 0.5.8)
+## Status (2026-12-16, version 0.5.23)
+
+Instagram comments (Kian chose both, 2026-12-16): (1) "Log in with Instagram" is built (0.5.12, docs/INSTAGRAM.md):
+Meta app 1966011194812478, Facebook Login for Business config 2150303895601162, Page token through graph.facebook.com
+(where live_media is documented). Kian connected @kianfloppa 2026-12-16 (business portfolio route); comments confirmed in a real live 2026-12-16 (13:07 connected, comment shown 13:08). (2) Still open: a fallback that reads the comments from instagram.com/<name>/live in a hidden
+WebView2 page like the TikTok page option (needs a second account: the broadcasting account can't watch its own live).
 
 Done and released: Twitch, YouTube, Kick, TikTok (Euler Stream key or the TikTok page on Windows) and Instagram Live chat; OBS overlay (same look as the app) and the web overlay maker; mod tools like the official Twitch chat; sub emotes of your account; full-quality badges and emotes on hover; activity feed window; Twitch style (optional: cheer images, gift bombs as one line, colored notices; only changes those special messages); square platform icons (default since 0.5.4, existing users switched once by `settings_rev`); tray icon; Check for updates on the About page; channel points window; your own channel marked in its split; limitations page.
 
@@ -100,10 +105,9 @@ Not tested on real hardware or with a real login yet (ask the owner for feedback
 - everything that needs a Twitch login with the new scopes: sub emotes, mod tools, AutoMod, EventSub follows, the channel points window and redemptions (log out and in once in Settings, Accounts)
 - Android on a phone; Kick on the owner's PC
 
+Done 2026-12-16: glib (Dependabot) gone from Cargo.lock: it only came with tray-icon's Linux GTK part, and tray-icon is a Windows-only dependency (now 0.28 without default features). Actions on their Node 24 versions (checkout v7, upload-artifact v7, download-artifact v8).
+
 Open ideas / to do:
-- Show in the right-click menu when a redemption is already completed or refunded (`store.resolved_redemptions` has it).
-- Dependabot alert (moderate): the `glib` crate (Linux GTK dependency) has a soundness bug fixed in 0.20; update the crate that pulls it in (`cargo tree -i glib`).
-- Upgrade GitHub actions to their Node 24 versions (checkout, upload/download-artifact warn about Node 20).
 - Google Search Console: request indexing for `/overlay/` and `/limitations/` (the quota was used up on 2026-12-13).
 
 Owner's rules for this project: Windows is the most important build; work in short steps with frequent short updates; keep working on other things while a build runs; don't edit a script while it runs; never commit keys (`*.jks`, `*.pass` are in .gitignore; the Android key is on the owner's PC in Documents\CLAUDE AI CONSOLE\keys and in the GitHub secrets); new settings start off unless the owner says otherwise.

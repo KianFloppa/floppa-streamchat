@@ -10,3 +10,13 @@ compatibility_date = "2026-12-12"
 name = "PRESENCE"
 class_name = "Presence"
 script_name = "kianfloppa-live"
+
+# "Log in with Instagram" (docs/INSTAGRAM.md): Meta app ID, and the short-lived login hand-over store
+# (callback.js writes, pickup.js reads once; entries expire after 10 minutes). The App Secret is the dashboard
+# secret IG_APP_SECRET (secrets are kept outside this file and survive deploys).
+[vars]
+IG_APP_ID = "1966011194812478"
+
+[[kv_namespaces]]
+binding = "IG_LOGIN"
+id = "6f49b49e31544e20bbc2f5e77b5095f9"

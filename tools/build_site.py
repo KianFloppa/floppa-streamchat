@@ -310,8 +310,8 @@ def features():
 <li><b>YouTube without an API key</b><span>Add a channel as @handle, a channel link or a video link. A channel connects by itself whenever it goes live and waits again when the stream ends. YouTube chat is read-only.</span></li>
 <li><b>YouTube extras</b><span>Super Chats and Super Stickers with their color and amount, new members, gifted memberships, member badges, moderator and owner tags, and channel emojis.</span></li>
 <li><b>Kick chat</b><span>Add a Kick channel by name or link. No login needed. Kick emotes, 7TV emotes, subscriber and moderator badges, name colors, replies, subs, gifted subs and hosts. Deleted messages and bans are shown like on Twitch. Read-only.</span></li>
-<li><b>TikTok LIVE chat</b><span>Add a TikTok user as @name. Comments with their emotes and badges, gifts with their diamond value (one line per gift streak), subscriptions, follows and the viewer count. TikTok has no public chat access, so it is read through Euler Stream with your own free key (Settings, Accounts). Read-only.</span></li>
-<li id="instagram"><b>Instagram Live (Windows and Linux)</b><span>Comments of your own Instagram Live, through Instagram's official API with an access token from your own free Meta app (Settings, Instagram Live; the token renews itself while you use the app). The same page starts your stream: paste the stream URL and key from Instagram's Live Producer, press Go live, and <a href="{STUDIO}" rel="noopener">Floppa Studio</a>'s Instagram output starts. Read-only. Setup guide: <a href="https://github.com/KianFloppa/floppa-streamchat/blob/main/docs/INSTAGRAM.md" rel="noopener">docs/INSTAGRAM.md</a>.</span></li>
+<li><b>TikTok LIVE chat</b><span>Add a TikTok user as @name. Comments with their emotes and badges, gifts with their diamond value (one line per gift streak), subscriptions, follows and the viewer count. TikTok has no public chat access, so it is read through Euler Stream with your own free key (Settings, TikTok &amp; Instagram). Read-only.</span></li>
+<li id="instagram"><b>Instagram Live (Windows and Linux)</b><span>Comments of your own Instagram Live through Meta's official API: one Log in with Instagram, and it renews itself. Viewer count and who joined come from the free <a href="/help/#connector">Chrome connector</a>, with no extra login. Read-only. Going live happens in <a href="{STUDIO}" rel="noopener">Floppa Studio</a>'s Instagram output.</span></li>
 <li><b>Twitch without logging in</b><span>Join any channel anonymously. The last 200 messages load when you open a channel, so a split never starts empty.</span></li>
 </ul>
 <h2 class="sub" id="emotes">Emotes and looks</h2>
@@ -393,7 +393,17 @@ def help_page():
 <p>Click the <b>+</b> next to the tabs for a new tab, or the <b>+</b> in a split's title bar for a split next to it. Enter a Twitch channel, a YouTube channel, a Kick channel, a TikTok user, or any mix: they're merged into one chat. Double-click a split's title to change its channels; separate several channels with commas.</p>
 <p>For YouTube, use your @handle (like @KianFloppa), your channel link, or the link of one live video. With a channel, the app waits until you go live and then connects by itself.</p>
 <p>For Kick, use the channel name (like kianfloppa) or its kick.com link. No login needed.</p>
-<p>For TikTok, use the @name or the tiktok.com link. TikTok chat needs a free Euler Stream key: create an account on eulerstream.com, copy your API key, and paste it in Settings, Accounts. The key stays on your PC.</p>
+<p>For TikTok, use the @name or the tiktok.com link. TikTok chat needs a free Euler Stream key: create an account on eulerstream.com, copy your API key, and paste it in Settings, TikTok &amp; Instagram. The key stays on your PC.</p>
+<h2 class="sub" id="instagram">Instagram Live</h2>
+<p>Open Settings, TikTok &amp; Instagram and click <b>Log in with Instagram</b> (Meta's login opens in your browser; your Instagram has to be a creator or business account linked to a Facebook Page). Then add your Instagram name as a chat with the <b>+</b> of a tab. The comments of your lives show up by themselves, whatever stream key you use.</p>
+<h3 id="connector">Viewers and joins: the Chrome connector</h3>
+<p>Meta's API has no viewer count and no joins. The free <b>Floppa StreamChat Connector</b> reads them from your live in your own Chrome (or Edge), where you are logged in to Instagram already, and sends them to the app on your PC (127.0.0.1 only, nothing goes anywhere else). It sends while your live is open in Chrome: Live Producer, or instagram.com/yourname/live. It never sends a request to Instagram of its own.</p>
+<ol class="steps">
+<li>In the app, open Settings, TikTok &amp; Instagram and click <b>Install in Chrome</b>. Chrome shows its extensions page, the connector's folder opens (Documents\\Floppa StreamChat Connector) and its path is copied.</li>
+<li>In Chrome switch on <b>Developer mode</b> (top right). If an older Floppa StreamChat Connector is listed, remove it. (Edge: <code>edge://extensions</code>.)</li>
+<li>Click <b>Load unpacked</b>, paste the path with Ctrl+V and choose <b>Select Folder</b>. Tabs that were already open need a reload.</li>
+</ol>
+<p>Chrome doesn't let apps add extensions by themselves, so these clicks are needed once. After that the app shows "Installed in Chrome" with the version, writes every new version into the same folder (the file "Version ....txt" there says which one), and the connector switches to it by itself within a minute when no Instagram tab is open. Without the app you can also use <a href="/connector/floppa-streamchat-connector.zip">the zip</a>. Source code: <a href="https://github.com/KianFloppa/floppa-streamchat/tree/main/extension" rel="noopener">extension/</a>.</p>
 <h2 class="sub" id="overlay">Chat overlay in OBS</h2>
 <p>Open Settings, OBS overlay. Choose the size, font, shadow and fade time, then click <b>Copy</b>. In OBS add a <b>Browser</b> source, paste the link as its URL, and set the width and height (for example 600 by 1000). The background is transparent. The overlay works while the app is open.</p>
 <p>When you change the look, copy the link again and paste it into the browser source. <b>Open preview in browser</b> shows sample messages so you can place it.</p>
@@ -414,7 +424,7 @@ def help_page():
 <p>Open <b>Settings</b>, <b>Appearance</b> and set <b>Renderer</b> to the other option, then restart the app. If it won't open at all, the file <code>%APPDATA%\\FloppaStreamChat\\log.txt</code> says what happened; please send it with a bug report.</p>
 </details>
 <details><summary>A TikTok chat says it needs a key or the key is not accepted</summary>
-<p>Paste your Euler Stream API key in Settings, Accounts, then click somewhere else so the field saves. The free plan allows a limited number of TikTok chats at once.</p>
+<p>Paste your Euler Stream API key in Settings, TikTok &amp; Instagram, then click somewhere else so the field saves. The free plan allows a limited number of TikTok chats at once.</p>
 </details>
 <details><summary>A Kick chat says it could not reach Kick</summary>
 <p>Kick is checked again by itself. If it stays that way, open the log file (Settings, About) and send it along with your report.</p>
@@ -472,6 +482,26 @@ LIMITS = [
          "TikTok has no public way for apps to send LIVE comments.",
          "TikTok chat is read-only."),
     ]),
+    ("Instagram Live", [
+        ("Comments of other people's lives",
+         "Meta's official API only gives the live comments of the account that logged in.",
+         "It reads the comments of your own lives, every few seconds, whatever stream key you use."),
+        ("Instagram accounts without a Facebook Page",
+         "For new apps Meta only offers its API through Facebook login, and that needs a creator or business account linked to a Facebook Page.",
+         "Log in with Instagram says what is missing. Link the Page in the Instagram app (Edit profile, Page) and log in again."),
+        ("Log in with Instagram for every streamer",
+         "Until Meta reviews and approves the app, its login only works for accounts added to the app.",
+         "Anyone can paste a token from their own free Meta app instead (Settings, TikTok &amp; Instagram)."),
+        ("Viewer count and who joined",
+         "Meta's API gives the comments of a live, but not how many people watch or who joined.",
+         "The free Chrome connector reads both from your live in your own Chrome and sends them to the app, with no extra login."),
+        ("Badges (paid hearts)",
+         "Meta's API doesn't say which comments come with a badge.",
+         "Badge comments show as normal comments."),
+        ("Instant comments",
+         "Meta has no live push for live comments, apps have to ask again and again.",
+         "It asks every 4 seconds while you are live (well inside Instagram's limits)."),
+    ]),
 ]
 
 
@@ -482,12 +512,12 @@ def limitations():
         parts.append(f'<h2 class="sub">{e(head)}</h2>\n<ul class="ticks">{rows}</ul>')
     main = f"""<div class="wrap narrow">
 <h1>What the platforms don't allow</h1>
-<p class="lede">Things we would like Floppa StreamChat to do, but that Twitch, TikTok and the other sites don't let apps do. These are their rules, not missing work: as soon as a platform opens something up, it goes into the app.</p>
+<p class="lede">Things we would like Floppa StreamChat to do, but that Twitch, TikTok, Instagram and the other sites don't let apps do. These are their rules, not missing work: as soon as a platform opens something up, it goes into the app.</p>
 {"".join(parts)}
 <p class="small">Something here changed, or you know a safe official way? Tell us on the <a href="/contact/">contact page</a>. Everything the app does is on the <a href="/features/">features page</a>.</p>
 </div>"""
     page("/limitations/", "What the platforms don't allow – Floppa StreamChat",
-         "Channel points balance, redeeming, the bonus chest, drops and more: what Twitch and TikTok don't let chat apps do, and what Floppa StreamChat does instead.",
+         "Channel points, bonus chest, drops, Instagram Live viewers and more: what Twitch, TikTok and Instagram don't let chat apps do, and what we do instead.",
          main, crumb="Limitations")
 
 
@@ -789,6 +819,20 @@ def sitemap_and_more():
 """)
 
 
+def connector_zip():
+    """The Chrome connector (extension/) as a zip for the help page; fixed dates so it only changes when a file does."""
+    import zipfile
+    src = ROOT / "extension"
+    out = OUT / "connector" / "floppa-streamchat-connector.zip"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(src.iterdir()):
+            if f.is_file():
+                info = zipfile.ZipInfo(f"floppa-streamchat-connector/{f.name}", date_time=(2026, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                z.writestr(info, f.read_bytes())
+
+
 def main():
     (OUT / "assets").mkdir(exist_ok=True)
     for f in sorted(SRC.iterdir()):  # site.css and the scripts
@@ -798,6 +842,7 @@ def main():
             target.write_bytes(data)
     icons()
     og_image()
+    connector_zip()
     for build in (home, overlay_maker, download, features, help_page, limitations, patch_notes, stats, privacy, legal, contact, not_found):
         build()
     for path, doc in PAGES.items():

@@ -10,8 +10,8 @@ Twitch, **YouTube, Kick, TikTok and Instagram** live chat in one window, in the 
 - **Twitch**: anonymous reading (no login), or log in to send, reply and moderate. One WebSocket connection serves every channel. The last 200 messages load when a channel opens (recent-messages.robotty.de, like Chatterino; can be switched off).
 - **YouTube**: no API key and no quota. Add a channel as `@handle`, channel link or `UC...` id and it connects by itself whenever the channel goes live (checks every minute), or paste a video link. Read-only. Super Chats, Super Stickers, memberships, gifted memberships, member badges, owner/moderator tags, channel emojis, deleted messages.
 - **Kick**: no login. Add a channel by name or kick.com link. Reads Kick's realtime chat (the same service kick.com uses: an anonymous connection token, then the channel's chatroom). Kick emotes, 7TV emotes for Kick accounts, subscriber badges with the channel's own images, moderator/VIP/OG/founder badges, name colors, replies, subs, gifted subs, hosts, deleted messages, bans and chat clears. Read-only.
-- **TikTok LIVE**: add a user as `@name` or a tiktok.com link. TikTok has no public chat API, so chat is read through [Euler Stream](https://www.eulerstream.com)'s WebSocket service with the user's own free API key (Settings, Accounts). Comments with emotes and badges, gifts with their diamond value (one line per finished streak), subscriptions, follows, deleted comments and the viewer count. Read-only.
-- **Instagram Live** (Windows and Linux, your own account): comments come through Instagram's official API (Instagram API with Instagram Login) with an access token from your own free Meta app, pasted in Settings, Instagram Live. The app polls your live broadcast's comments every 4 seconds while you are live (every 30 seconds when not), and renews the 60-day token by itself after 7 days. Setup: [docs/INSTAGRAM.md](docs/INSTAGRAM.md). The same page has **Go live** for Floppa Studio: paste Live Producer's stream URL and key, and it sets them on Floppa Studio's vertical Instagram output and starts it through obs-websocket (Aitum's `set_output_target` request). Read-only.
+- **TikTok LIVE**: add a user as `@name` or a tiktok.com link. TikTok has no public chat API, so chat is read through [Euler Stream](https://www.eulerstream.com)'s WebSocket service with the user's own free API key (Settings, TikTok & Instagram). Comments with emotes and badges, gifts with their diamond value (one line per finished streak), subscriptions, follows, deleted comments and the viewer count. Read-only.
+- **Instagram Live** (Windows and Linux, your own account): comments come through Instagram's official API (Instagram API with Instagram Login) with an access token from your own free Meta app, pasted in Settings, TikTok & Instagram. The app polls your live broadcast's comments every 4 seconds while you are live (every 30 seconds when not), and renews the 60-day token by itself after 7 days. Setup: [docs/INSTAGRAM.md](docs/INSTAGRAM.md). The same page has **Go live** for Floppa Studio: paste Live Producer's stream URL and key, and it sets them on Floppa Studio's vertical Instagram output and starts it through obs-websocket (Aitum's `set_output_target` request). Read-only.
 - **OBS chat overlay**: the app serves a transparent chat page on `http://localhost:17564/` (local only) and pushes every new message to it (Server-Sent Events). Add it as an OBS Browser source. Same look and link options as [ChatIS](https://chatis.is2511.com) (`fade`, `size` 1-3, `font` 1-12, `shadow` 0-3), plus `tags=0`, `badges=0`, `bots=0`, `demo=1`. Set up and copy the link in Settings, OBS overlay; it can show every tab or one tab's chats. Deletes, timeouts and clears are removed from the overlay too.
 - **Merged splits**: any mix of Twitch, YouTube, Kick, TikTok and Instagram sources in one split, ordered by time, with small `TW` / `YT` / `KK` / `TT` / `IG` tags.
 
@@ -56,6 +56,62 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 - `%LOCALAPPDATA%\FloppaStreamChat\app-path.txt`: where the app is, so Floppa Studio's "Open Floppa StreamChat" finds it (Windows)
 
 ## Changelog
+
+### 0.5.23 (2026-12-16)
+- Channel points: the right-click menu of a redemption says "Redemption completed" or "Points refunded" once it was handled (here, in another app or on Twitch) instead of offering Complete and Refund again.
+- Tray icon library updated (tray-icon 0.28); its old Linux GTK part, which the Windows app never used, is gone from the project (GitHub's security warning about `glib`).
+
+### 0.5.22 (2026-12-16)
+- Alerts for Floppa Studio carry the platform's icon too (with "Platform icons" on, the default), so the alert cards in Floppa Studio 0.7.5 show the Twitch / YouTube / TikTok icon instead of TW / YT / TT. The overlay server always hands out the five platform icons.
+
+### 0.5.21 (2026-12-16)
+- Platform icons everywhere by default: the chat headers (the row with the channel name), the viewer tooltip, the activity feed, the user card, the OBS overlay and Floppa Studio's native chat show the Twitch, YouTube, Kick, TikTok and Instagram icons instead of TW / YT / KK / TT / IG. Settings, Appearance, "Platform icons" off brings the text tags back everywhere; the text also shows while an icon is still loading. Overlay link option `tagtext=1` keeps text tags in one overlay.
+
+### 0.5.20 (2026-12-16)
+- Floppa Studio's new native chat source ("StreamChat chat (native)", Floppa Studio 0.7.3) shows this app's chat without a browser source. The overlay server now also hands it the emote and badge pictures (`/img`: only pictures of messages it sent, from the app's cache, already decoded), so Floppa Studio never fetches them from the internet itself.
+
+### 0.5.19 (2026-12-16)
+- Settings: new page **TikTok & Instagram** with everything for both (TikTok's Euler key or page, Instagram's login, connector and joins). Accounts is only Twitch, YouTube and Kick now.
+- Chrome connector: always in **Documents\Floppa StreamChat Connector** (with a "Version 1.0.3.txt" that says which version), written at every start. **Install in Chrome** opens Chrome's extensions page and the folder and copies the path; the app shows "Installed in Chrome" with the version. From connector 1.0.3 on it updates itself within a minute (when no Instagram tab is open), no Chrome restart.
+- Instagram: no stuck "live" any more. Meta sometimes keeps listing a live long after it ended; a listed live with nothing new for 20 minutes now counts as ended (a new comment or a new live makes it live again at once).
+
+### 0.5.18 (2026-12-16)
+- Instagram: the viewer count from the Chrome connector goes away when the connector stops sending for 45 seconds (live ended or its Chrome tab closed), and the chat says when it connects and stops. With Meta's API connected, a live it says is over gets no leftover viewers from an open page.
+- Alerts for Floppa Studio: Settings, OBS overlay, "Alerts for Floppa Studio": subs, gifts, raids, bits, follows, Super Chats and TikTok gifts of your own channels go to Floppa Studio's native "Stream alerts" source (coming in the next Floppa Studio beta), with a "Send a test alert" button.
+
+### 0.5.17 (2026-12-16)
+- Chrome connector setup from the app: Settings, Instagram Live, **Set up** puts the connector into its own folder, opens it and copies the path, so adding it in Chrome is three clicks. The app keeps it up to date and says when Chrome needs a restart for a new connector.
+- Clearer Instagram Live settings: Comments, then Viewers and joins with a status dot.
+- The connector only sends what is new (a changed viewer count, new joins and comments).
+
+### 0.5.16 (2026-12-16)
+- Instagram Live viewers and joins now come from the free **Floppa StreamChat Connector for Chrome**: it reads them (and the comments) from your live in your own Chrome, where you're logged in already, and sends them to the app on your PC. No extra login and no extra window. Setup: Help page, Instagram Live. The hidden Instagram page from 0.5.15 is gone.
+
+### 0.5.15 (2026-12-16)
+- Instagram Live **viewers and joins** (Windows): Meta's API only gives the comments, so the app can now read the viewer count and who joined from Instagram's own live page, opened hidden in the background (no video, no pictures). Turn it on in Settings, Instagram Live; the first time, log in to Instagram once on that page. "Show who joined" can be turned off.
+
+### 0.5.14 (2026-12-16)
+- TikTok: while you're not live, the minute-by-minute check no longer flashes "TikTok is not connected yet" above the chat. It stays on "Offline" until the stream starts.
+- Instagram: the log (Settings, About) now says which account is read and what Instagram answers, to find problems faster.
+
+### 0.5.13 (2026-12-16)
+- Log in with Instagram also finds Instagram accounts that you pick directly in Meta's login (not only ones linked to a Facebook Page). Such a login is renewed by itself every week, so it doesn't run out.
+- If the login fails, the app shows why at once instead of waiting. Reloading the login tab afterwards no longer breaks anything.
+
+### 0.5.12 (2026-12-16)
+- Settings, Instagram Live: **Log in with Instagram**. One button opens Meta's login in your browser (through Facebook: your Instagram has to be a creator or business account linked to a Facebook Page, and you tick that Page). After the login the comments connect by themselves, no Meta app or token of your own needed. The token from this login doesn't run out.
+- Pasting a token from your own Meta app still works (under "Or connect with a token").
+
+### 0.5.11 (2026-12-16)
+- Settings, Instagram Live is only about the comments now. Going live happens in Floppa Studio, where the Instagram output takes the stream key, once with a persistent key. So the page has no Go live, no WebSocket address and password, and no setup section any more.
+- Connecting the comments: one status line, then steps with buttons that open the right Meta pages (Create a Meta app, Open your apps) and the token field with Paste. The "Log in with Instagram" button follows once Floppa StreamChat's Meta app exists.
+- The switch "Connect to Floppa Studio on this PC by itself" moved to the About page.
+
+### 0.5.10 (2026-12-16)
+- Settings, Instagram Live: short instead of a wall of text. On top what you do every time (Floppa Studio status, Stream URL and key with Paste, Go live and Stop), then one status line for the comments ("Connected" / "Not connected") with the token folded away, and the one-time setup (output name, connecting by itself, address and password) folded at the bottom.
+
+### 0.5.9 (2026-12-16)
+- Fixed for good: the window opened a bit bigger or smaller and a bit shifted on every start when it was on a monitor with other scaling than the main screen. Moving it there made Windows rescale it (WM_DPICHANGED), and that changed size was saved again. Now the saved rectangle is set twice (once the window is on that monitor, the size stays exact), and for 2 seconds after start the window is put back if it moves by itself; nothing is saved during those 2 seconds, and holding the mouse button (moving it yourself) ends them.
 
 ### 0.5.8 (2026-12-16)
 - Tray menu: the app's own menu (src/traymenu.rs, native popup on its own thread) in Floppa Studio's look: true black, larger bold text, a highlight under the mouse, opens above the mouse inside the screen, closes on a click elsewhere or Escape. Same order and words as Floppa Studio's tray: Show Floppa StreamChat, Open / Get Floppa Studio, line, Check For Updates, Exit.

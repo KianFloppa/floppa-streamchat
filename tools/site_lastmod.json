@@ -1,6 +1,6 @@
 {
  "/": {
-  "hash": "c3f9ae901fc488f73d8a116f407da0151a2f7c5a283e17c570ffcbd8699214d3",
+  "hash": "13d32b79d88a132d8b583c962730f92f12f52b1dfa9faf5026cc60d90354c525",
   "lastmod": "2026-12-16"
  },
  "/contact/": {
@@ -8,15 +8,15 @@
   "lastmod": "2026-12-16"
  },
  "/download/": {
-  "hash": "6b7b02f712bf839818e531292292492c9374789344ab8489590a26813c7b3ab0",
+  "hash": "ad940817c6dd6c5288d54994697a2f703e062c4c07b7ca1207b3e5825a96a1fc",
   "lastmod": "2026-12-16"
  },
  "/features/": {
-  "hash": "cd5f323461de7bcdf0ea2767ed2a55641e93014e71e3d9df223932afa8ef8bb4",
+  "hash": "1c567261bf484c9c52f69ad75a86167e8d489d1a357ac6e786e1aa1f0a53cfd6",
   "lastmod": "2026-12-16"
  },
  "/help/": {
-  "hash": "c0575a7d0599d94d83d9cedc0050e01fac400b03d390704c0ad52597a288dfee",
+  "hash": "cd83599357a40cdccaafa0ccfd333a827986ee4bf8bb7ce49f9baea82b10200b",
   "lastmod": "2026-12-16"
  },
  "/legal/": {
@@ -24,7 +24,7 @@
   "lastmod": "2026-12-16"
  },
  "/limitations/": {
-  "hash": "4acf027b4cb0a0dc8f268f961a687f16e6e892342992855cd5460e7ca784136a",
+  "hash": "920248da0105490bd4f418361d9b2e47326c8acfaac8d4884badfc5605acd1d3",
   "lastmod": "2026-12-16"
  },
  "/overlay/": {
@@ -32,7 +32,7 @@
   "lastmod": "2026-12-16"
  },
  "/patch-notes/": {
-  "hash": "afaf9a2172fc71239b755eedfe32ab4737f37e767466e61cd9d25158f8b2db21",
+  "hash": "83ad87cb35251de3ac52a51248ebb2efc3cfb3335f405b4b1330be926938558c",
   "lastmod": "2026-12-16"
  },
  "/privacy/": {

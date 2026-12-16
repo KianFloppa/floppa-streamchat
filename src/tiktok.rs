@@ -79,7 +79,7 @@ fn close_reason(code: u16, reason: &str) -> (String, Option<u64>) {
     match code {
         4404 => ("Offline (connects when the stream starts)".into(), Some(60)),
         4005 => ("Stream ended".into(), Some(60)),
-        4401 => ("Euler Stream key not accepted. Check Settings, Accounts.".into(), None),
+        4401 => ("Euler Stream key not accepted. Check Settings, TikTok & Instagram.".into(), None),
         4403 => ("Your Euler Stream plan does not allow this.".into(), None),
         4400 => (format!("Euler Stream refused the request: {reason}"), None),
         4429 => ("Too many TikTok chats open for your Euler Stream plan. Retrying.".into(), Some(120)),
@@ -99,18 +99,23 @@ fn run(source: Source, key: String, store: Arc<Store>, events: Sender<Event>, ct
         ctx.request_repaint();
     };
     if key.is_empty() {
-        status(if cfg!(windows) { "Not connected: needs option 2 (no key) or a free Euler Stream key".into() } else { "Not connected: needs a free Euler Stream key (Settings, Accounts)".into() }, false);
+        status(if cfg!(windows) { "Not connected: needs option 2 (no key) or a free Euler Stream key".into() } else { "Not connected: needs a free Euler Stream key (Settings, TikTok & Instagram)".into() }, false);
         attention(Some(if cfg!(windows) {
             (format!("TikTok @{} is not connected yet. Connect it without a key: the app then reads TikTok's own LIVE page in the background.", source.name), model::Fix::UseTikTokPage)
         } else {
-            (format!("TikTok @{} is not connected yet: it needs a free Euler Stream key.", source.name), model::Fix::OpenAccounts)
+            (format!("TikTok @{} is not connected yet: it needs a free Euler Stream key.", source.name), model::Fix::OpenLive)
         }));
         return;
     }
     let mut announced = false;
     let mut backoff = 5u64;
+    // a re-check while known offline keeps saying "Offline": "Checking if live..." every minute flashed the
+    // "not connected yet" note above the chat (Kian 2026-12-16)
+    let mut known_offline = false;
     while !stop.load(Ordering::Relaxed) {
-        status("Checking if live...".into(), false);
+        if !known_offline {
+            status("Checking if live...".into(), false);
+        }
         let mut ws = match connect(&source.name, &key) {
             Ok(ws) => {
                 attention(None);
@@ -145,8 +150,9 @@ fn run(source: Source, key: String, store: Arc<Store>, events: Sender<Event>, ct
                     let (text, w) = close_reason(code, &reason);
                     crate::log::log(format!("tiktok {}: closed {code} {reason}", source.name));
                     if w.is_none() {
-                        attention(Some((format!("TikTok @{}: {text}", source.name), model::Fix::OpenAccounts)));
+                        attention(Some((format!("TikTok @{}: {text}", source.name), model::Fix::OpenLive)));
                     }
+                    known_offline = code == 4404;
                     status(text, false);
                     wait = w;
                     break;
@@ -155,6 +161,7 @@ fn run(source: Source, key: String, store: Arc<Store>, events: Sender<Event>, ct
                 Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => continue,
                 Err(e) => {
                     crate::log::log(format!("tiktok {}: read error {e}", source.name));
+                    known_offline = false;
                     status("Connection lost. Reconnecting...".into(), false);
                     wait = Some(5);
                     break;

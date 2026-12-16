@@ -146,21 +146,36 @@ pub mod win {
         ix >= 100 && iy >= 20
     }
 
-    /// Put the window where it was last time, or centre it on the main screen at its default
-    /// size if that place is not (fully enough) on any monitor any more.
-    /// Returns true if it had to be centred.
-    pub fn place(hwnd: isize, saved: Option<[i32; 4]>) -> bool {
-        let h = hwnd as HWND;
+    /// Where the window should go at start: the saved place if it is still on a monitor (Some, false), the middle of
+    /// the main screen if it isn't (Some, true), or nothing to do on a first start (None).
+    pub fn start_place(hwnd: isize, saved: Option<[i32; 4]>) -> Option<([i32; 4], bool)> {
         if let Some(r) = saved.filter(|r| usable(*r)) {
-            unsafe { SetWindowPos(h, std::ptr::null_mut(), r[0], r[1], r[2], r[3], SWP_NOZORDER | SWP_NOACTIVATE) };
-            return false;
+            return Some((r, false));
         }
-        let Some(cur) = rect(hwnd) else { return false };
+        let cur = rect(hwnd)?;
         if saved.is_none() && usable(cur) {
-            return false; // first start: Windows already placed it well
+            return None; // first start: Windows already placed it well
         }
-        center(hwnd, cur);
-        true
+        Some((centered(cur)?, true))
+    }
+
+    /// Puts the window exactly on `r` (screen pixels).
+    ///
+    /// Moving it onto a monitor with other scaling makes Windows send WM_DPICHANGED, and winit then resizes the window
+    /// to keep its size in points: the saved size was lost and the window opened a bit bigger or smaller (and a bit
+    /// shifted) on every start. Setting the same rectangle a second time, once the window is on that monitor, keeps
+    /// the exact pixels; the app also repeats it for a moment after start (winit can apply its resize later).
+    pub fn set_rect(hwnd: isize, r: [i32; 4]) {
+        let h = hwnd as HWND;
+        for _ in 0..2 {
+            unsafe { SetWindowPos(h, std::ptr::null_mut(), r[0], r[1], r[2], r[3], SWP_NOZORDER | SWP_NOACTIVATE) };
+        }
+    }
+
+    /// True while the left mouse button is held (the user drags or resizes the window: leave it alone).
+    pub fn mouse_down() -> bool {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+        unsafe { (GetAsyncKeyState(VK_LBUTTON as i32) as u16 & 0x8000) != 0 }
     }
 
     /// Move the window to the middle of the main screen if it is off every screen.
@@ -174,15 +189,19 @@ pub mod win {
         }
     }
 
-    fn center(hwnd: isize, cur: [i32; 4]) {
+    fn centered(cur: [i32; 4]) -> Option<[i32; 4]> {
         let mon = unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) };
-        let Some(w) = work_area(mon) else { return };
+        let w = work_area(mon)?;
         let (ww, wh) = (w.right - w.left, w.bottom - w.top);
-        let width = cur[2].clamp(300, ww - 40);
-        let height = cur[3].clamp(250, wh - 40);
-        let x = w.left + (ww - width) / 2;
-        let y = w.top + (wh - height) / 2;
-        unsafe { SetWindowPos(hwnd as HWND, std::ptr::null_mut(), x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE) };
+        let width = cur[2].clamp(300, (ww - 40).max(300));
+        let height = cur[3].clamp(250, (wh - 40).max(250));
+        Some([w.left + (ww - width) / 2, w.top + (wh - height) / 2, width, height])
+    }
+
+    fn center(hwnd: isize, cur: [i32; 4]) {
+        if let Some(r) = centered(cur) {
+            set_rect(hwnd, r);
+        }
     }
 }
 

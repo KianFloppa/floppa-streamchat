@@ -1,6 +1,6 @@
 [package]
 name = "floppa-streamchat"
-version = "0.5.8"
+version = "0.5.23"
 description = "Twitch and YouTube chat in one window, Chatterino style, in Rust"
 license = "MIT"
 authors = ["KianFloppa"]
@@ -28,6 +28,8 @@ sha2 = "0.10"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 
 # Desktop: the system's certificate store, links through the default browser.
+getrandom = "0.2" # the random state of "Log in with Instagram"
+
 [target.'cfg(not(target_os = "android"))'.dependencies]
 open = "5.4.5"
 # the "Paste" button next to the Euler Stream key (eframe already brings arboard for Ctrl+V)
@@ -45,14 +47,14 @@ eframe = { version = "0.38", default-features = false, features = ["android-nati
 
 [target.'cfg(windows)'.dependencies]
 # tray icon with Show / Check for updates / Quit
-tray-icon = "0.21"
+tray-icon = { version = "0.28", default-features = false }
 # TikTok chat from TikTok's own LIVE page (option 2): WebView2, which Windows 10/11 already has
 wry = { version = "0.58", default-features = false }
 # the same WebView2 bindings wry uses, to block the video, pictures and fonts of that page (chat only)
 webview2-com = "0.39"
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com"] }
 windows-core = "0.62"
-windows-sys = { version = "0.59", features = ["Win32_Media_Audio", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_System_LibraryLoader", "Win32_UI_Input_KeyboardAndMouse"] }
+windows-sys = { version = "0.59", features = ["Win32_Media_Audio", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_System_LibraryLoader", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_System_Com"] }
 
 [profile.release]
 opt-level = 3

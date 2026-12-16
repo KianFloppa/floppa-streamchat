@@ -1,8 +1,12 @@
-//! Instagram Live comments (read-only) through Instagram's official API ("Instagram API with Instagram Login").
+//! Instagram Live comments (read-only) through Instagram's official API.
 //!
-//! Instagram has no open chat. The streamer makes a Meta developer app once and copies the access token from its
-//! App Dashboard (Instagram > API setup with Instagram business login > Generate token; valid 60 days). This reader:
-//! - asks `GET /me` which account the token belongs to,
+//! Instagram has no open chat. Two kinds of token work, told apart by how they start:
+//! - "Log in with Instagram" (ig_login.rs) gives a Facebook Page token ("EAA..."), read through graph.facebook.com
+//!   ("Instagram API with Facebook Login", where live_media is documented). It doesn't expire.
+//! - A token pasted from an own Meta app's "API setup with Instagram business login" ("IG..."), read through
+//!   graph.instagram.com, valid 60 days and refreshed here.
+//! This reader:
+//! - asks `GET /me` which account the token belongs to (for a Page token: its linked Instagram account),
 //! - while that account is live, asks `GET /{user-id}/live_media?fields=id,comments{...}` every few seconds
 //!   (comments on a live video can only be read while it is broadcast),
 //! - refreshes the token (`GET /refresh_access_token`) when it is a week old, so it never runs out while used.
@@ -17,7 +21,33 @@ use std::sync::mpsc::Sender;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const API: &str = "https://graph.instagram.com";
+const API_IG: &str = "https://graph.instagram.com";
+const API_FB: &str = "https://graph.facebook.com";
+
+/// Instagram Login tokens start with "IG"; Facebook Login (Page or user) tokens with "EAA".
+fn is_ig_token(token: &str) -> bool {
+    token.starts_with("IG")
+}
+
+/// A login that picked the Instagram account directly comes as "<instagram id>|<user token>" (callback.js).
+fn split_account(token: &str) -> (Option<&str>, &str) {
+    match token.split_once('|') {
+        Some((id, t)) if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) => (Some(id), t),
+        _ => (None, token),
+    }
+}
+
+/// Renews a "<id>|<user token>" login through floppastreamchat.pages.dev (only the app secret can, see refresh.js).
+fn refresh_user_token(token: &str) -> Option<String> {
+    let (id, t) = split_account(token);
+    let id = id?;
+    let mut r = crate::net::agent()
+        .post("https://floppastreamchat.pages.dev/api/ig/refresh")
+        .send_json(serde_json::json!({ "token": t }))
+        .ok()?;
+    let v: Value = r.body_mut().read_json().ok()?;
+    v["token"].as_str().filter(|t| t.starts_with("EAA")).map(|t| format!("{id}|{t}"))
+}
 /// Instagram's pink for its tag in the chat.
 pub const PINK: egui::Color32 = egui::Color32::from_rgb(0xD6, 0x29, 0x76);
 /// While live: a new look every few seconds (well inside Instagram's limits for one account).
@@ -99,15 +129,59 @@ fn classify(status: u16, body: &str) -> Result<Value, ApiError> {
 
 fn api_get(path: &str, token: &str) -> Result<Value, ApiError> {
     let sep = if path.contains('?') { '&' } else { '?' };
-    let url = format!("{API}{path}{sep}access_token={}", crate::net::urlenc(token));
+    let token = split_account(token).1;
+    let api = if is_ig_token(token) { API_IG } else { API_FB };
+    let url = format!("{api}{path}{sep}access_token={}", crate::net::urlenc(token));
     let mut resp = crate::net::agent().get(&url).call().map_err(|e| ApiError::Other(e.to_string()))?;
     let status = resp.status().as_u16();
     let body = resp.body_mut().with_config().limit(4 * 1024 * 1024).read_to_string().map_err(|e| ApiError::Other(e.to_string()))?;
     classify(status, &body)
 }
 
+/// Which Instagram account a token reads: (Instagram user id, username).
+fn find_account(token: &str, want: &str) -> Result<(String, String), ApiError> {
+    if is_ig_token(token) {
+        let me = api_get("/me?fields=user_id,username", token)?;
+        let uid = me["user_id"].as_str().or(me["id"].as_str()).unwrap_or_default().to_string();
+        return Ok((uid, me["username"].as_str().unwrap_or_default().to_lowercase()));
+    }
+    // A login that picked the account itself
+    if let (Some(id), _) = split_account(token) {
+        let a = api_get(&format!("/{id}?fields=id,username"), token)?;
+        return Ok((id.to_string(), a["username"].as_str().unwrap_or_default().to_lowercase()));
+    }
+    // A Page token: the Page's own linked account.
+    match api_get("/me?fields=instagram_business_account{id,username}", token) {
+        Ok(me) => {
+            let a = &me["instagram_business_account"];
+            if let Some(id) = a["id"].as_str() {
+                return Ok((id.to_string(), a["username"].as_str().unwrap_or_default().to_lowercase()));
+            }
+        }
+        // a user token has no such field on /me: fall through to its Pages
+        Err(ApiError::Unsupported(_)) => {}
+        Err(e) => return Err(e),
+    }
+    let pages = api_get("/me/accounts?fields=instagram_business_account{id,username}&limit=100", token)?;
+    let accounts: Vec<(String, String)> = pages["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            let a = &p["instagram_business_account"];
+            Some((a["id"].as_str()?.to_string(), a["username"].as_str().unwrap_or_default().to_lowercase()))
+        })
+        .collect();
+    accounts
+        .iter()
+        .find(|(_, u)| u == want)
+        .or(accounts.first())
+        .cloned()
+        .ok_or_else(|| ApiError::Token("no Instagram professional account is linked to a Facebook Page of this login".into()))
+}
+
 /// One comment from the API as a chat message (plain text; Instagram sends emoji as text).
-fn comment_message(source: &Source, store: &Store, c: &Value) -> Option<Message> {
+pub fn comment_message(source: &Source, store: &Store, c: &Value) -> Option<Message> {
     let text = c["text"].as_str()?.trim();
     if text.is_empty() {
         return None;
@@ -144,6 +218,23 @@ fn new_comments(live: &Value, seen: &mut HashSet<String>) -> Vec<Value> {
     out
 }
 
+/// Meta's time format ("2026-12-16T12:07:00+0000") as Unix seconds
+fn unix(t: &str) -> Option<i64> {
+    chrono::DateTime::parse_from_str(t, "%Y-%m-%dT%H:%M:%S%z").ok().map(|d| d.timestamp())
+}
+
+/// Meta sometimes keeps listing a live in live_media long after it ended (seen 2026-12-16: the 13:07 live was still
+/// listed at 14:19, with no comments any more). A listed live with nothing new (start, newest comment, a comment seen
+/// here) for this long counts as ended; a new comment or a new live makes it live again at once.
+const STALE_AFTER: i64 = 20 * 60;
+
+/// The newest sign of life of a live_media entry: its start or its newest comment
+fn last_activity(live: &Value) -> Option<i64> {
+    let start = live["timestamp"].as_str().and_then(unix);
+    let newest = live["comments"]["data"].as_array().into_iter().flatten().filter_map(|c| c["timestamp"].as_str().and_then(unix)).max();
+    start.max(newest)
+}
+
 fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, events: Sender<Event>, ctx: egui::Context, stop: Arc<AtomicBool>) {
     let status = |text: String, live: bool| {
         let _ = events.send(Event::Status { source: source.clone(), text, live });
@@ -158,15 +249,26 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
         ctx.request_repaint();
     };
     if token.is_empty() {
-        status("Not connected: needs an Instagram access token (Settings, Instagram Live)".into(), false);
-        attention(Some(("Instagram needs your access token from your Meta app (Settings, Instagram Live).".into(), Fix::OpenInstagram)));
+        status("Not connected: needs an Instagram access token (Settings, TikTok & Instagram)".into(), false);
+        attention(Some(("Instagram is not connected yet: Settings, TikTok & Instagram, Log in with Instagram.".into(), Fix::OpenLive)));
         return;
     }
     let mut made_at = if token_age == 0 { now() } else { now().saturating_sub(token_age) };
     let mut backoff = 5u64;
     'outer: while !stop.load(Ordering::Relaxed) {
         // Refresh a week-old token (works once it is 24 hours old; each refresh gives 60 more days).
-        if now().saturating_sub(made_at) > REFRESH_AFTER {
+        if split_account(&token).0.is_some() && now().saturating_sub(made_at) > REFRESH_AFTER {
+            match refresh_user_token(&token) {
+                Some(t) => {
+                    token = t;
+                    made_at = now();
+                    let _ = events.send(Event::InstagramToken(token.clone()));
+                    crate::log::log("instagram: login renewed for 60 more days");
+                }
+                None => crate::log::log("instagram: login renewal failed"),
+            }
+        }
+        if is_ig_token(&token) && now().saturating_sub(made_at) > REFRESH_AFTER {
             match api_get("/refresh_access_token?grant_type=ig_refresh_token", &token) {
                 Ok(v) => {
                     if let Some(t) = v["access_token"].as_str().filter(|t| !t.is_empty()) {
@@ -180,11 +282,12 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
             }
         }
         status("Checking if live...".into(), false);
-        let me = match api_get("/me?fields=user_id,username", &token) {
+        let (uid, account) = match find_account(&token, &source.name) {
             Ok(v) => v,
             Err(ApiError::Token(m)) => {
+                crate::log::log(format!("instagram {}: account lookup refused: {m}", source.name));
                 status(format!("Not connected: Instagram refused the token ({m})"), false);
-                attention(Some(("Instagram refused the access token: make a new one in your Meta app (Settings, Instagram Live).".into(), Fix::OpenInstagram)));
+                attention(Some(("Instagram refused the access token: log in again (Settings, TikTok & Instagram).".into(), Fix::OpenLive)));
                 return;
             }
             Err(ApiError::Slow) => {
@@ -212,18 +315,21 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
         };
         backoff = 5;
         attention(None);
-        let uid = me["user_id"].as_str().map(str::to_string).or_else(|| me["id"].as_str().map(str::to_string)).unwrap_or_default();
-        let account = me["username"].as_str().unwrap_or_default().to_lowercase();
+        crate::log::log(format!("instagram {}: reading account {uid} (@{account})", source.name));
         if !account.is_empty() && account != source.name {
             system(format!("Instagram: this token belongs to @{account}, so its live comments are shown here."));
         }
         let mut seen: HashSet<String> = HashSet::new();
         let mut live_id = String::new();
+        let mut offline_logged = false;
+        // newest sign of life of the listed live (Unix seconds), and whether it was reported as stale
+        let mut active_at: i64 = 0;
+        let mut stale_logged = false;
         loop {
             if stop.load(Ordering::Relaxed) {
                 return;
             }
-            let path = format!("/{uid}/live_media?fields=id,comments.limit(50){{id,text,username,timestamp,from}}");
+            let path = format!("/{uid}/live_media?fields=id,timestamp,comments.limit(50){{id,text,username,timestamp,from}}");
             match api_get(&path, &token) {
                 Ok(v) => {
                     backoff = 5;
@@ -231,13 +337,40 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
                     match live {
                         Some(l) => {
                             let id = l["id"].as_str().unwrap_or_default().to_string();
-                            if id != live_id {
+                            let fresh = id != live_id;
+                            let now_s = now() as i64;
+                            if fresh {
+                                crate::log::log(format!("instagram {}: live {id} found, {} comments", source.name, l["comments"]["data"].as_array().map(|a| a.len()).unwrap_or(0)));
                                 live_id = id;
+                                offline_logged = false;
+                                stale_logged = false;
                                 seen.clear();
+                                // a live without a start time counts from now
+                                active_at = last_activity(&l).unwrap_or(now_s);
+                            }
+                            let was_stale = now_s - active_at > STALE_AFTER;
+                            let new = new_comments(&l, &mut seen);
+                            if !new.is_empty() {
+                                active_at = active_at.max(last_activity(&l).unwrap_or(now_s)).max(if fresh { 0 } else { now_s });
+                            }
+                            let stale = now_s - active_at > STALE_AFTER;
+                            if stale {
+                                if !stale_logged {
+                                    stale_logged = true;
+                                    crate::log::log(format!("instagram {}: live {live_id} still listed, nothing new for {} min: counted as ended", source.name, (now_s - active_at) / 60));
+                                }
+                                status("Offline (your last live is still listed by Instagram, but nothing happened for 20 min)".into(), false);
+                                if sleep_unless(&stop, OFFLINE_EVERY) {
+                                    return;
+                                }
+                                continue;
+                            }
+                            if fresh || was_stale {
+                                stale_logged = false;
                                 system(format!("Instagram chat connected (@{})", if account.is_empty() { &source.name } else { &account }));
                             }
                             status("Live".into(), true);
-                            for c in new_comments(&l, &mut seen) {
+                            for c in new {
                                 if let Some(m) = comment_message(&source, &store, &c) {
                                     let _ = events.send(Event::Message(Arc::new(m)));
                                 }
@@ -248,6 +381,10 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
                             }
                         }
                         None => {
+                            if !offline_logged {
+                                offline_logged = true;
+                                crate::log::log(format!("instagram {}: no live right now (answer: {})", source.name, v.to_string().chars().take(200).collect::<String>()));
+                            }
                             if !live_id.is_empty() {
                                 live_id.clear();
                                 system("Instagram live ended".into());
@@ -256,15 +393,16 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
                             if sleep_unless(&stop, OFFLINE_EVERY) {
                                 return;
                             }
-                            if now().saturating_sub(made_at) > REFRESH_AFTER {
+                            if (is_ig_token(&token) || split_account(&token).0.is_some()) && now().saturating_sub(made_at) > REFRESH_AFTER {
                                 continue 'outer;
                             }
                         }
                     }
                 }
                 Err(ApiError::Token(m)) => {
+                    crate::log::log(format!("instagram {}: token refused: {m}", source.name));
                     status(format!("Not connected: Instagram refused the token ({m})"), false);
-                    attention(Some(("Instagram refused the access token: make a new one in your Meta app (Settings, Instagram Live).".into(), Fix::OpenInstagram)));
+                    attention(Some(("Instagram refused the access token: log in again (Settings, TikTok & Instagram).".into(), Fix::OpenLive)));
                     return;
                 }
                 Err(ApiError::Slow) => {
@@ -281,6 +419,7 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
                     }
                 }
                 Err(ApiError::Other(e)) => {
+                    crate::log::log(format!("instagram {}: live_media error: {e}", source.name));
                     status(format!("Could not reach Instagram ({e}). Retrying in {backoff}s."), !live_id.is_empty());
                     if sleep_unless(&stop, Duration::from_secs(backoff)) {
                         return;
@@ -296,6 +435,28 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn stale_lives() {
+        let l = json!({"id": "1", "timestamp": "2026-12-16T12:07:00+0000", "comments": {"data": [
+            {"id": "c1", "timestamp": "2026-12-16T12:20:00+0000"}, {"id": "c2", "timestamp": "2026-12-16T12:10:00+0000"}]}});
+        assert_eq!(last_activity(&l), unix("2026-12-16T12:20:00+0000"));
+        assert_eq!(unix("2026-12-16T12:20:00+0000"), Some(1_797_423_600));
+        assert_eq!(last_activity(&json!({"id": "1"})), None);
+    }
+
+    #[test]
+    fn account_tokens() {
+        assert_eq!(split_account("17841400|EAAxyz"), (Some("17841400"), "EAAxyz"));
+        assert_eq!(split_account("EAAxyz"), (None, "EAAxyz"));
+        assert_eq!(split_account("IGAA|x"), (None, "IGAA|x"));
+    }
+
+    #[test]
+    fn token_kinds() {
+        assert!(is_ig_token("IGAAabc"));
+        assert!(!is_ig_token("EAAabc"));
+    }
 
     #[test]
     fn errors_are_sorted() {

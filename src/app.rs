@@ -63,14 +63,6 @@ enum Page {
     About,
 }
 
-/// Instagram Live page: what the last Go live / Stop press did (filled in by a background thread).
-#[derive(Default)]
-struct IgState {
-    busy: bool,
-    message: String,
-    ok: bool,
-}
-
 pub struct App {
     ctx: egui::Context,
     settings: Settings,
@@ -83,6 +75,8 @@ pub struct App {
     applied_euler_key: String,
     /// Instagram token the running Instagram reader uses; a token pasted by hand restarts it.
     applied_ig_token: String,
+    /// "Log in with Instagram" in the browser (ig_login.rs)
+    ig_login: std::sync::Arc<std::sync::Mutex<crate::ig_login::Login>>,
     overlay: crate::overlay::Overlay,
     overlay_error: Option<String>,
     scope_hint_shown: bool,
@@ -124,11 +118,14 @@ pub struct App {
     /// TikTok chat read from TikTok's own LIVE page (option 2, Windows)
     #[cfg(windows)]
     tiktok_pages: crate::tiktok_page::Pages,
+    /// Chrome connector for Instagram Live (connector.rs): when it was last heard, ids already shown
+    ig_connector_heard: Option<std::time::Instant>,
+    /// the version the running Chrome extension reports
+    ig_connector_version: String,
+    /// the Instagram chat the connector's viewers belong to, while it sends (None: silent, viewers dropped)
+    ig_connector_live: Option<Source>,
+    ig_connector_seen: std::collections::HashSet<String>,
     page: Page,
-    /// Instagram Live: stream URL and key from Live Producer (new every time, never saved) and the last result
-    ig_url: String,
-    ig_key: String,
-    ig_state: Arc<std::sync::Mutex<IgState>>,
     /// Floppa Studio on the same PC: connects by itself and says hello (studio.rs)
     studio: Arc<crate::studio::Link>,
     toast: Option<(String, f64)>,
@@ -155,6 +152,10 @@ pub struct App {
     hwnd: Option<isize>,
     frames_drawn: u64,
     last_visible_check: f64,
+    /// Windows: the place the window must end up at start, and until when (app time) it is set again if something
+    /// (winit's resize after a monitor scaling change) moves it. Nothing is saved meanwhile.
+    #[cfg(windows)]
+    start_rect: Option<([i32; 4], f64)>,
 }
 
 struct Picker {
@@ -207,6 +208,7 @@ impl App {
             readers: HashMap::new(),
             applied_euler_key: settings.euler_api_key.clone(),
             applied_ig_token: settings.ig_token.clone(),
+            ig_login: Default::default(),
             overlay: crate::overlay::Overlay::default(),
             overlay_error: None,
             scope_hint_shown: false,
@@ -241,10 +243,11 @@ impl App {
             settings_open: false,
             #[cfg(windows)]
             tiktok_pages: crate::tiktok_page::Pages::new(),
+            ig_connector_heard: None,
+            ig_connector_version: String::new(),
+            ig_connector_live: None,
+            ig_connector_seen: Default::default(),
             page: Page::Accounts,
-            ig_url: String::new(),
-            ig_key: String::new(),
-            ig_state: Arc::new(std::sync::Mutex::new(IgState::default())),
             studio: crate::studio::Link::new(
                 settings.studio_link,
                 crate::studio::Target { address: settings.ig_obs_address.clone(), password: settings.ig_obs_password.clone() },
@@ -277,6 +280,8 @@ impl App {
             hwnd: None,
             frames_drawn: 0,
             last_visible_check: 0.0,
+            #[cfg(windows)]
+            start_rect: None,
             settings,
         };
         let tabs = app.settings.tabs.clone();
@@ -304,6 +309,8 @@ impl App {
         {
             crate::studio::write_app_path();
             crate::studio::start(app.studio.clone(), app.ctx.clone());
+            // the Chrome connector for Instagram Live (viewers, joins, comments; connector.rs)
+            crate::connector::start(app.tx.clone(), app.ctx.clone());
         }
         if app.settings.first_start {
             app.open_dialog(DialogTarget::NewSplit(0));
@@ -419,7 +426,7 @@ impl App {
             self.settings.window_pos = Some([r.left() * zoom, r.top() * zoom]);
         }
         #[cfg(windows)]
-        if let Some(r) = self.hwnd.and_then(crate::platform::win::rect) {
+        if let Some(r) = self.hwnd.and_then(crate::platform::win::rect).filter(|_| self.start_rect.is_none()) {
             self.settings.window_rect_px = Some(r);
         }
         self.settings.save();
@@ -485,11 +492,12 @@ impl App {
                 #[cfg(windows)]
                 self.tiktok_pages.show_source(source);
             }
+
             Fix::OpenAccounts => {
                 self.page = Page::Accounts;
                 self.settings_open = true;
             }
-            Fix::OpenInstagram => {
+            Fix::OpenLive => {
                 self.page = Page::Instagram;
                 self.settings_open = true;
             }
@@ -503,11 +511,19 @@ impl App {
     // ------------------------------------------------------------ events
 
     fn pump(&mut self, ctx: &egui::Context) {
+        self.check_connector();
+        if self.ig_connector_live.is_some() {
+            // the 45 s silence check needs a frame now and then while nothing else happens
+            ctx.request_repaint_after(std::time::Duration::from_secs(5));
+        }
         let mut sound = false;
         let limit = self.settings.message_limit;
         while let Ok(ev) = self.rx.try_recv() {
             match ev {
-                Event::Activity(m) => self.push_activity(m),
+                Event::Activity(m) => {
+                    self.send_alert(&m);
+                    self.push_activity(m)
+                }
                 Event::Rewards(res) => {
                     if let Some(w) = &mut self.rewards {
                         w.loading = false;
@@ -543,6 +559,9 @@ impl App {
                 Event::Message(m) => {
                     if m.system_text.is_some() && !matches!(m.highlight, crate::model::Highlight::None | crate::model::Highlight::Mention | crate::model::Highlight::FirstMessage) {
                         self.push_activity(m.clone());
+                        if matches!(m.highlight, Highlight::Notice | Highlight::Paid(_)) {
+                            self.send_alert(&m);
+                        }
                     }
                     if self.settings.overlay_enabled && self.overlay_wants(&m.source) {
                         self.overlay.message(&m, &self.overlay_look());
@@ -632,6 +651,7 @@ impl App {
                         self.attention.remove(&source);
                     }
                 },
+                Event::IgConnector(v) => self.ig_connector(v),
                 Event::Viewers { source, viewers } => match viewers {
                     Some(n) => {
                         self.viewers.insert(source, n);
@@ -1222,6 +1242,7 @@ impl App {
                 my_login: &my_login,
                 focused: n > 1 && i == self.focused,
                 attention: &self.attention,
+                resolved: &self.store.resolved_redemptions,
                 has_left: i > 0,
                 has_right: i + 1 < n,
             };
@@ -1523,6 +1544,16 @@ impl App {
         } else if ui.link("Get Floppa Studio, the streaming app that works together with this one").clicked() {
             let _ = crate::platform::open_url(crate::studio::SITE);
         }
+        // moved here from the Instagram page (2026-12-16): Floppa Studio's bottom bar then shows "StreamChat: connected"
+        #[cfg(not(target_os = "android"))]
+        if ui
+            .checkbox(&mut self.settings.studio_link, "Connect to Floppa Studio on this PC by itself")
+            .on_hover_text("Floppa Studio's bottom bar then shows \"StreamChat: connected\". Nothing to set up.")
+            .changed()
+        {
+            self.studio.on.store(self.settings.studio_link, std::sync::atomic::Ordering::Relaxed);
+            self.mark_dirty();
+        }
         if ui.link("Open log file").clicked() {
             let _ = crate::platform::open_url(crate::log::path());
         }
@@ -1650,6 +1681,95 @@ impl App {
         }
     }
 
+    /// An alert of one of your own channels (subs, gifts, raids, bits, follows, Super Chats, TikTok gifts) to Floppa
+    /// Studio's native "Stream alerts" source (connector.rs, GET /alerts). Your own channels: the ones named like your
+    /// Twitch login (the "YOUR CHANNEL" group, e.g. kianfloppa on Twitch, YouTube, Kick, TikTok, Instagram).
+    fn send_alert(&self, m: &crate::model::Message) {
+        if cfg!(target_os = "android") || crate::connector::alert_listeners() == 0 {
+            return;
+        }
+        if matches!(m.action, Some(crate::model::MsgAction::Automod { .. })) {
+            return;
+        }
+        let Some(me) = self.settings.account.as_ref().map(|a| a.login.to_lowercase()) else { return };
+        if m.source.label().trim_start_matches('@').to_lowercase() != me {
+            return;
+        }
+        let title = m.system_text.clone().unwrap_or_default();
+        if title.is_empty() || title.starts_with("Restricted user") {
+            return;
+        }
+        let l = title.to_lowercase();
+        let kind = if l.contains("raid") {
+            "raid"
+        } else if l.contains("gift") {
+            "gift"
+        } else if l.contains("cheer") || l.contains(" bits") {
+            "bits"
+        } else if l.contains("super chat") || l.contains("super sticker") {
+            "superchat"
+        } else if l.contains("member") {
+            "member"
+        } else if l.contains("subscri") || l.contains("tier ") || l.contains("prime") {
+            "sub"
+        } else if l.contains("follow") {
+            "follow"
+        } else if matches!(m.highlight, Highlight::Paid(_)) {
+            "paid"
+        } else {
+            "event"
+        };
+        let hex = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
+        let name = if m.display_name.is_empty() { m.user_login.clone() } else { m.display_name.clone() };
+        let json = serde_json::json!({
+            "kind": kind,
+            "platform": m.source.platform.tag(),
+            "color": hex(m.source.platform.color()),
+            // the platform's icon instead of the text tag (Settings, Appearance, "Platform icons")
+            "icon": if self.settings.platform_icons { Some(m.source.platform.icon_url()) } else { None },
+            "name": name,
+            "title": title,
+            "text": m.text,
+        });
+        crate::connector::alert(json.to_string());
+    }
+
+    /// A made-up alert, to set up the alerts source in Floppa Studio.
+    fn test_alert(&self) {
+        let json = serde_json::json!({
+            "kind": "sub", "platform": "TW", "color": "#9146ff", "name": "FloppaFan",
+            "icon": if self.settings.platform_icons { Some(crate::model::Platform::Twitch.icon_url()) } else { None },
+            "title": "FloppaFan subscribed at Tier 1. They've subscribed for 3 months!", "text": "Test alert from Floppa StreamChat",
+        });
+        crate::connector::alert(json.to_string());
+    }
+
+    /// Settings, OBS overlay: alerts for Floppa Studio's native "Stream alerts" source
+    fn alerts_section(&mut self, ui: &mut Ui) {
+        if cfg!(target_os = "android") {
+            return;
+        }
+        ui.heading("Alerts for Floppa Studio");
+        ui.label(
+            egui::RichText::new("Subs, gifts, raids, bits, follows, Super Chats and TikTok gifts of your own channels (the ones named like your Twitch login) go to Floppa Studio's source \"Stream alerts (native)\". No browser source needed.")
+                .size(11.5)
+                .color(THEME.system),
+        );
+        let n = crate::connector::alert_listeners();
+        ui.horizontal_wrapped(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(10.0, 14.0), Sense::hover());
+            ui.painter().circle_filled(r.center(), 4.0, if n > 0 { Color32::from_rgb(0x60, 0xD0, 0x80) } else { THEME.system });
+            ui.label(egui::RichText::new(if n > 0 { "Floppa Studio is listening" } else { "No alerts source in Floppa Studio yet" }).size(12.0));
+            if ui.add_enabled(n > 0, egui::Button::new("Send a test alert")).clicked() {
+                self.test_alert();
+            }
+        });
+        if self.settings.account.is_none() {
+            ui.label(egui::RichText::new("Log in with Twitch (Settings, Accounts) so the app knows which channels are yours.").size(11.5).color(Color32::from_rgb(0xF0, 0xA0, 0x20)));
+        }
+        ui.add_space(14.0);
+    }
+
     fn push_activity(&mut self, m: Arc<crate::model::Message>) {
         // AutoMod and restricted-user notes are moderation, not activity.
         if matches!(m.action, Some(crate::model::MsgAction::Automod { .. })) || m.system_text.as_deref().is_some_and(|t| t.starts_with("Restricted user")) {
@@ -1678,8 +1798,7 @@ impl App {
                 for m in &items {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(egui::RichText::new(m.time.format("%H:%M").to_string()).small().color(THEME.system));
-                        let tag = m.source.platform;
-                        ui.label(egui::RichText::new(tag.tag()).small().strong().background_color(tag.color()).color(tag.tag_text()));
+                        crate::split::platform_mark_ui(ui, &self.images, m.source.platform, 14.0, self.settings.platform_icons);
                         ui.label(egui::RichText::new(format!("#{}", m.source.name)).small().color(THEME.system));
                         if let crate::model::Highlight::Paid(c) = m.highlight {
                             let (r, _) = ui.allocate_exact_size(vec2(4.0, 14.0), Sense::hover());
@@ -1757,9 +1876,7 @@ impl App {
                     ui.horizontal(|ui| {
                     let c = crate::model::readable(msg.color, THEME.bg);
                     ui.label(egui::RichText::new(&name).color(c).size(18.0).strong());
-                    let (r, _) = ui.allocate_exact_size(vec2(26.0, 16.0), Sense::hover());
-                    ui.painter().rect_filled(r, 2.0, msg.source.platform.color());
-                    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, msg.source.platform.tag(), egui::FontId::new(10.0, egui::FontFamily::Name("bold".into())), msg.source.platform.tag_text());
+                    crate::split::platform_mark_ui(ui, &self.images, msg.source.platform, 18.0, self.settings.platform_icons);
                 });
                 if let Some(p) = &profile {
                     if let Some(n) = p.followers {
@@ -1976,7 +2093,7 @@ impl App {
                         #[cfg(windows)]
                         ui.horizontal_wrapped(|ui| {
                             ui.label(egui::RichText::new("No key? A second way without one:").size(11.0).color(THEME.system));
-                            if ui.link("read TikTok's own LIVE page").on_hover_text("Settings, Accounts, TikTok LIVE, option 2").clicked() {
+                            if ui.link("read TikTok's own LIVE page").on_hover_text("Settings, TikTok & Instagram, option 2").clicked() {
                                 self.settings.tiktok_page = true;
                                 key_changed = true;
                             }
@@ -1989,7 +2106,7 @@ impl App {
                         ui.add(egui::TextEdit::singleline(&mut d.instagram).hint_text("e.g. @kianfloppa").desired_width(f32::INFINITY));
                         if !d.instagram.trim().is_empty() && self.settings.ig_token.trim().is_empty() {
                             ui.label(
-                                egui::RichText::new("Instagram comments need the access token from your own Meta app: Settings, Instagram Live.")
+                                egui::RichText::new("Instagram comments need the access token from your own Meta app: Settings, TikTok & Instagram.")
                                     .size(11.0)
                                     .color(Color32::from_rgb(0xFF, 0xB0, 0x40)),
                             );
@@ -2017,7 +2134,7 @@ impl App {
                 });
             });
         if key_changed || (ok && self.settings.euler_api_key != self.applied_euler_key) {
-            // a new key: TikTok readers start again with it (like Settings, Accounts)
+            // a new key: TikTok readers start again with it (like Settings, TikTok & Instagram)
             self.settings.euler_api_key = self.settings.euler_api_key.trim().to_string();
             if ok || key_changed && self.settings.euler_api_key.len() >= 16 {
                 if self.settings.euler_api_key != self.applied_euler_key {
@@ -2134,10 +2251,10 @@ impl App {
                             (Page::Highlights, "Highlights"),
                             (Page::Behavior, "Behavior"),
                             (Page::Overlay, "OBS overlay"),
-                            (Page::Instagram, "Instagram Live"),
+                            (Page::Instagram, "TikTok & Instagram"),
                             (Page::About, "About"),
                         ] {
-                            if (p == Page::Overlay || p == Page::Instagram) && cfg!(target_os = "android") {
+                            if p == Page::Overlay && cfg!(target_os = "android") {
                                 continue;
                             }
                             if ui.selectable_label(self.page == p, label).clicked() {
@@ -2193,6 +2310,7 @@ impl App {
             },
             readable: s.readable_colors,
             colors: &self.colors,
+            icons: s.platform_icons,
         }
     }
 
@@ -2293,223 +2411,319 @@ impl App {
 
     /// Instagram Live: Floppa Studio streams its vertical canvas to Instagram through an Aitum output; Instagram gives
     /// a new key every time, so this page sets it and starts the output in one click (obs-websocket, `set_output_target`).
-    fn page_instagram(&mut self, ui: &mut Ui) {
-        let note = |ui: &mut Ui, t: &str| {
-            ui.label(egui::RichText::new(t).size(11.5).color(THEME.system));
-        };
-        ui.heading("Instagram Live");
-        note(ui, "Streams Floppa Studio's vertical canvas to Instagram Live next to your normal stream. Instagram needs a public \
-                  professional account with at least 1,000 followers and Live Producer on instagram.com, and it gives a new \
-                  stream key every time. This page puts the new key into Floppa Studio and starts the output in one click.");
-        ui.add_space(8.0);
-        ui.label(egui::RichText::new("Once").strong());
-        note(ui, "1. In Floppa Studio, open Settings > Multistream > Output and add a stream output for Instagram. Give it the \
-                  name below. Server and key can stay empty. It gets its own 9:16 canvas and Instagram's stream settings by itself.");
-        note(ui, "2. Floppa Studio on this PC: nothing to do, the two apps connect by themselves. Only without that: in Floppa \
-                  Studio open Tools > WebSocket Server Settings, turn on Enable WebSocket server, and copy the server password \
-                  into the field below.");
-        ui.add_space(4.0);
-        let mut changed = false;
-        changed |= ui
-            .checkbox(&mut self.settings.studio_link, "Connect to Floppa Studio on this PC by itself")
-            .on_hover_text(
-                "Floppa Studio leaves its WebSocket address and password in a file in your Windows user folder while it runs. \
-                 With this on, Floppa StreamChat reads it, so there is no password to copy, and Floppa Studio shows \
-                 \"StreamChat: connected\" in its bottom bar. Both apps keep working on their own. Does nothing without Floppa Studio.",
-            )
-            .changed();
-        let state = self.studio.state();
-        {
-            use crate::studio::State;
-            let (color, text) = match state {
-                State::Linked => (Color32::from_rgb(0x60, 0xD0, 0x80), "Floppa Studio: connected by itself. No password needed."),
-                State::Manual => (Color32::from_rgb(0x60, 0xD0, 0x80), "Floppa Studio: connected with the address and password below."),
-                State::NotConnected => (Color32::from_rgb(0xF0, 0xC0, 0x40), "Floppa Studio: not connected right now. It keeps trying."),
-                State::Idle if !self.settings.studio_link => (THEME.system, "Floppa Studio: connecting by itself is off. Go live uses the address and password below."),
-                State::Idle => (THEME.system, "Floppa Studio: not running on this PC (or its WebSocket server is off)."),
-            };
-            ui.horizontal_wrapped(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(10.0, 14.0), Sense::hover());
-                ui.painter().circle_filled(r.center(), 4.0, color);
-                ui.label(egui::RichText::new(text).size(11.5).color(THEME.system));
-            });
+    /// The connector sends at least every 30 s while a live runs; silent for 45 s means the live ended or the Chrome
+    /// tab is closed: its viewer count goes away and the chat says so.
+    fn check_connector(&mut self) {
+        let silent = self.ig_connector_heard.is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(45));
+        if silent {
+            if let Some(source) = self.ig_connector_live.take() {
+                self.viewers.remove(&source);
+                let _ = self.tx.send(Event::Message(Arc::new(crate::model::Message::system(
+                    source,
+                    "Instagram viewers and joins stopped: the live ended or its Chrome tab is closed (Chrome connector)".to_string(),
+                ))));
+            }
         }
-        #[cfg(not(target_os = "android"))]
-        ui.horizontal_wrapped(|ui| {
-            let exe = crate::studio::installed_exe();
-            if let Some(exe) = &exe {
-                if ui.button("Open Floppa Studio").clicked() {
-                    if let Err(e) = crate::studio::open_app(exe) {
-                        let c = ui.ctx().clone();
-                        self.toast(&c, e);
+    }
+
+    /// What the Chrome connector read from Instagram's live page: viewers for the Instagram chat, joins as quiet
+    /// lines, and comments when Meta's API isn't connected (otherwise those come from instagram.rs already).
+    fn ig_connector(&mut self, v: serde_json::Value) {
+        self.ig_connector_heard = Some(std::time::Instant::now());
+        if let Some(ver) = v["v"].as_str() {
+            self.ig_connector_version = ver.chars().take(20).collect();
+        }
+        let mut sources: Vec<Source> = Vec::new();
+        for t in &self.tabs {
+            for sp in &t.splits {
+                for s in sp.sources.iter().filter(|s| s.platform == Platform::Instagram) {
+                    if !sources.contains(s) {
+                        sources.push(s.clone());
                     }
                 }
             }
-            let site = if exe.is_some() { "Floppa Studio website (opens your browser)" } else { "Get Floppa Studio (opens your browser)" };
-            if ui.button(site).clicked() {
-                let _ = crate::platform::open_url(crate::studio::SITE);
-            }
-        });
-        ui.add_space(4.0);
-        egui::Grid::new("ig_grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-            ui.label("Output name");
-            changed |= ui.text_edit_singleline(&mut self.settings.ig_output).changed();
-            ui.end_row();
-        });
-        // typed address and password: the fallback, folded away while the link does the job
-        let by_itself = state == crate::studio::State::Linked;
-        egui::CollapsingHeader::new(if by_itself { "Address and password (not needed)" } else { "Address and password" })
-            .id_salt("ig_manual")
-            .default_open(!by_itself)
-            .show(ui, |ui| {
-                egui::Grid::new("ig_grid_manual").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-                    ui.label("WebSocket address");
-                    changed |= ui.text_edit_singleline(&mut self.settings.ig_obs_address).changed();
-                    ui.end_row();
-                    ui.label("WebSocket password");
-                    changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.ig_obs_password).password(true)).changed();
-                    ui.end_row();
-                });
-            });
-        if changed {
-            self.studio.on.store(self.settings.studio_link, std::sync::atomic::Ordering::Relaxed);
-            if let Ok(mut m) = self.studio.manual.lock() {
-                m.address = self.settings.ig_obs_address.clone();
-                m.password = self.settings.ig_obs_password.clone();
-            }
-            self.mark_dirty();
         }
-        ui.add_space(10.0);
-        ui.label(egui::RichText::new("Comments in the chat").strong());
-        note(ui, "Instagram has no open chat, so comments come through Instagram's official API with your own free Meta app. \
-                  Once: on developers.facebook.com make an app (use case: manage messaging and content on Instagram), open \
-                  Instagram > API setup with Instagram business login, add your account, press Generate token, and paste it \
-                  here. Then add your account as an Instagram chat (the + of a tab). The token lasts 60 days; the app renews \
-                  it by itself while you use it.");
-        ui.horizontal(|ui| {
-            let r = ui.add(
-                egui::TextEdit::singleline(&mut self.settings.ig_token)
-                    .password(true)
-                    .hint_text("Instagram access token")
-                    .desired_width((ui.available_width() - 64.0).max(80.0)),
-            );
-            let mut token_changed = r.lost_focus();
-            #[cfg(not(target_os = "android"))]
-            if ui.button("Paste").clicked() {
-                if let Some(t) = arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()) {
-                    self.settings.ig_token = t.trim().to_string();
-                    token_changed = true;
+        let Some(source) = sources.first().cloned() else { return };
+        if self.ig_connector_seen.len() > 5000 {
+            self.ig_connector_seen.clear();
+        }
+        let ended = matches!(v["status"].as_str(), Some("stopped" | "post_live" | "interrupted"));
+        // with Meta's API connected, its live check counts: a live it says is over gets no viewers from a page
+        // that is still open
+        // (not when Meta only "looks ended" because nothing happened for 20 min: a quiet live the page still shows is live)
+        let api_offline = !self.settings.ig_token.trim().is_empty()
+            && self.statuses.get(&source).is_some_and(|st| !st.1 && !st.0.starts_with("Checking") && !st.0.contains("still listed"));
+        if ended || api_offline {
+            self.viewers.remove(&source);
+            if ended && self.ig_connector_live.take().is_some() {
+                let _ = self.tx.send(Event::Message(Arc::new(crate::model::Message::system(source.clone(), "Instagram live ended (Chrome connector)".to_string()))));
+            }
+        } else if let Some(n) = v["viewers"].as_u64() {
+            self.viewers.insert(source.clone(), n);
+            if self.ig_connector_live.is_none() {
+                let _ = self.tx.send(Event::Message(Arc::new(crate::model::Message::system(source.clone(), "Instagram viewers and joins connected (Chrome connector)".to_string()))));
+            }
+            self.ig_connector_live = Some(source.clone());
+        }
+        let mut add = |app: &mut Self, m: crate::model::Message| {
+            let _ = app.tx.send(Event::Message(Arc::new(m)));
+        };
+        if self.settings.ig_joins {
+            for j in v["joins"].as_array().into_iter().flatten() {
+                let id = j["id"].as_str().unwrap_or("");
+                if id.is_empty() || !self.ig_connector_seen.insert(format!("j{id}")) {
+                    continue;
+                }
+                let name = j["name"].as_str().unwrap_or("").trim();
+                let text = j["text"].as_str().unwrap_or("").trim();
+                let line = if text.is_empty() {
+                    format!("{name} joined")
+                } else if name.is_empty() || text.to_lowercase().contains(&name.to_lowercase()) {
+                    text.to_string()
+                } else {
+                    format!("{name} {text}")
+                };
+                if line.is_empty() {
+                    continue;
+                }
+                let mut m = crate::model::Message::new(source.clone());
+                m.user_login = name.to_string();
+                m.color = crate::model::default_color(name);
+                m.system_text = Some(line);
+                add(self, m);
+            }
+        }
+        // comments only when Meta's API isn't connected: with it, instagram.rs shows them already
+        if self.settings.ig_token.trim().is_empty() {
+            for c in v["comments"].as_array().into_iter().flatten() {
+                let id = c["id"].as_str().unwrap_or("");
+                if id.is_empty() || !self.ig_connector_seen.insert(format!("c{id}")) {
+                    continue;
+                }
+                let api_like = serde_json::json!({"id": id, "text": c["text"], "username": c["name"]});
+                if let Some(m) = crate::instagram::comment_message(&source, &self.store, &api_like) {
+                    add(self, m);
                 }
             }
-            if token_changed && self.settings.ig_token.trim() != self.applied_ig_token.trim() {
-                self.settings.ig_token = self.settings.ig_token.trim().to_string();
-                self.applied_ig_token = self.settings.ig_token.clone();
+        }
+    }
+
+    /// Settings, TikTok & Instagram: the Chrome connector (viewers, joins, comments without another login)
+    fn connector_section(&mut self, ui: &mut Ui) {
+        if cfg!(target_os = "android") {
+            return;
+        }
+        ui.add_space(10.0);
+        ui.label(egui::RichText::new("Viewers and joins").strong().size(15.0));
+        ui.label(
+            egui::RichText::new("Meta's API only gives the comments. The free Floppa StreamChat Connector for Chrome reads the viewer count and who joined from your live in your own Chrome, where you are logged in already. No extra login.")
+                .size(11.5)
+                .color(THEME.system),
+        );
+        let heard = self.ig_connector_heard.map(|t| t.elapsed().as_secs());
+        let working = heard.is_some_and(|s| s < 45);
+        // the extension (1.0.3+) says hello every minute while Chrome runs
+        let hello = crate::connector::hello().filter(|(secs, _)| *secs < 150);
+        let in_chrome = hello.is_some() || working;
+        let have = hello.as_ref().map(|h| h.1.clone()).filter(|v| !v.is_empty()).unwrap_or_else(|| self.ig_connector_version.clone());
+        let bundled = crate::connector::bundled_version();
+        let dir = crate::connector::folder();
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs(5));
+        let orange = Color32::from_rgb(0xF0, 0xA0, 0x20);
+        let (dot, text) = if working {
+            (Color32::from_rgb(0x60, 0xD0, 0x80), format!("Working: reading your live (connector {have})"))
+        } else if in_chrome {
+            (
+                Color32::from_rgb(0x60, 0xD0, 0x80),
+                format!("Installed in Chrome (version {have}). It sends while your live is open in Chrome (Live Producer or instagram.com/yourname/live)."),
+            )
+        } else if !have.is_empty() {
+            (orange, format!("An older connector ({have}) is in Chrome. Load the new one once (steps below); after that it updates itself."))
+        } else {
+            (THEME.system, "Not found in Chrome. Chrome has to be running; if it is, install the connector (steps below).".to_string())
+        };
+        ui.horizontal_wrapped(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(10.0, 14.0), Sense::hover());
+            ui.painter().circle_filled(r.center(), 4.0, dot);
+            ui.label(egui::RichText::new(text).size(12.0));
+        });
+        if in_chrome && crate::connector::is_older(&have, &bundled) {
+            ui.label(
+                egui::RichText::new(format!(
+                    "Connector {bundled} is ready in its folder. It switches to it by itself within a minute when no Instagram tab is open."
+                ))
+                .size(11.5)
+                .color(orange),
+            );
+        }
+        ui.label(egui::RichText::new(format!("Folder: {} (version {bundled}, kept up to date by this app)", dir.display())).size(11.0).color(THEME.system));
+        if !in_chrome {
+            ui.label(egui::RichText::new("Install it once (about a minute; Chrome doesn't let apps do this step for you):").size(12.0));
+            ui.label(egui::RichText::new("1. Click Install in Chrome: Chrome opens chrome://extensions, the folder opens and its path is copied.").size(11.5).color(THEME.system));
+            ui.label(egui::RichText::new("2. Switch on Developer mode (top right). If an older Floppa StreamChat Connector is listed, remove it.").size(11.5).color(THEME.system));
+            ui.label(egui::RichText::new("3. Click Load unpacked, paste the path (Ctrl+V) and choose Select Folder. Done: it updates itself from now on.").size(11.5).color(THEME.system));
+        }
+        ui.horizontal_wrapped(|ui| {
+            let label = if in_chrome { "Open the connector folder" } else { "Install in Chrome" };
+            if ui.button(label).on_hover_text("Puts the connector into its folder, opens it and copies its path").clicked() {
+                match crate::connector::install() {
+                    Ok(_) => {
+                        ui.ctx().copy_text(dir.display().to_string());
+                        let _ = crate::platform::open_url(&dir);
+                        let ctx = ui.ctx().clone();
+                        if !in_chrome && crate::connector::open_chrome_extensions() {
+                            self.toast(&ctx, "Chrome shows its extensions: Developer mode on, Load unpacked, Ctrl+V, Select Folder.".to_string());
+                        } else if !in_chrome {
+                            self.toast(&ctx, "Folder opened, its path is copied. In Chrome: chrome://extensions, Load unpacked, Ctrl+V.".to_string());
+                        }
+                    }
+                    Err(e) => {
+                        let ctx = ui.ctx().clone();
+                        self.toast(&ctx, format!("Could not write the connector folder ({e})"));
+                    }
+                }
+            }
+            if ui.button("Help").clicked() {
+                let _ = crate::platform::open_url("https://floppastreamchat.pages.dev/help/#connector");
+            }
+            if ui.checkbox(&mut self.settings.ig_joins, "Show who joined in the chat").changed() {
+                self.mark_dirty();
+            }
+        });
+        ui.add_space(6.0);
+    }
+
+    fn page_instagram(&mut self, ui: &mut Ui) {
+        // Only the comments (Kian, 2026-12-16): going live happens in Floppa Studio (its Instagram output takes the
+        // stream key), so this page has no Go live, no WebSocket address and no setup any more.
+        let note = |ui: &mut Ui, t: &str| {
+            ui.label(egui::RichText::new(t).size(11.5).color(THEME.system));
+        };
+        let green = Color32::from_rgb(0x60, 0xD0, 0x80);
+        self.tiktok_settings(ui);
+        if cfg!(target_os = "android") {
+            return;
+        }
+        ui.add_space(14.0);
+        ui.separator();
+        ui.heading("Instagram Live");
+        ui.label(egui::RichText::new("Comments").strong().size(15.0));
+        let has_token = !self.settings.ig_token.trim().is_empty();
+        ui.horizontal_wrapped(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(10.0, 14.0), Sense::hover());
+            ui.painter().circle_filled(r.center(), 4.0, if has_token { green } else { THEME.system });
+            ui.label(egui::RichText::new(if has_token {
+                "Connected. Add your Instagram account as a chat (the + of a tab)."
+            } else {
+                "Not connected"
+            }).size(12.0));
+        });
+        ui.add_space(6.0);
+        if crate::ig_login::available() {
+            // a finished browser login: take the token like a pasted one
+            let login = self.ig_login.lock().map(|l| l.clone()).unwrap_or_default();
+            if let crate::ig_login::Login::Done(t) = &login {
+                self.settings.ig_token = t.clone();
+                self.applied_ig_token = t.clone();
                 self.settings.ig_token_made = now_secs();
-                // restart Instagram readers with the new token
                 self.readers.retain(|s, _| s.platform != Platform::Instagram);
                 self.attention.retain(|s, _| s.platform != Platform::Instagram);
                 self.sync_sources();
                 self.mark_dirty();
-            }
-        });
-        if !self.settings.ig_token.trim().is_empty() {
-            note(ui, "Token saved on this PC only.");
-        }
-        ui.add_space(10.0);
-        ui.label(egui::RichText::new("Every time").strong());
-        note(ui, "3. On instagram.com open Live Producer, copy the Stream URL and the Stream key into these fields, press Go live \
-                  here, then press Go live in Live Producer once it shows your picture.");
-        #[allow(unused_mut)]
-        let mut paste = |target: &mut String| {
-            #[cfg(not(target_os = "android"))]
-            if let Some(t) = arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()) {
-                *target = t.trim().to_string();
-            }
-            #[cfg(target_os = "android")]
-            let _ = target;
-        };
-        egui::Grid::new("ig_session").num_columns(3).spacing([10.0, 6.0]).show(ui, |ui| {
-            ui.label("Stream URL");
-            ui.text_edit_singleline(&mut self.ig_url);
-            if ui.button("Paste").clicked() {
-                paste(&mut self.ig_url);
-            }
-            ui.end_row();
-            ui.label("Stream key");
-            ui.add(egui::TextEdit::singleline(&mut self.ig_key).password(true));
-            if ui.button("Paste").clicked() {
-                paste(&mut self.ig_key);
-            }
-            ui.end_row();
-        });
-        note(ui, "The URL and key are only kept until you close the app.");
-        ui.add_space(8.0);
-        let busy = self.ig_state.lock().map(|s| s.busy).unwrap_or(false);
-        ui.horizontal(|ui| {
-            let can_go = !busy && !self.ig_url.trim().is_empty() && !self.ig_key.trim().is_empty() && !self.settings.ig_output.trim().is_empty();
-            if ui.add_enabled(can_go, egui::Button::new("Go live")).clicked() {
-                let data = serde_json::json!({"output": self.settings.ig_output.trim(), "server": self.ig_url.trim(),
-                    "key": self.ig_key.trim(), "start": true});
-                self.ig_run("set_output_target", data, "Instagram output started in Floppa Studio. Now press Go live in Live Producer.");
-            }
-            if ui.add_enabled(!busy && !self.settings.ig_output.trim().is_empty(), egui::Button::new("Stop")).clicked() {
-                let data = serde_json::json!({"output": self.settings.ig_output.trim()});
-                self.ig_run("stop_output", data, "Instagram output stopped.");
-            }
-            if busy {
-                ui.spinner();
-            }
-        });
-        if let Ok(s) = self.ig_state.lock() {
-            if !s.message.is_empty() {
-                let color = if s.ok { THEME.system } else { Color32::from_rgb(0xFF, 0x80, 0x80) };
-                ui.label(egui::RichText::new(&s.message).color(color));
-            }
-        }
-        ui.add_space(6.0);
-        note(ui, "To end: end the live in Live Producer first, then press Stop here. Otherwise viewers see a frozen picture until \
-                  Instagram notices the stream is gone.");
-    }
-
-    /// Runs one Aitum request in Floppa Studio in the background and shows the result on the Instagram Live page.
-    fn ig_run(&mut self, request: &'static str, data: serde_json::Value, ok_text: &'static str) {
-        let link_on = self.settings.studio_link;
-        let manual = crate::studio::Target { address: self.settings.ig_obs_address.clone(), password: self.settings.ig_obs_password.clone() };
-        let state = self.ig_state.clone();
-        let ctx = self.ctx.clone();
-        if let Ok(mut s) = state.lock() {
-            s.busy = true;
-            s.message = "Talking to Floppa Studio...".into();
-            s.ok = true;
-        }
-        std::thread::spawn(move || {
-            // Floppa Studio's own link file when it is there (no typed password needed), otherwise what was typed
-            let (t, _) = crate::studio::target(link_on, &manual);
-            let r = crate::obsws::call_vendor(&t.address, &t.password, &[(crate::obsws::AITUM, request, data)]);
-            if let Ok(mut s) = state.lock() {
-                s.busy = false;
-                match r {
-                    Ok(_) => {
-                        s.ok = true;
-                        s.message = ok_text.into();
-                    }
-                    Err(e) => {
-                        s.ok = false;
-                        s.message = e;
-                    }
+                if let Ok(mut l) = self.ig_login.lock() {
+                    *l = crate::ig_login::Login::Idle;
                 }
             }
-            crate::log::log(format!("instagram: {request} -> {}", state.lock().map(|s| s.message.clone()).unwrap_or_default()));
-            ctx.request_repaint();
-        });
+            ui.horizontal(|ui| {
+                let waiting = matches!(login, crate::ig_login::Login::Waiting);
+                let label = if has_token { "Log in with Instagram again" } else { "Log in with Instagram" };
+                if ui.add_enabled(!waiting, egui::Button::new(label)).clicked() {
+                    crate::ig_login::start(self.ig_login.clone(), ui.ctx().clone());
+                }
+                if waiting {
+                    ui.spinner();
+                    ui.label(egui::RichText::new("Finish the login in your browser").size(11.5).color(THEME.system));
+                }
+            });
+            if let crate::ig_login::Login::Failed(e) = &login {
+                ui.label(egui::RichText::new(e).size(11.5).color(Color32::from_rgb(0xFF, 0x80, 0x80)));
+            }
+            if !has_token {
+                ui.label(
+                    egui::RichText::new("Logs in through Facebook. Your Instagram has to be a creator or business account linked to a Facebook Page; tick that Page in the login.")
+                        .size(11.5)
+                        .color(THEME.system),
+                );
+            }
+            ui.add_space(6.0);
+        }
+        self.connector_section(ui);
+        egui::CollapsingHeader::new(if crate::ig_login::available() { "Or connect with a token" } else { "Connect" })
+            .id_salt("ig_token_box")
+            .default_open(!has_token && !crate::ig_login::available())
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("1.");
+                    if ui.button("Create a Meta app").on_hover_text("Opens developers.facebook.com in your browser. Use case: \
+                        Manage messaging and content on Instagram. Any name works.").clicked() {
+                        let _ = crate::platform::open_url("https://developers.facebook.com/apps/creation/");
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("2.");
+                    if ui.button("Open your apps").on_hover_text("In your new app: Instagram, API setup with Instagram \
+                        business login, Add account, then Generate token.").clicked() {
+                        let _ = crate::platform::open_url("https://developers.facebook.com/apps/");
+                    }
+                    note(ui, "Instagram, API setup, Add account, Generate token");
+                });
+                ui.horizontal(|ui| {
+                    ui.label("3.");
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut self.settings.ig_token)
+                            .password(true)
+                            .hint_text("Paste the token")
+                            .desired_width((ui.available_width() - 64.0).max(80.0)),
+                    );
+                    let mut token_changed = r.lost_focus();
+                    #[cfg(not(target_os = "android"))]
+                    if ui.button("Paste").clicked() {
+                        if let Some(t) = arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()) {
+                            self.settings.ig_token = t.trim().to_string();
+                            token_changed = true;
+                        }
+                    }
+                    if token_changed && self.settings.ig_token.trim() != self.applied_ig_token.trim() {
+                        self.settings.ig_token = self.settings.ig_token.trim().to_string();
+                        self.applied_ig_token = self.settings.ig_token.clone();
+                        self.settings.ig_token_made = now_secs();
+                        // restart Instagram readers with the new token
+                        self.readers.retain(|s, _| s.platform != Platform::Instagram);
+                        self.attention.retain(|s, _| s.platform != Platform::Instagram);
+                        self.sync_sources();
+                        self.mark_dirty();
+                    }
+                });
+                note(ui, "Needs an Instagram professional account (Business or Creator). Saved on this PC only; the app \
+                          renews it by itself.");
+            });
+        ui.add_space(12.0);
+        note(ui, "Going live: put the stream key from Instagram's Live Producer into Floppa Studio's Instagram output. \
+                  With a persistent key (Manage Persistent Key in Live Producer) you do that only once.");
     }
 
     fn page_overlay(&mut self, ui: &mut Ui) {
+        self.alerts_section(ui);
         ui.heading("Chat overlay for OBS");
         ui.label(egui::RichText::new(
             "Shows your chat on stream. In OBS add a Browser source, paste the link below as its URL, and set the size (for example 600 x 1000).",
         )
         .color(THEME.system));
+        ui.label(
+            egui::RichText::new("In Floppa Studio (0.7.3 or newer) the source \"StreamChat chat (native)\" shows the same chat with emotes and badges without a browser source; it needs \"Overlay on\" here.")
+                .size(11.5)
+                .color(THEME.system),
+        );
         ui.add_space(6.0);
         ui.checkbox(&mut self.settings.overlay_enabled, "Overlay on");
         self.ensure_overlay();
@@ -2690,8 +2904,13 @@ impl App {
         ui.heading("YouTube and Kick");
         ui.label(egui::RichText::new("YouTube and Kick chat are read-only and need no login. Add a channel to a split and it connects whenever the channel is live.").color(THEME.system));
         ui.add_space(14.0);
+        ui.label(egui::RichText::new("TikTok and Instagram Live have their own page: Settings, TikTok & Instagram.").color(THEME.system));
+    }
+
+    /// Settings, TikTok & Instagram: reading TikTok LIVE chat (Euler key or TikTok's own page)
+    fn tiktok_settings(&mut self, ui: &mut Ui) {
         ui.heading("TikTok LIVE");
-        ui.label(egui::RichText::new("TikTok has no public chat access. There are two ways to read TikTok chat:").color(THEME.system));
+        ui.label(egui::RichText::new("Add your TikTok channel to a split like any other channel. TikTok has no public chat access, so reading its chat needs one of these:").color(THEME.system));
         #[cfg(windows)]
         {
             let before = self.settings.tiktok_page;
@@ -2747,7 +2966,7 @@ impl App {
         });
         ui.checkbox(&mut s.show_badges, "Show badges");
         ui.checkbox(&mut s.show_platform_tags, "Show TW / YT tags in merged chats");
-        ui.checkbox(&mut s.platform_icons, "Square platform icons instead of TW / YT text");
+        ui.checkbox(&mut s.platform_icons, "Platform icons (off: TW / YT / TT text tags), in the chat, the chat headers, the overlay and Floppa Studio's native chat");
         ui.checkbox(&mut s.bold_usernames, "Bold usernames");
         ui.checkbox(&mut s.readable_colors, "Make dark name colors readable");
         ui.checkbox(&mut s.alternate_rows, "Alternate message backgrounds");
@@ -2984,9 +3203,26 @@ impl eframe::App for App {
                     self.tray = crate::tray::create(ctx.clone(), h);
                 }
                 if let Some(h) = self.hwnd {
-                    if crate::platform::win::place(h, self.settings.window_rect_px) {
-                        crate::log::log("window was not on any screen: centred on the main screen");
+                    if let Some((r, centred)) = crate::platform::win::start_place(h, self.settings.window_rect_px) {
+                        if centred {
+                            crate::log::log("window was not on any screen: centred on the main screen");
+                        }
+                        crate::platform::win::set_rect(h, r);
+                        self.start_rect = Some((r, ctx.input(|i| i.time) + 2.0));
                     }
+                }
+            }
+            // For 2 seconds after start the window is put back on its place if it moved by itself (a monitor with
+            // other scaling: winit resizes the window after the move). A held mouse button means the user moves it.
+            if let (Some(h), Some((r, until))) = (self.hwnd, self.start_rect) {
+                let now = ctx.input(|i| i.time);
+                if now > until || crate::platform::win::mouse_down() {
+                    self.start_rect = None;
+                } else {
+                    if crate::platform::win::rect(h).is_some_and(|cur| cur != r) {
+                        crate::platform::win::set_rect(h, r);
+                    }
+                    ctx.request_repaint_after(std::time::Duration::from_millis(50));
                 }
             }
             // the shown TikTok page is a real window over the app: it goes away when a window of the app opens
@@ -2994,6 +3230,7 @@ impl eframe::App for App {
             if self.tiktok_pages.is_shown() && (self.dialog.is_some() || self.settings_open || self.usercard.is_some() || self.rename.is_some()) {
                 self.tiktok_pages.show(false);
             }
+
             // TikTok chat from TikTok's own LIVE page (option 2): one hidden page per TikTok chat
             if let Some(h) = self.hwnd {
                 let want: Vec<Source> = if self.settings.tiktok_page {
@@ -3024,7 +3261,7 @@ impl eframe::App for App {
             }
             // Size and place are saved soon after every move or resize (not only on a clean exit), so an update,
             // a shutdown or a crash never loses them (Kian 2026-12-14). Minimized and maximized are not saved.
-            if let Some(r) = self.hwnd.and_then(crate::platform::win::rect) {
+            if let Some(r) = self.hwnd.and_then(crate::platform::win::rect).filter(|_| self.start_rect.is_none()) {
                 if self.settings.window_rect_px != Some(r) && self.frames_drawn > 10 {
                     self.settings.window_rect_px = Some(r);
                     self.mark_dirty();
