@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.11",
+  "date": "2026-12-16",
+  "notes": "Instagram Live settings are only about the comments now, with buttons that open the right Meta pages. Going live happens in Floppa Studio."
+ },
+ {
   "version": "0.5.10",
   "date": "2026-12-16",
   "notes": "Instagram Live settings are short now: Go live on top, one status line for the comments, the one-time setup folded away."

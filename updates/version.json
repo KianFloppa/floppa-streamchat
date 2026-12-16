@@ -1,15 +1,15 @@
 {
-  "version": "0.5.10",
-  "sha256": "41998ee65c797a570604ce19ae65e8487f31a72e23a68ced49e8377542153f82",
+  "version": "0.5.11",
+  "sha256": "3b9ce263557e30215bb5f673a4e80ed4f134989e9e52d2be79adf2a4decc785b",
   "file": "FloppaStreamChat.exe",
-  "notes": "Instagram Live settings are short now: Go live on top, one status line for the comments, the one-time setup folded away.",
+  "notes": "Instagram Live settings are only about the comments now, with buttons that open the right Meta pages. Going live happens in Floppa Studio.",
   "date": "2026-12-16",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "b97afe94ad8d77676f019a823211b15d966a4f30c2fb2b3acf6aebc057a6789c"
+    "sha256": "65e77b8aa8ba86692064718268ff405f9568ce9a6db9df4369964984f46c64c1"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "0ce3d8030721bfa34fc4389586430c1c2ee656eea0fc0ffdf517432870cce983"
+    "sha256": "fafe5f9ab9754f41c4d015eb402db02498a5f2a01ba48850ca9dabf0b70d1dc8"
   }
 }
