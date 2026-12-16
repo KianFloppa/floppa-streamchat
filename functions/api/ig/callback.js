@@ -72,22 +72,50 @@ export async function onRequestGet({ request, env }) {
     } catch (e) { pageErr = String(e.message || e); }
     // 2) Instagram accounts picked in the login itself (Facebook Login for Business keeps them on the login, not on a
     // Page): read with the user token, which carries the account id as "<id>|<token>" so the app knows what to read.
-    let granted = [];
+    let granted = [], scopes = [], notes = [];
+    const addAccount = async (id, token) => {
+      if (accounts.some((a) => a.ig_id === id)) return;
+      try {
+        const a = await get("/" + id, { fields: "id,username", access_token: user });
+        accounts.push({ token: token || id + "|" + user, ig_id: id, username: a.username || "" });
+      } catch (e) { notes.push("account " + id + ": " + String(e.message || e)); }
+    };
     if (!accounts.length) {
-      const dbg = await get("/debug_token", { input_token: user, access_token: env.IG_APP_ID + "|" + env.IG_APP_SECRET });
-      for (const g of (dbg.data && dbg.data.granular_scopes) || []) {
-        if (g.scope === "instagram_basic" || g.scope === "instagram_manage_comments") for (const id of g.target_ids || []) if (!granted.includes(id)) granted.push(id);
-      }
-      for (const id of granted) {
-        try {
-          const a = await get("/" + id, { fields: "id,username", access_token: user });
-          accounts.push({ token: id + "|" + user, ig_id: id, username: a.username || "" });
-        } catch (_) {}
-      }
+      try {
+        const dbg = await get("/debug_token", { input_token: user, access_token: env.IG_APP_ID + "|" + env.IG_APP_SECRET });
+        for (const g of (dbg.data && dbg.data.granular_scopes) || []) {
+          scopes.push(g.scope + (g.target_ids ? "(" + g.target_ids.length + ")" : "(all)"));
+          if (g.scope === "instagram_basic" || g.scope === "instagram_manage_comments") for (const id of g.target_ids || []) if (!granted.includes(id)) granted.push(id);
+        }
+      } catch (e) { notes.push("token check: " + String(e.message || e)); }
+      for (const id of granted) await addAccount(id);
+    }
+    // 3) "All current and future" in the login lists no ids: look through the business portfolios the person can see
+    if (!accounts.length) {
+      try {
+        const biz = await get("/me/businesses", { fields: "id,name", limit: "25", access_token: user });
+        for (const b of biz.data || []) {
+          for (const edge of ["owned_instagram_accounts", "instagram_accounts"]) {
+            try {
+              const l = await get("/" + b.id + "/" + edge, { fields: "id,username", limit: "25", access_token: user });
+              for (const a of l.data || []) await addAccount(a.id);
+            } catch (e) { notes.push(edge + ": " + String(e.message || e)); }
+          }
+          try {
+            const pg = await get("/" + b.id + "/owned_pages", { fields: "id,name,access_token,instagram_business_account{id,username}", limit: "25", access_token: user });
+            for (const p of pg.data || []) {
+              pageCount++;
+              if (p.instagram_business_account) await addAccount(p.instagram_business_account.id, p.access_token || "");
+            }
+          } catch (e) { notes.push("owned_pages: " + String(e.message || e)); }
+        }
+        if (!(biz.data || []).length) notes.push("no business portfolios visible");
+      } catch (e) { notes.push("businesses: " + String(e.message || e)); }
     }
     if (!accounts.length) {
-      const seen = "Meta showed " + pageCount + " Facebook Page(s) and " + granted.length + " Instagram account(s) for this login" + (pageErr ? " (Pages: " + pageErr.replace(/[<>&"]/g, "") + ")" : "") + ".";
-      return fail(env, state, "No Instagram account found", seen + " In the login, tick your Instagram account (and its Facebook Page if it has one). Try again in Floppa StreamChat.", 400);
+      const seen = "Meta showed " + pageCount + " Facebook Page(s) and " + granted.length + " Instagram account(s) for this login. Details: " +
+        [pageErr ? "pages: " + pageErr : "", scopes.length ? "permissions: " + scopes.join(", ") : "", notes.join("; ")].filter(Boolean).join(" | ").slice(0, 900);
+      return fail(env, state, "No Instagram account found", seen.replace(/[<>&"]/g, ""), 400);
     }
     await env.IG_LOGIN.put("s:" + state, JSON.stringify({ token: accounts[0].token, user_id: accounts[0].ig_id, username: accounts[0].username, accounts }), { expirationTtl: 600 });
     const who = accounts[0].username ? " (@" + accounts[0].username.replace(/[<>&"]/g, "") + ")" : "";
