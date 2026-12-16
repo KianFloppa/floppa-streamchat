@@ -1,15 +1,15 @@
 {
-  "version": "0.5.12",
-  "sha256": "3037879ecd3dbff6f1d3d72db74172a5e44534b021efc57885ecdef25b2d409f",
+  "version": "0.5.13",
+  "sha256": "ab3cde2ce869dab9ba04f86babac2744d564367ccf26266ed127f0eacf634b95",
   "file": "FloppaStreamChat.exe",
-  "notes": "0.5.12: Log in with Instagram (Facebook Login for Business, Page token)",
+  "notes": "0.5.13: Instagram login finds directly picked accounts, shows errors at once",
   "date": "2026-12-16",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "13ee7433598ed7cdf1c5bab1bad3347a4bbf6ab1f02f133f9690acea886b4760"
+    "sha256": "e62ae7f910bff7db665ca30fe57490406e69aa22864dc6be6da5ad72e4ffe8ef"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "67d2c108f3867da77d3f3555cee94677232b29da6fa851a4f6238b9159174eea"
+    "sha256": "884eec759150d2c3a7aa16b2bcc73cf1138b43bb5eaaa299e4a254e1e4fca985"
   }
 }
