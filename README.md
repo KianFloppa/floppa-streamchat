@@ -57,6 +57,9 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.7 (2026-12-16)
+- Check for updates (About page, tray): "up to date" and "couldn't check" show a small overlay in the corner of the screen the mouse is on (src/toast.rs: native Win32 popup on its own thread, no focus, Floppa Studio's OLED look, Windows notification sound, fades out, click closes; works while the app is hidden in the tray) and the small popup in the chat too. An update keeps the update bar, with the update sound.
+
 ### 0.5.6 (2026-12-16)
 - Badges that load late: a Twitch badge whose image wasn't known when its message came in (the channel's sub badges load a moment after joining; your own messages took their badges at that moment) keeps its key (`Badge::key`) and is looked up again when the message is measured (`twitch::lookup_badge`, channel first, then global). `Event::BadgesLoaded` re-measures after channel or global badges load. Same in the OBS overlay. Unknown badges without an image stay hidden instead of being dropped, so they show once known. Test: `cargo test badge_tests`.
 - Usercard: on yourself it says "This is you" (and "the owner of this channel" in your own channel) instead of timeout, ban, warn, shoutout, mod and VIP buttons; on the channel owner, moderators see "can't be moderated".
