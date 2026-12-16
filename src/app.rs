@@ -1531,7 +1531,9 @@ impl App {
         }
     }
 
-    /// Manual update check (About page, tray menu): the result shows as a toast or the update bar.
+    /// Manual update check (About page, tray menu). Up to date or not reachable: the corner overlay (toast.rs, no
+    /// focus, a sound) and the small popup in the chat too, in case the overlay is on another screen. An update: the
+    /// update bar as before, with the update sound.
     fn check_updates_now(&mut self) {
         if self.update_checking {
             return;
@@ -1541,12 +1543,16 @@ impl App {
         std::thread::spawn(move || {
             match crate::update::check() {
                 Ok(Some(info)) => {
+                    crate::toast::sound(crate::toast::Kind::Update);
                     let _ = tx.send(Event::UpdateAvailable(info, false));
                 }
                 Ok(None) => {
-                    let _ = tx.send(Event::Toast(format!("You have the newest version ({})", crate::update::VERSION)));
+                    let text = format!("You have the newest version ({})", crate::update::VERSION);
+                    crate::toast::show("Floppa StreamChat is up to date", &format!("{text}."), crate::toast::Kind::UpToDate);
+                    let _ = tx.send(Event::Toast(text));
                 }
                 Err(e) => {
+                    crate::toast::show("Couldn't check for updates", "floppastreamchat.pages.dev didn't answer. Try again later.", crate::toast::Kind::Failed);
                     let _ = tx.send(Event::Toast(format!("Could not check for updates: {e}")));
                 }
             }
