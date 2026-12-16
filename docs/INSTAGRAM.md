@@ -26,7 +26,7 @@ and `functions/api/ig/pickup.js` (Cloudflare Pages Functions of floppastreamchat
 - The reader tells tokens apart: "EAA..." (Facebook Login) goes to graph.facebook.com, "IG..." (a pasted Instagram
   Login token) to graph.instagram.com and gets refreshed weekly.
 - Cloudflare Pages project `floppastreamchat`: KV `floppastreamchat-ig-login` bound as `IG_LOGIN`, variable
-  `IG_APP_ID` (in wrangler.toml, which replaces dashboard variables on every deploy), secret `IG_APP_SECRET` (set by Kian in the dashboard 2026-12-16; secrets survive deploys; never in the repo or chat). Login checked working up to Meta's consent screen 2026-12-16.
+  `IG_APP_ID` (in wrangler.toml, which replaces dashboard variables on every deploy), secret `IG_APP_SECRET` (set by Kian in the dashboard 2026-12-16; secrets survive deploys; never in the repo or chat). Login works (Kian connected @kianfloppa 2026-12-16, through the business portfolio route: token "<ig id>|<user token>").
 - Needs: an Instagram creator or business account linked to a Facebook Page. While the Meta app is unpublished
   (development mode), only people with a role in the app (Kian as admin) can log in; other streamers need Meta's App
   Review for the four permissions.
