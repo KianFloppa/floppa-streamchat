@@ -107,5 +107,5 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add -A updates
           git commit -m "release $(grep -m1 '^version' Cargo.toml | cut -d'"' -f2): $(cat RELEASE)" || exit 0
-          git pull --rebase origin main
+          git pull --rebase --autostash origin main
           git push origin HEAD:main
