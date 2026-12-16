@@ -81,6 +81,7 @@ impl Overlay {
 
     /// Send to every page, and keep it for pages that connect later (`keep`).
     fn broadcast(&self, data: String, keep: bool) {
+        allow_images(&data);
         let mut g = self.clients.lock().unwrap();
         let data: Arc<str> = Arc::from(data);
         if keep {
@@ -224,6 +225,77 @@ fn message_json(m: &Message, look: &Look) -> Option<String> {
     )
 }
 
+/// Pictures `/img` may hand out: only the emotes and badges of messages the overlay was sent (so the app never
+/// fetches other addresses for anyone)
+static ALLOWED: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
+
+fn allow_images(data: &str) {
+    if !data.contains("https://") {
+        return;
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(data) else { return };
+    let urls = v["parts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p["e"].as_str())
+        .chain(v["badges"].as_array().into_iter().flatten().filter_map(|b| b["u"].as_str()))
+        .filter(|u| u.starts_with("https://"));
+    let mut g = ALLOWED.lock().unwrap();
+    let set = g.get_or_insert_with(Default::default);
+    for u in urls {
+        if set.len() > 20_000 {
+            set.clear();
+        }
+        set.insert(u.to_string());
+    }
+}
+
+/// %xx and + decoded (the u= of /img)
+fn unescape(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'%' if i + 2 < b.len() => {
+                match u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16) {
+                    Ok(v) => {
+                        out.push(v);
+                        i += 3;
+                        continue;
+                    }
+                    Err(_) => out.push(b'%'),
+                }
+            }
+            b'+' => out.push(b' '),
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// GET /img?u=<address>: an emote or badge for Floppa Studio's native chat source, as images::frames_for_overlay
+fn image(out: &mut TcpStream, query: &str) {
+    let url = query.split('&').find_map(|kv| kv.strip_prefix("u=")).map(unescape).unwrap_or_default();
+    let allowed = ALLOWED.lock().unwrap().as_ref().is_some_and(|s| s.contains(&url));
+    let body = if allowed { crate::images::frames_for_overlay(&url) } else { None };
+    match body {
+        Some(b) => {
+            let _ = write!(
+                out,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                b.len()
+            );
+            let _ = out.write_all(&b);
+        }
+        None => {
+            let _ = write!(out, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        }
+    }
+}
+
 fn serve(stream: TcpStream, clients: Clients) {
     stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
     let mut reader = BufReader::new(match stream.try_clone() {
@@ -263,6 +335,7 @@ fn serve(stream: TcpStream, clients: Clients) {
             }
             events(out, rx);
         }
+        "/img" => image(&mut out, path.split_once('?').map(|x| x.1).unwrap_or("")),
         "/" | "/index.html" => file(&mut out, "text/html; charset=utf-8", PAGE),
         "/overlay.css" => file(&mut out, "text/css; charset=utf-8", CSS),
         "/overlay.js" => file(&mut out, "text/javascript; charset=utf-8", JS),
@@ -294,4 +367,19 @@ fn file(out: &mut TcpStream, kind: &str, body: &str) {
         "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_addresses() {
+        assert_eq!(unescape("https%3A%2F%2Fcdn.7tv.app%2Femote%2Fab%2F2x.webp"), "https://cdn.7tv.app/emote/ab/2x.webp");
+        assert_eq!(unescape("a%2"), "a%2");
+        allow_images(r#"{"parts":[{"t":"hi"},{"e":"https://cdn.betterttv.net/emote/1/1x"}],"badges":[{"u":"https://static-cdn.jtvnw.net/badges/v1/x/1"},{"l":"MOD"}]}"#);
+        let g = ALLOWED.lock().unwrap();
+        let s = g.as_ref().unwrap();
+        assert!(s.contains("https://cdn.betterttv.net/emote/1/1x") && s.contains("https://static-cdn.jtvnw.net/badges/v1/x/1"));
+    }
 }

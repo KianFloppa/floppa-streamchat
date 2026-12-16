@@ -231,7 +231,7 @@ fn to_color_image(img: &image::RgbaImage) -> ColorImage {
     ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw())
 }
 
-fn frames_from<'a>(frames: image::Frames<'a>) -> Option<Vec<(ColorImage, u32)>> {
+fn frames_from<'a>(frames: image::Frames<'a>) -> Option<Vec<(image::RgbaImage, u32)>> {
     let mut out = Vec::new();
     for f in frames.take(MAX_FRAMES) {
         let f = f.ok()?;
@@ -240,12 +240,13 @@ fn frames_from<'a>(frames: image::Frames<'a>) -> Option<Vec<(ColorImage, u32)>> 
         if ms <= 10 {
             ms = 100; // same rule browsers use
         }
-        out.push((to_color_image(f.buffer()), ms));
+        out.push((f.into_buffer(), ms));
     }
     if out.is_empty() { None } else { Some(out) }
 }
 
-fn decode(bytes: &[u8]) -> Option<Vec<(ColorImage, u32)>> {
+/// Every frame of a GIF, WebP or other picture, with how long it shows (0 for a still picture)
+fn decode_rgba(bytes: &[u8]) -> Option<Vec<(image::RgbaImage, u32)>> {
     use image::AnimationDecoder;
     if bytes.starts_with(b"GIF8") {
         let dec = image::codecs::gif::GifDecoder::new(Cursor::new(bytes)).ok()?;
@@ -257,8 +258,44 @@ fn decode(bytes: &[u8]) -> Option<Vec<(ColorImage, u32)>> {
             return frames_from(dec.into_frames());
         }
         let img = image::DynamicImage::from_decoder(dec).ok()?.to_rgba8();
-        return Some(vec![(to_color_image(&img), 0)]);
+        return Some(vec![(img, 0)]);
     }
     let img = image::load_from_memory(bytes).ok()?.to_rgba8();
-    Some(vec![(to_color_image(&img), 0)])
+    Some(vec![(img, 0)])
+}
+
+fn decode(bytes: &[u8]) -> Option<Vec<(ColorImage, u32)>> {
+    Some(decode_rgba(bytes)?.into_iter().map(|(img, ms)| (to_color_image(&img), ms)).collect())
+}
+
+/// A picture for Floppa Studio's native chat source (overlay.rs, /img): from the disk cache or downloaded (and then
+/// cached), at most 128 pixels high and 150 frames. "FRM1", width, height, frame count (u32 little endian each), one
+/// u32 duration in ms per frame, then the frames as RGBA (not premultiplied), one after another.
+pub fn frames_for_overlay(url: &str) -> Option<Vec<u8>> {
+    let path = cache_path(&crate::settings::cache_dir(), url);
+    let bytes = match std::fs::read(&path) {
+        Ok(b) if !b.is_empty() => b,
+        _ => {
+            let b = crate::net::get_bytes(url).ok()?;
+            std::fs::write(&path, &b).ok();
+            b
+        }
+    };
+    let mut frames = decode_rgba(&bytes)?;
+    frames.truncate(150);
+    let (w0, h0) = frames[0].0.dimensions();
+    let (w, h) = if h0 > 128 { (((w0 as f32) * 128.0 / h0 as f32).round().max(1.0) as u32, 128) } else { (w0, h0) };
+    let mut out = Vec::with_capacity(16 + frames.len() * (4 + (w * h * 4) as usize));
+    out.extend_from_slice(b"FRM1");
+    for v in [w, h, frames.len() as u32] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    for (_, ms) in &frames {
+        out.extend_from_slice(&ms.to_le_bytes());
+    }
+    for (img, _) in frames {
+        let img = if img.dimensions() != (w, h) { image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle) } else { img };
+        out.extend_from_slice(img.as_raw());
+    }
+    Some(out)
 }

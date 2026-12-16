@@ -57,6 +57,9 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.20 (2026-12-16)
+- Floppa Studio's new native chat source ("StreamChat chat (native)", Floppa Studio 0.7.3) shows this app's chat without a browser source. The overlay server now also hands it the emote and badge pictures (`/img`: only pictures of messages it sent, from the app's cache, already decoded), so Floppa Studio never fetches them from the internet itself.
+
 ### 0.5.19 (2026-12-16)
 - Settings: new page **TikTok & Instagram** with everything for both (TikTok's Euler key or page, Instagram's login, connector and joins). Accounts is only Twitch, YouTube and Kick now.
 - Chrome connector: always in **Documents\Floppa StreamChat Connector** (with a "Version 1.0.3.txt" that says which version), written at every start. **Install in Chrome** opens Chrome's extensions page and the folder and copies the path; the app shows "Installed in Chrome" with the version. From connector 1.0.3 on it updates itself within a minute (when no Instagram tab is open), no Chrome restart.

@@ -2717,6 +2717,11 @@ impl App {
             "Shows your chat on stream. In OBS add a Browser source, paste the link below as its URL, and set the size (for example 600 x 1000).",
         )
         .color(THEME.system));
+        ui.label(
+            egui::RichText::new("In Floppa Studio (0.7.3 or newer) the source \"StreamChat chat (native)\" shows the same chat with emotes and badges without a browser source; it needs \"Overlay on\" here.")
+                .size(11.5)
+                .color(THEME.system),
+        );
         ui.add_space(6.0);
         ui.checkbox(&mut self.settings.overlay_enabled, "Overlay on");
         self.ensure_overlay();
