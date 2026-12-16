@@ -120,6 +120,8 @@ pub struct App {
     tiktok_pages: crate::tiktok_page::Pages,
     /// Chrome connector for Instagram Live (connector.rs): when it was last heard, ids already shown
     ig_connector_heard: Option<std::time::Instant>,
+    /// the version the running Chrome extension reports
+    ig_connector_version: String,
     ig_connector_seen: std::collections::HashSet<String>,
     page: Page,
     /// Floppa Studio on the same PC: connects by itself and says hello (studio.rs)
@@ -240,6 +242,7 @@ impl App {
             #[cfg(windows)]
             tiktok_pages: crate::tiktok_page::Pages::new(),
             ig_connector_heard: None,
+            ig_connector_version: String::new(),
             ig_connector_seen: Default::default(),
             page: Page::Accounts,
             studio: crate::studio::Link::new(
@@ -2310,6 +2313,9 @@ impl App {
     /// lines, and comments when Meta's API isn't connected (otherwise those come from instagram.rs already).
     fn ig_connector(&mut self, v: serde_json::Value) {
         self.ig_connector_heard = Some(std::time::Instant::now());
+        if let Some(ver) = v["v"].as_str() {
+            self.ig_connector_version = ver.chars().take(20).collect();
+        }
         let mut sources: Vec<Source> = Vec::new();
         for t in &self.tabs {
             for sp in &t.splits {
@@ -2378,28 +2384,69 @@ impl App {
         if cfg!(target_os = "android") {
             return;
         }
-        ui.add_space(4.0);
-        ui.label(egui::RichText::new("Viewers and joins").strong());
-        let heard = self.ig_connector_heard.map(|t| t.elapsed().as_secs());
+        ui.add_space(10.0);
+        ui.label(egui::RichText::new("Viewers and joins").strong().size(15.0));
         ui.label(
-            egui::RichText::new(match heard {
-                Some(s) if s < 45 => "Chrome connector: working".to_string(),
-                Some(s) => format!("Chrome connector: last heard {} min ago (it sends while your live is open in Chrome)", s / 60),
-                None => "Chrome connector: not heard yet. It sends while your live (Live Producer) is open in Chrome.".to_string(),
-            })
-            .size(12.0)
-            .color(if heard.is_some_and(|s| s < 45) { Color32::from_rgb(0x3C, 0xC8, 0x6E) } else { THEME.system }),
-        );
-        ui.label(
-            egui::RichText::new("Meta's API only gives the comments. The free Floppa StreamChat Connector for Chrome reads the viewer count, who joined and the comments from your live in your own Chrome (where you are logged in already) and sends them to this app on your PC. No extra login.")
+            egui::RichText::new("Meta's API only gives the comments. The free Floppa StreamChat Connector for Chrome reads the viewer count and who joined from your live in your own Chrome, where you are logged in already. No extra login.")
                 .size(11.5)
                 .color(THEME.system),
         );
+        let heard = self.ig_connector_heard.map(|t| t.elapsed().as_secs());
+        let working = heard.is_some_and(|s| s < 45);
+        let installed = crate::connector::folder().join("manifest.json").exists();
         ui.horizontal_wrapped(|ui| {
-            if ui.button("How to add the connector").clicked() {
+            let (r, _) = ui.allocate_exact_size(vec2(10.0, 14.0), Sense::hover());
+            ui.painter().circle_filled(r.center(), 4.0, if working { Color32::from_rgb(0x60, 0xD0, 0x80) } else { THEME.system });
+            ui.label(
+                egui::RichText::new(match heard {
+                    Some(s) if s < 45 => "Working".to_string(),
+                    Some(s) => format!("Last heard {} min ago. It sends while your live is open in Chrome.", s / 60),
+                    None if installed => "Waiting: it sends while your live is open in Chrome (Live Producer or instagram.com/yourname/live).".to_string(),
+                    None => "Not set up yet".to_string(),
+                })
+                .size(12.0),
+            );
+        });
+        let bundled = crate::connector::bundled_version();
+        if crate::connector::is_older(&self.ig_connector_version, &bundled) {
+            ui.label(
+                egui::RichText::new(format!(
+                    "A newer connector ({bundled}) is ready. Restart Chrome, or press the reload arrow of Floppa StreamChat Connector on chrome://extensions."
+                ))
+                .size(11.5)
+                .color(Color32::from_rgb(0xF0, 0xA0, 0x20)),
+            );
+        }
+        if !installed || !working {
+            ui.label(egui::RichText::new("Set it up once (about a minute):").size(12.0));
+            ui.label(egui::RichText::new("1. Click Set up: the connector's folder opens and its path is copied.").size(11.5).color(THEME.system));
+            ui.label(egui::RichText::new("2. In Chrome open chrome://extensions and switch on Developer mode (top right).").size(11.5).color(THEME.system));
+            ui.label(egui::RichText::new("3. Click Load unpacked, paste the path (Ctrl+V) and choose Select Folder.").size(11.5).color(THEME.system));
+            ui.label(egui::RichText::new("It updates with this app. Tabs that were open before need a reload.").size(11.5).color(THEME.system));
+        }
+        ui.horizontal_wrapped(|ui| {
+            let label = if installed { "Open the connector folder" } else { "Set up" };
+            if ui.button(label).on_hover_text("Puts the connector into its folder, opens the folder and copies its path").clicked() {
+                match crate::connector::install(true) {
+                    Ok(_) => {
+                        let dir = crate::connector::folder();
+                        ui.ctx().copy_text(dir.display().to_string());
+                        let _ = crate::platform::open_url(&dir);
+                        let ctx = ui.ctx().clone();
+                        self.toast(&ctx, "Connector folder opened, its path is copied. Now Chrome: chrome://extensions, Load unpacked, Ctrl+V.".to_string());
+                    }
+                    Err(e) => {
+                        let ctx = ui.ctx().clone();
+                        self.toast(&ctx, format!("Could not write the connector folder ({e})"));
+                    }
+                }
+            }
+            if ui.button("Help").clicked() {
                 let _ = crate::platform::open_url("https://floppastreamchat.pages.dev/help/#connector");
             }
-            ui.checkbox(&mut self.settings.ig_joins, "Show who joined in the chat");
+            if ui.checkbox(&mut self.settings.ig_joins, "Show who joined in the chat").changed() {
+                self.mark_dirty();
+            }
         });
         ui.add_space(6.0);
     }
@@ -2411,7 +2458,8 @@ impl App {
             ui.label(egui::RichText::new(t).size(11.5).color(THEME.system));
         };
         let green = Color32::from_rgb(0x60, 0xD0, 0x80);
-        ui.heading("Instagram Live comments");
+        ui.heading("Instagram Live");
+        ui.label(egui::RichText::new("Comments").strong().size(15.0));
         let has_token = !self.settings.ig_token.trim().is_empty();
         ui.horizontal_wrapped(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(10.0, 14.0), Sense::hover());

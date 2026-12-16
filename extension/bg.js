@@ -5,6 +5,6 @@ chrome.runtime.onMessage.addListener(function (msg) {
   fetch("http://127.0.0.1:17565/instagram", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Floppa-Connector": "1" },
-    body: JSON.stringify(msg.instagram),
+    body: JSON.stringify(Object.assign({ v: chrome.runtime.getManifest().version }, msg.instagram)),
   }).catch(function () {});
 });

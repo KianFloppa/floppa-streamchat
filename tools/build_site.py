@@ -397,13 +397,13 @@ def help_page():
 <h2 class="sub" id="instagram">Instagram Live</h2>
 <p>Open Settings, Instagram Live and click <b>Log in with Instagram</b> (Meta's login opens in your browser; your Instagram has to be a creator or business account linked to a Facebook Page). Then add your Instagram name as a chat with the <b>+</b> of a tab. The comments of your lives show up by themselves, whatever stream key you use.</p>
 <h3 id="connector">Viewers and joins: the Chrome connector</h3>
-<p>Meta's API has no viewer count and no joins. The free <b>Floppa StreamChat Connector</b> reads them (and the comments) from your live in your own Chrome, where you are logged in to Instagram already, and sends them to the app on your PC (127.0.0.1 only, nothing goes anywhere else). It sends while your live is open in Chrome (Live Producer, or instagram.com/yourname/live).</p>
+<p>Meta's API has no viewer count and no joins. The free <b>Floppa StreamChat Connector</b> reads them from your live in your own Chrome (or Edge), where you are logged in to Instagram already, and sends them to the app on your PC (127.0.0.1 only, nothing goes anywhere else). It sends while your live is open in Chrome: Live Producer, or instagram.com/yourname/live. It never sends a request to Instagram of its own.</p>
 <ol class="steps">
-<li>Download <a href="/connector/floppa-streamchat-connector.zip">floppa-streamchat-connector.zip</a> and unzip it into a folder you keep (for example Documents).</li>
+<li>In the app, open Settings, Instagram Live and click <b>Set up</b>. The connector's folder opens and its path is copied.</li>
 <li>In Chrome open <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>) and switch on <b>Developer mode</b> (top right).</li>
-<li>Click <b>Load unpacked</b> and pick the unzipped folder. Done: Settings, Instagram Live in the app says "Chrome connector: working" while you are live.</li>
+<li>Click <b>Load unpacked</b>, paste the path with Ctrl+V and choose <b>Select Folder</b>. Tabs that were already open need a reload.</li>
 </ol>
-<p class="small">Source code of the connector: <a href="https://github.com/KianFloppa/floppa-streamchat/tree/main/extension" rel="noopener">extension/</a> (four small files).</p>
+<p>The app keeps the connector up to date: after an app update it says when Chrome should be restarted to use the new connector. Without the app you can also use <a href="/connector/floppa-streamchat-connector.zip">the zip</a>. Source code: <a href="https://github.com/KianFloppa/floppa-streamchat/tree/main/extension" rel="noopener">extension/</a>.</p>
 <h2 class="sub" id="overlay">Chat overlay in OBS</h2>
 <p>Open Settings, OBS overlay. Choose the size, font, shadow and fade time, then click <b>Copy</b>. In OBS add a <b>Browser</b> source, paste the link as its URL, and set the width and height (for example 600 by 1000). The background is transparent. The overlay works while the app is open.</p>
 <p>When you change the look, copy the link again and paste it into the browser source. <b>Open preview in browser</b> shows sample messages so you can place it.</p>

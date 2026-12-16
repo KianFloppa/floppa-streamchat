@@ -57,6 +57,11 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.17 (2026-12-16)
+- Chrome connector setup from the app: Settings, Instagram Live, **Set up** puts the connector into its own folder, opens it and copies the path, so adding it in Chrome is three clicks. The app keeps it up to date and says when Chrome needs a restart for a new connector.
+- Clearer Instagram Live settings: Comments, then Viewers and joins with a status dot.
+- The connector only sends what is new (a changed viewer count, new joins and comments).
+
 ### 0.5.16 (2026-12-16)
 - Instagram Live viewers and joins now come from the free **Floppa StreamChat Connector for Chrome**: it reads them (and the comments) from your live in your own Chrome, where you're logged in already, and sends them to the app on your PC. No extra login and no extra window. Setup: Help page, Instagram Live. The hidden Instagram page from 0.5.15 is gone.
 

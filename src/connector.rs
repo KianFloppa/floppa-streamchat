@@ -16,10 +16,67 @@ use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 pub const PORT: u16 = 17565;
+
+/// The extension as it ships with this app version (extension/), written to `folder()` so the streamer adds it once
+/// with "Load unpacked"; every app update writes the new files there, and Chrome uses them after a restart.
+const FILES: &[(&str, &[u8])] = &[
+    ("manifest.json", include_bytes!("../extension/manifest.json")),
+    ("hook.js", include_bytes!("../extension/hook.js")),
+    ("relay.js", include_bytes!("../extension/relay.js")),
+    ("bg.js", include_bytes!("../extension/bg.js")),
+    ("icon.png", include_bytes!("../extension/icon.png")),
+];
+
+/// The extension's version in this app (from manifest.json).
+pub fn bundled_version() -> String {
+    let m: serde_json::Value = serde_json::from_slice(FILES[0].1).unwrap_or_default();
+    m["version"].as_str().unwrap_or("").to_string()
+}
+
+/// %LOCALAPPDATA%\FloppaStreamChat\chrome-connector (Linux: ~/.local/share/FloppaStreamChat/chrome-connector)
+pub fn folder() -> std::path::PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local").join("share")))
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    base.join("FloppaStreamChat").join("chrome-connector")
+}
+
+/// Writes the extension files where they differ. `create`: also when the folder doesn't exist yet (the setup
+/// button); at start only an existing folder is updated. Returns whether anything was written.
+pub fn install(create: bool) -> std::io::Result<bool> {
+    let dir = folder();
+    if !create && !dir.join("manifest.json").exists() {
+        return Ok(false);
+    }
+    std::fs::create_dir_all(&dir)?;
+    let mut changed = false;
+    for (name, data) in FILES {
+        let p = dir.join(name);
+        if std::fs::read(&p).ok().as_deref() != Some(*data) {
+            std::fs::write(&p, data)?;
+            changed = true;
+        }
+    }
+    if changed {
+        crate::log::log(format!("connector: extension {} written to {}", bundled_version(), dir.display()));
+    }
+    Ok(changed)
+}
+
+/// Is `have` (the version the running extension reports) older than the bundled one?
+pub fn is_older(have: &str, bundled: &str) -> bool {
+    let p = |v: &str| v.split('.').map(|x| x.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>();
+    !have.is_empty() && p(have) < p(bundled)
+}
 const MAX_BODY: usize = 256 * 1024;
 
 /// Starts listening in the background. A port that is taken is logged and left alone.
 pub fn start(events: Sender<Event>, ctx: egui::Context) {
+    // keep an installed extension up to date with this app (Chrome uses the new files after a restart)
+    if let Err(e) = install(false) {
+        crate::log::log(format!("connector: could not update the extension files ({e})"));
+    }
     let listener = match TcpListener::bind(("127.0.0.1", PORT)) {
         Ok(l) => l,
         Err(e) => {
@@ -97,4 +154,17 @@ fn serve(stream: TcpStream, events: Sender<Event>, ctx: egui::Context) {
     reply(&stream, "204 No Content");
     let _ = events.send(Event::IgConnector(v));
     ctx.request_repaint();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions() {
+        assert!(is_older("1.0.1", "1.0.2"));
+        assert!(!is_older("1.0.2", "1.0.2"));
+        assert!(!is_older("", "1.0.2"));
+        assert!(!bundled_version().is_empty());
+    }
 }

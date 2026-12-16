@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Floppa StreamChat Connector",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Sends the viewer count, joins and comments of your own Instagram Live to Floppa StreamChat on this PC. Nothing goes anywhere else.",
   "icons": { "128": "icon.png" },
   "host_permissions": ["https://www.instagram.com/*", "http://127.0.0.1:17565/*"],

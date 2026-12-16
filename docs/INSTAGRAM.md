@@ -33,6 +33,11 @@ and `functions/api/ig/pickup.js` (Cloudflare Pages Functions of floppastreamchat
   them to `http://127.0.0.1:17565/instagram` (`src/connector.rs`: needs the header X-Floppa-Connector, refuses web
   page origins, max 256 KB). The app shows viewers for the first Instagram chat, joins as quiet lines (Settings,
   "Show who joined"), and the comments only when Meta's API isn't connected (else instagram.rs has them).
+  Since 0.5.17 the app ships the extension's files (include_bytes) and Settings, Instagram Live, **Set up** writes them
+  to %LOCALAPPDATA%\FloppaStreamChat\chrome-connector, opens the folder and copies the path for "Load unpacked".
+  Every app start rewrites changed files there, the extension reports its version (`v`) and the app asks for a Chrome
+  restart when the running one is older. Confirmed working on Kian's live 2026-12-16 (instagram.com/kianfloppa/live
+  tab: joins and viewer count). Chrome Web Store publishing (one-click install) would need Kian's developer account.
 - The reader tells tokens apart: "EAA..." (Facebook Login) goes to graph.facebook.com, "IG..." (a pasted Instagram
   Login token) to graph.instagram.com and gets refreshed weekly.
 - Cloudflare Pages project `floppastreamchat`: KV `floppastreamchat-ig-login` bound as `IG_LOGIN`, variable
