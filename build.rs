@@ -47,7 +47,8 @@ END
     println!("cargo:rerun-if-changed=assets/icon.ico");
     println!("cargo:rerun-if-changed=assets/app.manifest");
     println!("cargo:rerun-if-changed=Cargo.toml");
-    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
+    // forward slashes: in a .rc file a backslash path like D:\a\... (GitHub Windows machines) is read as escapes
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap().replace('\\', "/");
     let rc_text = std::fs::read_to_string(&out).unwrap().replace("assets/", &format!("{}/assets/", manifest_dir));
     std::fs::write(&out, rc_text).unwrap();
     embed_resource::compile(&out, embed_resource::NONE).manifest_optional().unwrap();
