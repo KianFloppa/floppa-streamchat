@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.23",
+  "date": "2026-12-16",
+  "notes": "0.5.23: redemption status in the right-click menu, tray-icon 0.28"
+ },
+ {
   "version": "0.5.22",
   "date": "2026-12-16",
   "notes": "0.5.22: platform icon in alerts for Floppa Studio"
