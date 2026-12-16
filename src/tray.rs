@@ -36,7 +36,8 @@ mod imp {
             } else if e.id == quit_id {
                 QUIT.store(true, Ordering::Relaxed);
             }
-            if e.id == show_id || e.id == check_id || e.id == quit_id {
+            // Check for updates works quietly: the window only comes up when there is an update.
+            if e.id == show_id || e.id == quit_id {
                 show_window();
             }
             c.request_repaint();
@@ -78,6 +79,13 @@ mod imp {
         QUIT.swap(false, Ordering::Relaxed)
     }
 
+    impl Tray {
+        /// Text when hovering the tray icon (e.g. the result of a quiet update check).
+        pub fn set_tooltip(&self, text: &str) {
+            let _ = self._icon.set_tooltip(Some(text));
+        }
+    }
+
     pub fn take_check() -> bool {
         CHECK.swap(false, Ordering::Relaxed)
     }
@@ -90,6 +98,10 @@ pub use imp::*;
 #[cfg(not(windows))]
 mod imp {
     pub struct Tray;
+    impl Tray {
+        pub fn set_tooltip(&self, _text: &str) {}
+    }
+    pub fn show_window() {}
     pub fn create(_ctx: egui::Context, _hwnd: isize) -> Option<Tray> {
         None
     }

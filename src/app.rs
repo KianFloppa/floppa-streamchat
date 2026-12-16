@@ -92,6 +92,8 @@ pub struct App {
     update_checking: bool,
     tray: Option<crate::tray::Tray>,
     quitting: bool,
+    /// The running update check came from the tray: answer there, not with a toast.
+    tray_check: bool,
     /// Twitch channels for EventSub (where you moderate or stream).
     es_channels: crate::twitch::eventsub::Channels,
     es_last: f64,
@@ -207,6 +209,7 @@ impl App {
             update_checking: false,
             tray: None,
             quitting: false,
+            tray_check: false,
             es_channels: Default::default(),
             es_last: 0.0,
             overlay_key: String::new(),
@@ -488,7 +491,25 @@ impl App {
         while let Ok(ev) = self.rx.try_recv() {
             match ev {
                 Event::Activity(m) => self.push_activity(m),
-                Event::UpdateChecked => self.update_checking = false,
+                Event::UpdateChecked => {
+                    self.update_checking = false;
+                    if std::mem::take(&mut self.tray_check) {
+                        match &self.update {
+                            // an update: bring the window up, the update bar has Restart now / Update now
+                            Some(u) => {
+                                if let Some(t) = &self.tray {
+                                    t.set_tooltip(&format!("Floppa StreamChat: update {} ready", u.version));
+                                }
+                                crate::tray::show_window();
+                            }
+                            None => {
+                                if let Some(t) = &self.tray {
+                                    t.set_tooltip(&format!("Floppa StreamChat {}: you have the newest version", crate::update::VERSION));
+                                }
+                            }
+                        }
+                    }
+                }
                 Event::Message(m) => {
                     if m.system_text.is_some() && !matches!(m.highlight, crate::model::Highlight::None | crate::model::Highlight::Mention | crate::model::Highlight::FirstMessage) {
                         self.push_activity(m.clone());
@@ -2664,7 +2685,7 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         if crate::tray::take_check() {
-            self.settings_open = true;
+            self.tray_check = true;
             self.check_updates_now();
         }
         if self.tray.is_some() && self.settings.close_to_tray && !self.quitting && ctx.input(|i| i.viewport().close_requested()) {

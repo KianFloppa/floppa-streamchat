@@ -58,6 +58,7 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ### 0.5.3 (2026-12-16)
 - Send button next to the emote button (drawn arrow, bright when there is text).
+- Tray: Check for updates works quietly (tooltip says when you're up to date; the window only comes up for an update).
 - Square platform icons: an icon that was still downloading when a message arrived is now drawn once it's there (before, early messages never showed it).
 - TikTok page reader: right after each reload (every minute while offline) TikTok's page can look like a login / check page for a moment; that's only believed after 12 seconds, so the "not connected" note no longer flashes.
 - Releases build in GitHub's cloud (.github/workflows/release.yml): Windows, Linux and Android at the same time, started by pushing the RELEASE file.
