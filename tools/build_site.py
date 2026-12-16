@@ -853,6 +853,8 @@ def main():
     # The browser version of the app (src/web/, docs/WEB.md): its own files, its own rules in _headers (/web/*).
     for name in ("index.html", "web.css", "web.js"):
         write("web/" + name, (ROOT / "src" / "web" / name).read_text())
+    # the mention sound (Android notification sound "Ariel", Apache 2.0, the same as FINALS DATA's and Floppa Studio's)
+    (OUT / "web" / "ping.ogg").write_bytes((ROOT / "src" / "web" / "ping.ogg").read_bytes())
     sitemap_and_more()
     print(f"site built: {len(PAGES)} pages, version {VER}")
 

@@ -49,7 +49,8 @@ a { color: var(--link); }
 .msg .tag { display: inline-block; font-size: 0.68em; font-weight: 700; padding: 0 3px; border-radius: 2px; margin-right: 4px; vertical-align: 0.12em; }
 .msg .badge { height: 1.15em; width: auto; vertical-align: -0.2em; margin-right: 3px; }
 .msg .blabel { display: inline-block; font-size: 0.68em; font-weight: 700; padding: 0 3px; border-radius: 2px; margin-right: 3px; vertical-align: 0.12em; color: #fff; }
-.msg .name { font-weight: 700; cursor: default; }
+.msg .name { font-weight: 700; cursor: pointer; }
+.msg .name:hover, .msg .name:focus-visible { text-decoration: underline; outline: none; }
 .msg .emote { height: 1.9em; width: auto; vertical-align: middle; margin: -0.35em 0; }
 .msg .zw { margin-left: -0.3em; }
 .msg .sysline { display: block; color: #c8b8ff; font-size: 0.92em; }
@@ -86,3 +87,19 @@ a { color: var(--link); }
 .tab-edit { width: 160px; margin: 3px 4px; background: #0e0e0e; border: 1px solid var(--accent); color: #fff; border-radius: 3px; padding: 2px 6px; font: inherit; font-size: 13px; }
 .tab-edit:focus { outline: none; }
 .tab { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+
+.picon { width: 1.15em; height: 1.15em; vertical-align: -0.2em; margin-right: 0.3em; border-radius: 3px; }
+.card-head { display: flex; gap: 12px; align-items: center; }
+.card-avatar { width: 56px; height: 56px; border-radius: 50%; }
+.card-name { font-size: 20px; font-weight: 700; }
+.card-meta { color: var(--system); font-size: 12.5px; margin-top: 2px; }
+.card-bio { color: #ccc; font-size: 13px; margin: 10px 0 0; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.card-actions a.btn { text-decoration: none; }
+.btn.mod { background: #3a2323; color: #ffd6d6; }
+.card-msgs { max-height: 40vh; overflow-y: auto; border: 1px solid #2a2a2a; border-radius: 4px; font-size: 13px; }
+.picker-body { max-height: 55vh; overflow-y: auto; }
+.picker-grid { display: flex; flex-wrap: wrap; gap: 2px; }
+.pick { border: 0; background: transparent; padding: 3px; border-radius: 4px; cursor: pointer; width: 40px; height: 40px; }
+.pick:hover, .pick:focus-visible { background: #2c2c2c; outline: none; }
+.pick img { max-width: 34px; max-height: 32px; }

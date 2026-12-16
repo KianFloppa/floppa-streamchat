@@ -4,6 +4,7 @@
  * ivr.fi (no login needed), the last messages from recent-messages.robotty.de. Login: Twitch's implicit grant; the
  * token comes back in the address (#access_token) and is kept in this browser only.
  * YouTube: through the site's own relay (/api/relay/youtube), because YouTube doesn't let other websites read chat.
+ * Kick: through the Kick relay (relay/kick.js, a Cloudflare worker), because Kick's chat refuses other websites.
  * TikTok: Euler Stream with the user's own key.
  * Everything from chat goes into the page with textContent; images only from https addresses.
  */
@@ -11,7 +12,8 @@
   "use strict";
 
   var CLIENT_ID = "mlrc7ldr84h49lmanwnjdutqdeb5zr";
-  var SCOPES = "chat:read chat:edit user:read:emotes";
+  // reading and sending, your emotes (emote picker), and the mod tools of the user cards (delete, timeout, ban)
+  var SCOPES = "chat:read chat:edit user:read:emotes moderator:manage:chat_messages moderator:manage:banned_users";
   var STORE = "fsc-web-v1";
   var MAX_LINES = 600;
 
@@ -26,7 +28,7 @@
       tabs: Array.isArray(d.tabs) && d.tabs.length ? d.tabs : [{ title: "", splits: [] }],
       selected: d.selected | 0,
       account: d.account || null,
-      set: Object.assign({ font: 14, ts: true, badges: true, tags: true, euler: "" }, d.set || {}),
+      set: Object.assign({ font: 14, ts: true, badges: true, tags: true, icons: true, euler: "", highlights: "", sound: false }, d.set || {}),
     };
   }
   function save() {
@@ -347,6 +349,12 @@
         return true;
       },
       badgeFor: badgeFor,
+      roomId: function (ch) { return rooms[ch] || ""; },
+      isMod: function (ch) {
+        var b = (own[ch] && own[ch].badges) || "";
+        return /(^|,)(moderator|broadcaster)\//.test(b);
+      },
+      emotesOf: function (ch) { return { channel: emotes[ch] || {}, global: emotes.global }; },
     };
   })();
 
@@ -480,6 +488,116 @@
     connect();
   }
 
+  // ------------------------------------------------------------------ Kick (through the Kick relay)
+
+  var KICK_RELAY = "wss://floppastreamchat-kick.eggers-kian.workers.dev/kick?channel=";
+  var KICK_BADGES = {
+    broadcaster: ["HOST", "#d93a3a"], moderator: ["MOD", "#2f9e44"], vip: ["VIP", "#c23cb4"], og: ["OG", "#3a7bd5"],
+    founder: ["FOUNDER", "#b07d1a"], subscriber: ["SUB", "#2e8b57"], sub_gifter: ["GIFT", "#6a4cc9"], verified: ["VERIFIED", "#555"], staff: ["STAFF", "#303030"],
+  };
+  var kick = {};
+  function kickWatch(slug) {
+    if (kick[slug]) return;
+    var key = "kk:" + slug, emotes = {}, subBadges = [];
+    var live = { on: true, ws: null, stop: function () { live.on = false; if (live.ws) live.ws.close(); } };
+    kick[slug] = live;
+    function badges(identity) {
+      var out = [];
+      ((identity && identity.badges) || []).forEach(function (b) {
+        if (b.type === "subscriber") {
+          var months = b.count || 1, best = null;
+          subBadges.forEach(function (s) { if (s.months <= months && (!best || s.months > best.months)) best = s; });
+          if (best && safeImg(best.src)) { out.push({ u: best.src, title: "Subscriber (" + months + " months)" }); return; }
+        }
+        var k = KICK_BADGES[b.type];
+        if (k) out.push({ l: k[0], c: k[1], title: b.text || b.type });
+      });
+      return out;
+    }
+    function content(text) {
+      var parts = [], re = /\[emote:(\d+):([^\]]*)\]/g, at = 0, m;
+      function words(s) {
+        s.split(" ").forEach(function (w) {
+          if (!w) return;
+          var e = emotes[w];
+          if (e) parts.push({ e: e.u, n: w, z: e.z });
+          else if (/^https?:\/\/\S+$/i.test(w)) parts.push({ l: w });
+          else parts.push({ t: w });
+        });
+      }
+      while ((m = re.exec(text))) {
+        words(text.slice(at, m.index));
+        parts.push({ e: "https://files.kick.com/emoticons/" + m[1] + "/fullsize", n: m[2] || "emote" });
+        at = m.index + m[0].length;
+      }
+      words(text.slice(at));
+      return parts;
+    }
+    function base(extra) {
+      return Object.assign({ key: key, p: "kk", id: "", uid: "", user: "", name: "", color: "#53fc18", badges: [], parts: [], time: Date.now() }, extra);
+    }
+    function onEvent(ev, d) {
+      if (ev === "ChatMessageEvent") {
+        if (d.type === "celebration") return;
+        var s = d.sender || {}, id = s.identity || {};
+        var name = s.username || "";
+        emit(key, base({
+          id: String(d.id || ""), uid: String(s.id || ""), user: (s.slug || name).toLowerCase(), name: name,
+          color: id.color || defaultColor(name), badges: badges(id), parts: content(String(d.content || "")),
+          time: d.created_at ? Date.parse(d.created_at) || Date.now() : Date.now(),
+        }));
+      } else if (ev === "MessageDeletedEvent") {
+        if (d.message && d.message.id) emit(key, { del: String(d.message.id) });
+      } else if (ev === "UserBannedEvent") {
+        var u = d.user || {};
+        if (u.id) emit(key, { clearUser: String(u.id) });
+        var perm = d.permanent || !d.expires_at;
+        emit(key, base({ sys: (u.username || "A user") + (perm ? " has been banned." : " has been timed out.") }));
+      } else if (ev === "ChatroomClearEvent") {
+        emit(key, { clear: true });
+      } else if (ev === "SubscriptionEvent") {
+        emit(key, base({ sys: (d.username || "Someone") + " subscribed (" + (d.months || 1) + " months)", notice: true }));
+      } else if (ev === "GiftedSubscriptionsEvent") {
+        var n = (d.gifted_usernames || []).length || 1;
+        emit(key, base({ sys: (d.gifter_username || "Someone") + " gifted " + n + " subscription" + (n === 1 ? "" : "s"), notice: true }));
+      } else if (ev === "StreamHostEvent") {
+        emit(key, base({ sys: (d.host_username || "Someone") + " is hosting with " + (d.number_viewers || 0) + " viewers", notice: true }));
+      }
+    }
+    var backoff = 2000, loaded = 0;
+    function connect() {
+      if (!live.on) return;
+      var ws = live.ws = new WebSocket(KICK_RELAY + encodeURIComponent(slug));
+      ws.onmessage = function (e) {
+        var v;
+        try { v = JSON.parse(e.data); } catch (x) { return; }
+        if (v.status) emit(key, { status: v.status === "Connected" ? "Connected" : v.status, live: v.status === "Connected" });
+        if (v.info) {
+          subBadges = v.info.sub_badges || [];
+          var i = v.info;
+          emit(key, { status: i.live ? "Live: " + i.viewers + " viewers. " + (i.title || "") : "Offline (chat still works)", live: true });
+          if (i.user_id && loaded !== i.user_id) {
+            loaded = i.user_id;
+            getJson("https://7tv.io/v3/users/kick/" + i.user_id).then(function (d) {
+              ((d && d.emote_set && d.emote_set.emotes) || []).forEach(function (x) {
+                var h = x.data && x.data.host;
+                if (h && h.url && x.name) emotes[x.name] = { u: "https:" + h.url + "/1x.webp", z: !!((x.flags || 0) & 1) };
+              });
+            });
+          }
+        }
+        if (v.ev && v.data) { backoff = 2000; onEvent(v.ev, v.data); }
+      };
+      ws.onclose = function () {
+        if (!live.on) return;
+        emit(key, { status: "Reconnecting..." });
+        setTimeout(connect, backoff);
+        backoff = Math.min(backoff * 2, 60000);
+      };
+    }
+    connect();
+  }
+
   // ------------------------------------------------------------------ drawing
 
   // badges that weren't loaded yet when their message was drawn
@@ -493,13 +611,30 @@
     });
   }
 
-  var TAG = { tw: ["TW", "#9146ff", "#fff"], yt: ["YT", "#e51a1a", "#fff"], tt: ["TT", "#25f4ee", "#101010"] };
+  var TAG = { tw: ["TW", "#9146ff", "#fff"], yt: ["YT", "#e51a1a", "#fff"], tt: ["TT", "#25f4ee", "#101010"], kk: ["KK", "#53fc18", "#101010"] };
+  // the platforms' icons (the same as the app's, Platform::icon_url); the text tag while one loads or with icons off
+  var ICON = {
+    tw: "https://www.google.com/s2/favicons?domain=twitch.tv&sz=64", yt: "https://www.google.com/s2/favicons?domain=youtube.com&sz=64",
+    tt: "https://www.google.com/s2/favicons?domain=tiktok.com&sz=64", kk: "https://www.google.com/s2/favicons?domain=kick.com&sz=64",
+  };
+  function platformMark(p) {
+    var t = TAG[p];
+    var tag = el("span", "tag", t[0]);
+    tag.style.background = t[1];
+    tag.style.color = t[2];
+    if (!state.set.icons) return tag;
+    var img = el("img", "picon");
+    img.src = ICON[p]; img.alt = t[0]; img.title = t[0]; img.decoding = "async";
+    img.addEventListener("error", function () { img.replaceWith(tag); });
+    return img;
+  }
   function pad(n) { return (n < 10 ? "0" : "") + n; }
 
   function drawMessage(m, multi) {
     var row = el("div", "msg");
+    row._m = m;
     if (m.notice) row.classList.add("notice");
-    if (m.mention) row.classList.add("mention");
+    if (m.mention || highlighted(m)) row.classList.add("mention");
     if (m.first) row.classList.add("first");
     if (!m.name && !m.parts.length) row.classList.add("sys");
     row.dataset.id = m.id || "";
@@ -509,12 +644,7 @@
       var d = new Date(m.time || Date.now());
       row.appendChild(el("span", "ts", pad(d.getHours()) + ":" + pad(d.getMinutes())));
     }
-    if (multi && state.set.tags && TAG[m.p]) {
-      var tg = el("span", "tag", TAG[m.p][0]);
-      tg.style.background = TAG[m.p][1];
-      tg.style.color = TAG[m.p][2];
-      row.appendChild(tg);
-    }
+    if (multi && state.set.tags && TAG[m.p]) row.appendChild(platformMark(m.p));
     if (state.set.badges) {
       (m.badges || []).forEach(function (b) {
         if (b.key) {
@@ -535,6 +665,8 @@
     }
     if (m.name) {
       var nm = el("span", "name", m.name + (m.me ? " " : ": "));
+      nm.tabIndex = 0;
+      nm.title = "Open the user card";
       nm.style.color = readable(m.color);
       row.appendChild(nm);
     }
@@ -565,20 +697,22 @@
     return all;
   }
   function syncConnections() {
-    var tw = {}, yt = {}, tt = {};
+    var tw = {}, yt = {}, tt = {}, kk = {};
     state.tabs.forEach(function (t) {
       sourcesOf(t).forEach(function (s) {
         bufferFor(s.p + ":" + s.name); // keeps the history and the unread marks of tabs that aren't open
         if (s.p === "tw") tw[s.name] = true;
         else if (s.p === "yt") { yt[s.name] = true; youtubeWatch(s.name); }
         else if (s.p === "tt") { tt[s.name] = true; tiktokWatch(s.name); }
+        else if (s.p === "kk") { kk[s.name] = true; kickWatch(s.name); }
       });
     });
     Object.keys(youtube).forEach(function (n) { if (!yt[n]) { youtube[n].stop(); delete youtube[n]; delete lastStatus["yt:" + n]; } });
     Object.keys(tiktok).forEach(function (n) { if (!tt[n]) { tiktok[n].stop(); delete tiktok[n]; delete lastStatus["tt:" + n]; } });
+    Object.keys(kick).forEach(function (n) { if (!kk[n]) { kick[n].stop(); delete kick[n]; delete lastStatus["kk:" + n]; } });
     twitch.want(Object.keys(tw));
   }
-  function label(s) { return s.p === "tw" ? s.name : s.p === "yt" ? "YT " + s.name : "TT @" + s.name; }
+  function label(s) { return s.p === "tw" ? s.name : s.p === "yt" ? "YT " + s.name : s.p === "kk" ? "KK " + s.name : "TT @" + s.name; }
 
   // every message of every source is kept per source (so switching tabs shows the history)
   var buffers = {};
@@ -593,11 +727,37 @@
         if (ev.clear) return;
         b.push(ev);
         if (b.length > MAX_LINES) b.splice(0, b.length - MAX_LINES);
+        maybePing(ev);
         if (state.tabs.length > 1) markTabs(key, ev);
       });
     }
     return buffers[key];
   }
+  // Settings, Highlights: own words (comma separated) are marked like mentions
+  var hlCache = { src: null, re: null };
+  function highlighted(m) {
+    var src = state.set.highlights || "";
+    if (src !== hlCache.src) {
+      hlCache.src = src;
+      var words = src.split(",").map(function (w) { return w.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }).filter(Boolean);
+      hlCache.re = words.length ? new RegExp("(^|\\W)(" + words.join("|") + ")(\\W|$)", "i") : null;
+    }
+    if (!hlCache.re || !m.parts) return false;
+    var text = m.parts.map(function (p) { return p.t || p.n || ""; }).join(" ");
+    return hlCache.re.test(text);
+  }
+  // the mention sound (Settings), at most once every 2 seconds, never for old messages from the history
+  var lastPing = 0, ping = null;
+  function maybePing(m) {
+    if (!state.set.sound || !(m.mention || highlighted(m))) return;
+    if (Date.now() - (m.time || 0) > 15000 || Date.now() - lastPing < 2000) return;
+    lastPing = Date.now();
+    ping = ping || new Audio("ping.ogg");
+    ping.volume = 0.6;
+    ping.currentTime = 0;
+    ping.play().catch(function () {});
+  }
+
   function markTabs(key, m) {
     var changed = false;
     state.tabs.forEach(function (t, i) {
@@ -621,6 +781,17 @@
     function atBottom() { return msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 40; }
     msgs.addEventListener("scroll", function () { stuck = atBottom(); more.hidden = stuck; });
     more.addEventListener("click", function () { msgs.scrollTop = msgs.scrollHeight; stuck = true; more.hidden = true; });
+    msgs.addEventListener("click", function (e) {
+      var n = e.target.closest && e.target.closest(".name");
+      if (!n) return;
+      var row = n.closest(".msg");
+      if (row && row._m) openCard(row._m, srcs);
+    });
+    msgs.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter" || !e.target.classList || !e.target.classList.contains("name")) return;
+      var row = e.target.closest(".msg");
+      if (row && row._m) openCard(row._m, srcs);
+    });
     function push(m, into) {
       var row = drawMessage(m, multi);
       if (m.deleted) row.classList.add("deleted");
@@ -647,7 +818,7 @@
     msgs.appendChild(hfrag);
     if (!srcs.length) {
       var empty = el("div", "empty");
-      empty.appendChild(el("p", "", "Add a Twitch, YouTube or TikTok chat to this split."));
+      empty.appendChild(el("p", "", "Add a Twitch, YouTube, Kick or TikTok chat to this split."));
       var b = el("button", "btn", "Add channels");
       b.type = "button";
       b.addEventListener("click", function () { openAdd(index); });
@@ -681,6 +852,7 @@
       form.hidden = false;
       var input = form.querySelector("input");
       input.placeholder = "Send a message" + (twCh.length > 1 ? " to #" + twCh[0] : "");
+      form.querySelector(".emote-btn").addEventListener("click", function () { openPicker(twCh[0], input); });
       form.addEventListener("submit", function (e) {
         e.preventDefault();
         var v = input.value.trim();
@@ -792,6 +964,169 @@
     renderTabs();
   }
 
+  // ------------------------------------------------------------------ user card and mod tools
+
+  function helix(method, path, body) {
+    if (!state.account) return Promise.resolve({ ok: false, status: 401 });
+    return fetch("https://api.twitch.tv/helix" + path, {
+      method: method,
+      headers: Object.assign({ Authorization: "Bearer " + state.account.token, "Client-Id": CLIENT_ID }, body ? { "Content-Type": "application/json" } : {}),
+      body: body ? JSON.stringify(body) : undefined,
+    }).then(function (r) { return r; }).catch(function () { return { ok: false, status: 0 }; });
+  }
+  function modResult(r, done) {
+    if (r.ok) { toast(done); return; }
+    if (r.status === 401 || r.status === 403) toast("Twitch said no: log out and in again (Settings) so the login has the mod permissions, and check that you are a moderator here.");
+    else toast("Twitch didn't take it (" + (r.status || "no answer") + ")");
+  }
+  function openCard(m, srcs) {
+    var d = $("card-dialog"), box = $("card-body");
+    box.textContent = "";
+    var head = el("div", "card-head");
+    var avatar = el("img", "card-avatar");
+    avatar.alt = "";
+    avatar.hidden = true;
+    head.appendChild(avatar);
+    var who = el("div", "card-who");
+    var nm = el("div", "card-name", m.name || m.user);
+    nm.style.color = readable(m.color);
+    who.appendChild(nm);
+    var meta = el("div", "card-meta", TAG[m.p] ? TAG[m.p][0] === "TW" ? "Twitch" : TAG[m.p][0] === "YT" ? "YouTube" : TAG[m.p][0] === "KK" ? "Kick" : "TikTok" : "");
+    who.appendChild(meta);
+    head.appendChild(who);
+    box.appendChild(head);
+    var ch = (m.key || "").slice(3);
+    // Twitch: profile without login (ivr.fi)
+    if (m.p === "tw" && m.user) {
+      getJson("https://api.ivr.fi/v2/twitch/user?login=" + encodeURIComponent(m.user)).then(function (a) {
+        var u = a && a[0];
+        if (!u) return;
+        if (safeImg(u.logo)) { avatar.src = u.logo; avatar.hidden = false; }
+        var bits = [];
+        if (u.createdAt) bits.push("Account from " + new Date(u.createdAt).toLocaleDateString());
+        if (u.followers != null) bits.push(u.followers + " followers");
+        if (u.banned) bits.push("banned on Twitch");
+        meta.textContent = "Twitch" + (bits.length ? ". " + bits.join(", ") : "");
+        if (u.bio) box.insertBefore(el("p", "card-bio", u.bio), box.children[1] || null);
+      });
+    }
+    // links to the profile
+    var link = m.p === "tw" ? "https://www.twitch.tv/" + m.user : m.p === "kk" ? "https://kick.com/" + m.user : m.p === "tt" ? "https://www.tiktok.com/@" + m.user : m.uid ? "https://www.youtube.com/channel/" + m.uid : "";
+    var actions = el("div", "card-actions");
+    if (link && /^https:\/\//.test(link)) {
+      var a = el("a", "btn ghost small", "Profile");
+      a.href = link; a.target = "_blank"; a.rel = "noopener noreferrer";
+      actions.appendChild(a);
+    }
+    var mention = el("button", "btn ghost small", "Mention");
+    mention.type = "button";
+    mention.addEventListener("click", function () {
+      d.close();
+      var inp = document.querySelector(".split .input:not([hidden]) input");
+      if (inp) { inp.value = (inp.value ? inp.value + " " : "") + "@" + (m.name || m.user) + " "; inp.focus(); }
+    });
+    actions.appendChild(mention);
+    box.appendChild(actions);
+    // mod tools (Twitch, when you moderate this channel)
+    if (m.p === "tw" && state.account && twitch.isMod(ch) && m.uid && m.uid !== state.account.id) {
+      var room = twitch.roomId(ch), me = state.account.id;
+      var mod = el("div", "card-actions");
+      var btn = function (text, fn) { var b = el("button", "btn small mod", text); b.type = "button"; b.addEventListener("click", fn); mod.appendChild(b); };
+      if (m.id) btn("Delete message", function () {
+        helix("DELETE", "/moderation/chat?broadcaster_id=" + room + "&moderator_id=" + me + "&message_id=" + encodeURIComponent(m.id)).then(function (r) { modResult(r, "Message deleted"); });
+      });
+      [[60, "1 min"], [600, "10 min"], [3600, "1 hour"]].forEach(function (t) {
+        btn("Timeout " + t[1], function () {
+          helix("POST", "/moderation/bans?broadcaster_id=" + room + "&moderator_id=" + me, { data: { user_id: m.uid, duration: t[0] } }).then(function (r) { modResult(r, (m.name || m.user) + " timed out for " + t[1]); });
+        });
+      });
+      btn("Ban", function () {
+        helix("POST", "/moderation/bans?broadcaster_id=" + room + "&moderator_id=" + me, { data: { user_id: m.uid } }).then(function (r) { modResult(r, (m.name || m.user) + " banned"); });
+      });
+      btn("Unban", function () {
+        helix("DELETE", "/moderation/bans?broadcaster_id=" + room + "&moderator_id=" + me + "&user_id=" + m.uid).then(function (r) { modResult(r, (m.name || m.user) + " unbanned"); });
+      });
+      box.appendChild(el("h3", "", "Moderation"));
+      box.appendChild(mod);
+    }
+    // their recent messages in these chats
+    var mine = [];
+    (srcs || []).forEach(function (s) {
+      bufferFor(s.p + ":" + s.name).forEach(function (x) { if (x.p === m.p && ((m.uid && x.uid === m.uid) || (!m.uid && x.user === m.user))) mine.push(x); });
+    });
+    mine.sort(function (a, b) { return (a.time || 0) - (b.time || 0); });
+    box.appendChild(el("h3", "", "Recent messages here (" + mine.length + ")"));
+    var list = el("div", "card-msgs");
+    mine.slice(-30).forEach(function (x) { var r = drawMessage(x, false); if (x.deleted) r.classList.add("deleted"); list.appendChild(r); });
+    if (!mine.length) list.appendChild(el("p", "note", "None since this page opened."));
+    box.appendChild(list);
+    d.showModal();
+    list.scrollTop = list.scrollHeight;
+  }
+
+  // ------------------------------------------------------------------ emote picker
+
+  var userEmotes = null; // your Twitch emotes (subs, follower emotes), loaded once with the login
+  function loadUserEmotes() {
+    if (userEmotes || !state.account) return Promise.resolve(userEmotes || []);
+    userEmotes = [];
+    var after = "", pages = 0;
+    function page() {
+      return helix("GET", "/chat/emotes/user?user_id=" + state.account.id + (after ? "&after=" + encodeURIComponent(after) : "")).then(function (r) {
+        return r.ok ? r.json() : null;
+      }).then(function (d) {
+        if (!d) return userEmotes;
+        (d.data || []).forEach(function (e) {
+          if (e.name && /^[\w-]+$/.test(e.id)) userEmotes.push({ n: e.name, u: "https://static-cdn.jtvnw.net/emoticons/v2/" + e.id + "/default/dark/1.0" });
+        });
+        after = d.pagination && d.pagination.cursor;
+        pages++;
+        return after && pages < 20 ? page() : userEmotes;
+      });
+    }
+    return page();
+  }
+  function openPicker(ch, input) {
+    var d = $("picker-dialog"), body = $("picker-body"), search = $("picker-search");
+    search.value = "";
+    var all = twitch.emotesOf(ch);
+    function group(title, list) {
+      if (!list.length) return;
+      body.appendChild(el("h3", "", title + " (" + list.length + ")"));
+      var grid = el("div", "picker-grid");
+      list.slice(0, 600).forEach(function (e) {
+        var b = el("button", "pick");
+        b.type = "button";
+        b.title = e.n;
+        var im = el("img", "");
+        im.src = e.u; im.alt = e.n; im.loading = "lazy"; im.decoding = "async";
+        b.appendChild(im);
+        b.addEventListener("click", function () {
+          input.value = (input.value && !/\s$/.test(input.value) ? input.value + " " : input.value) + e.n + " ";
+          d.close();
+          input.focus();
+        });
+        grid.appendChild(b);
+      });
+      body.appendChild(grid);
+    }
+    function asList(map) { return Object.keys(map).sort().map(function (n) { return { n: n, u: map[n].u }; }); }
+    function draw() {
+      var q = search.value.trim().toLowerCase();
+      var f = function (l) { return q ? l.filter(function (e) { return e.n.toLowerCase().indexOf(q) >= 0; }) : l; };
+      body.textContent = "";
+      group("Yours on Twitch", f(userEmotes || []));
+      group("#" + ch + " (BTTV, FFZ, 7TV)", f(asList(all.channel)));
+      group("Everywhere (BTTV, FFZ, 7TV)", f(asList(all.global)));
+      if (!body.childElementCount) body.appendChild(el("p", "note", "No emotes found."));
+    }
+    search.oninput = draw;
+    draw();
+    loadUserEmotes().then(draw);
+    d.showModal();
+    search.focus();
+  }
+
   // ------------------------------------------------------------------ dialogs
 
   var addTarget = 0;
@@ -802,6 +1137,7 @@
     f.twitch.value = cur.filter(function (s) { return s.p === "tw"; }).map(function (s) { return s.name; }).join(", ");
     f.youtube.value = cur.filter(function (s) { return s.p === "yt"; }).map(function (s) { return s.name; }).join(", ");
     f.tiktok.value = cur.filter(function (s) { return s.p === "tt"; }).map(function (s) { return "@" + s.name; }).join(", ");
+    f.kick.value = cur.filter(function (s) { return s.p === "kk"; }).map(function (s) { return s.name; }).join(", ");
     $("add-dialog").showModal();
   }
   $("add-dialog").addEventListener("close", function () {
@@ -817,6 +1153,10 @@
       var h = /youtube\.com\/(@[A-Za-z0-9._-]+|channel\/UC[A-Za-z0-9_-]{22})/.exec(n);
       n = v ? v[1] : h ? h[1].replace("channel/", "") : n;
       if (/^@?[A-Za-z0-9._-]{3,30}$/.test(n) || /^UC[A-Za-z0-9_-]{22}$/.test(n)) list.push({ p: "yt", name: /^(UC|@)/.test(n) || n.length === 11 ? n : "@" + n });
+    });
+    split(f.kick.value).forEach(function (n) {
+      n = n.replace(/^https?:\/\/(www\.)?kick\.com\//i, "").replace(/\/.*$/, "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40);
+      if (n) list.push({ p: "kk", name: n });
     });
     split(f.tiktok.value).forEach(function (n) {
       n = n.replace(/^https?:\/\/(www\.)?tiktok\.com\/@?/i, "").replace(/^@/, "").replace(/\/.*$/, "").toLowerCase().replace(/[^a-z0-9_.]/g, "").slice(0, 30);
@@ -859,7 +1199,10 @@
     $("set-ts").checked = state.set.ts;
     $("set-badges").checked = state.set.badges;
     $("set-tags").checked = state.set.tags;
+    $("set-icons").checked = state.set.icons;
     $("set-euler").value = state.set.euler;
+    $("set-hl").value = state.set.highlights;
+    $("set-sound").checked = state.set.sound;
     $("settings-dialog").showModal();
   }
   $("open-settings").addEventListener("click", openSettings);
@@ -872,6 +1215,9 @@
     state.set.ts = $("set-ts").checked;
     state.set.badges = $("set-badges").checked;
     state.set.tags = $("set-tags").checked;
+    state.set.icons = $("set-icons").checked;
+    state.set.highlights = $("set-hl").value.slice(0, 500);
+    state.set.sound = $("set-sound").checked;
     var k = $("set-euler").value.trim().replace(/[^\w\-]/g, "").slice(0, 200);
     var keyChanged = k !== state.set.euler;
     state.set.euler = k;
@@ -893,6 +1239,10 @@
   document.addEventListener("keydown", function (e) {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "t") { e.preventDefault(); $("new-tab").click(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") { e.preventDefault(); openSettings(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "e") {
+      var b = document.querySelector(".split .input:not([hidden]) .emote-btn");
+      if (b) { e.preventDefault(); b.click(); }
+    }
   });
 
   // ------------------------------------------------------------------ start
