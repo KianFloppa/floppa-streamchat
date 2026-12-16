@@ -630,7 +630,12 @@ impl App {
                     Some((text, fix)) => {
                         // once per chat and run: a short note, the notice above the chat stays until it is fixed
                         if self.attention_told.insert(source.clone()) {
-                            self.toast(ctx, format!("{} {} is not connected yet: see the note above the chat", source.platform.name(), source.label()));
+                            let short = if fix == Fix::ShowInstagramPage {
+                                format!("Instagram {}: viewers and joins need an Instagram login once (see the note above the chat)", source.label())
+                            } else {
+                                format!("{} {} is not connected yet: see the note above the chat", source.platform.name(), source.label())
+                            };
+                            self.toast(ctx, short);
                         }
                         self.attention.insert(source, (text, fix));
                     }
