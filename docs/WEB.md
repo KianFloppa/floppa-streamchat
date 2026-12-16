@@ -44,7 +44,7 @@ Step 1 is up on the preview https://web.floppastreamchat.pages.dev/web/ and was 
 - Files: `src/web/` (index.html, web.css, web.js), copied to `updates/web/` by `tools/build_site.py`; CSP for
   `/web/*` in `updates/_headers`.
 
-## Finished (2026-12-16, Floppa StreamChat 0.5.24): public at /web/
+## Finished (2026-12-16): public at /web/
 
 - Kick: the worker `floppastreamchat-kick` (source `relay/kick.js`, deployed with the Cloudflare API: script upload with
   a Durable Object binding ROOMS, class KickRoom, migration v1 new_sqlite_classes; workers.dev
