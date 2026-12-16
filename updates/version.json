@@ -1,15 +1,15 @@
 {
-  "version": "0.5.3",
-  "sha256": "feb919e83bfaadb05e2f772e9e725277e66856b2eda3bb424c43ae7b7ecd69ea",
+  "version": "0.5.4",
+  "sha256": "6e4d382a925a2dabe4126fa86b4bde5862ef9ddd9da4acf5ac043d005e0464b7",
   "file": "FloppaStreamChat.exe",
-  "notes": "Send button, square platform icons fixed, TikTok note no longer flashes while offline, quiet update check in the tray. Android gets all new features.",
+  "notes": "Channel points: a window for your rewards and redemption queue (make, pause, edit, complete and refund rewards in the app), your own channel looks different, redemptions in other channels, giant emotes and message effects are marked. Square platform icons are on by default. No more gap next to the send button. New page: what the platforms don't allow.",
   "date": "2026-12-16",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "2920f0ded9cd706d828438da2a778a594cea9326a2da701bec52c7539a0fb9b3"
+    "sha256": "98bfc242e00e220d6122aaf05f708766670fa8fcf0f99f03e3a041e879079623"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "411601b65002918ddaa6035bb3ed7e059c9ae29f7b43e46587afb6e2def9c188"
+    "sha256": "78752e5b29d1231777a9cfefddbef886fb60c760a7dc394e75c5b4e28f9cd0d0"
   }
 }

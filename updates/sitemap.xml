@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
 <url><loc>https://floppastreamchat.pages.dev/</loc><lastmod>2026-12-16</lastmod><image:image><image:loc>https://floppastreamchat.pages.dev/assets/og.png</image:loc></image:image></url>
-<url><loc>https://floppastreamchat.pages.dev/overlay/</loc><lastmod>2026-12-15</lastmod></url>
+<url><loc>https://floppastreamchat.pages.dev/overlay/</loc><lastmod>2026-12-16</lastmod></url>
 <url><loc>https://floppastreamchat.pages.dev/download/</loc><lastmod>2026-12-16</lastmod></url>
 <url><loc>https://floppastreamchat.pages.dev/features/</loc><lastmod>2026-12-16</lastmod></url>
-<url><loc>https://floppastreamchat.pages.dev/help/</loc><lastmod>2026-12-15</lastmod></url>
+<url><loc>https://floppastreamchat.pages.dev/help/</loc><lastmod>2026-12-16</lastmod></url>
+<url><loc>https://floppastreamchat.pages.dev/limitations/</loc><lastmod>2026-12-16</lastmod></url>
 <url><loc>https://floppastreamchat.pages.dev/patch-notes/</loc><lastmod>2026-12-16</lastmod></url>
-<url><loc>https://floppastreamchat.pages.dev/stats/</loc><lastmod>2026-12-15</lastmod></url>
-<url><loc>https://floppastreamchat.pages.dev/privacy/</loc><lastmod>2026-12-15</lastmod></url>
-<url><loc>https://floppastreamchat.pages.dev/legal/</loc><lastmod>2026-12-15</lastmod></url>
-<url><loc>https://floppastreamchat.pages.dev/contact/</loc><lastmod>2026-12-15</lastmod></url>
+<url><loc>https://floppastreamchat.pages.dev/stats/</loc><lastmod>2026-12-16</lastmod></url>
+<url><loc>https://floppastreamchat.pages.dev/privacy/</loc><lastmod>2026-12-16</lastmod></url>
+<url><loc>https://floppastreamchat.pages.dev/legal/</loc><lastmod>2026-12-16</lastmod></url>
+<url><loc>https://floppastreamchat.pages.dev/contact/</loc><lastmod>2026-12-16</lastmod></url>
 </urlset>
