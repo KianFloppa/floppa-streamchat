@@ -1,15 +1,15 @@
 {
-  "version": "0.5.17",
-  "sha256": "d517135a629e2aab99bbf88312e6225821e2ce8a4f1dab3c72a683644d94b004",
+  "version": "0.5.18",
+  "sha256": "f5b34daff2a50868a4722d5d817048ec698b88f22fb2f1d20c3be8f3b28a5a88",
   "file": "FloppaStreamChat.exe",
-  "notes": "0.5.17: Chrome connector set up from the app, kept up to date by it",
+  "notes": "0.5.18: Instagram connector viewers expire after 45 s of silence; alerts stream for Floppa Studio",
   "date": "2026-12-16",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "acae1ff44a4015f53dd4b29845df49864f6009f1a397fdd120494f096d2d48fe"
+    "sha256": "880595e8db1776bbbd12eba88f999afd6d164665e7b3f8973322bf8501ddab4f"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "6a36ca860b388b27ce61842888c21250f4bb72574ac1222102bb17269ba8cf82"
+    "sha256": "197370db3f43c6eddef470111713ab9319d5ac1c0bf00b8c093da9adcd2d1fd7"
   }
 }
