@@ -28,6 +28,26 @@ const API_FB: &str = "https://graph.facebook.com";
 fn is_ig_token(token: &str) -> bool {
     token.starts_with("IG")
 }
+
+/// A login that picked the Instagram account directly comes as "<instagram id>|<user token>" (callback.js).
+fn split_account(token: &str) -> (Option<&str>, &str) {
+    match token.split_once('|') {
+        Some((id, t)) if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) => (Some(id), t),
+        _ => (None, token),
+    }
+}
+
+/// Renews a "<id>|<user token>" login through floppastreamchat.pages.dev (only the app secret can, see refresh.js).
+fn refresh_user_token(token: &str) -> Option<String> {
+    let (id, t) = split_account(token);
+    let id = id?;
+    let mut r = crate::net::agent()
+        .post("https://floppastreamchat.pages.dev/api/ig/refresh")
+        .send_json(serde_json::json!({ "token": t }))
+        .ok()?;
+    let v: Value = r.body_mut().read_json().ok()?;
+    v["token"].as_str().filter(|t| t.starts_with("EAA")).map(|t| format!("{id}|{t}"))
+}
 /// Instagram's pink for its tag in the chat.
 pub const PINK: egui::Color32 = egui::Color32::from_rgb(0xD6, 0x29, 0x76);
 /// While live: a new look every few seconds (well inside Instagram's limits for one account).
@@ -109,6 +129,7 @@ fn classify(status: u16, body: &str) -> Result<Value, ApiError> {
 
 fn api_get(path: &str, token: &str) -> Result<Value, ApiError> {
     let sep = if path.contains('?') { '&' } else { '?' };
+    let token = split_account(token).1;
     let api = if is_ig_token(token) { API_IG } else { API_FB };
     let url = format!("{api}{path}{sep}access_token={}", crate::net::urlenc(token));
     let mut resp = crate::net::agent().get(&url).call().map_err(|e| ApiError::Other(e.to_string()))?;
@@ -123,6 +144,11 @@ fn find_account(token: &str, want: &str) -> Result<(String, String), ApiError> {
         let me = api_get("/me?fields=user_id,username", token)?;
         let uid = me["user_id"].as_str().or(me["id"].as_str()).unwrap_or_default().to_string();
         return Ok((uid, me["username"].as_str().unwrap_or_default().to_lowercase()));
+    }
+    // A login that picked the account itself
+    if let (Some(id), _) = split_account(token) {
+        let a = api_get(&format!("/{id}?fields=id,username"), token)?;
+        return Ok((id.to_string(), a["username"].as_str().unwrap_or_default().to_lowercase()));
     }
     // A Page token: the Page's own linked account.
     match api_get("/me?fields=instagram_business_account{id,username}", token) {
@@ -214,6 +240,17 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
     let mut backoff = 5u64;
     'outer: while !stop.load(Ordering::Relaxed) {
         // Refresh a week-old token (works once it is 24 hours old; each refresh gives 60 more days).
+        if split_account(&token).0.is_some() && now().saturating_sub(made_at) > REFRESH_AFTER {
+            match refresh_user_token(&token) {
+                Some(t) => {
+                    token = t;
+                    made_at = now();
+                    let _ = events.send(Event::InstagramToken(token.clone()));
+                    crate::log::log("instagram: login renewed for 60 more days");
+                }
+                None => crate::log::log("instagram: login renewal failed"),
+            }
+        }
         if is_ig_token(&token) && now().saturating_sub(made_at) > REFRESH_AFTER {
             match api_get("/refresh_access_token?grant_type=ig_refresh_token", &token) {
                 Ok(v) => {
@@ -302,7 +339,7 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
                             if sleep_unless(&stop, OFFLINE_EVERY) {
                                 return;
                             }
-                            if is_ig_token(&token) && now().saturating_sub(made_at) > REFRESH_AFTER {
+                            if (is_ig_token(&token) || split_account(&token).0.is_some()) && now().saturating_sub(made_at) > REFRESH_AFTER {
                                 continue 'outer;
                             }
                         }
@@ -342,6 +379,13 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn account_tokens() {
+        assert_eq!(split_account("17841400|EAAxyz"), (Some("17841400"), "EAAxyz"));
+        assert_eq!(split_account("EAAxyz"), (None, "EAAxyz"));
+        assert_eq!(split_account("IGAA|x"), (None, "IGAA|x"));
+    }
 
     #[test]
     fn token_kinds() {

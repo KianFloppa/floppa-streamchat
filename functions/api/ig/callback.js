@@ -27,14 +27,23 @@ main{max-width:420px;padding:24px;text-align:center}h1{font-size:22px;margin:0 0
   });
 }
 
+// Tells the waiting app at once that this login failed, so it doesn't wait 10 minutes.
+async function fail(env, state, title, text, status) {
+  try { await env.IG_LOGIN.put("s:" + state, JSON.stringify({ error: text }), { expirationTtl: 600 }); } catch (_) {}
+  return page(title, text, status);
+}
+
 export async function onRequestGet({ request, env }) {
   const q = new URL(request.url).searchParams;
   const state = q.get("state") || "";
   if (!STATE.test(state)) return page("Something went wrong", "This page only works from the Log in with Instagram button in Floppa StreamChat.", 400);
-  if (q.get("error")) return page("Login cancelled", "Nothing was connected. You can close this tab and try again in Floppa StreamChat.");
-  const code = (q.get("code") || "").replace(/#_$/, "");
   if (!env.IG_APP_ID || !env.IG_APP_SECRET || !env.IG_LOGIN) return page("Not ready yet", "The login is not fully set up on the Floppa StreamChat server yet. Try again later.", 503);
-  if (!code) return page("Something went wrong", "Meta sent no login code. Try again in Floppa StreamChat.", 400);
+  // a reload of this page after a finished login: the code is used up, the app already has its answer
+  if (await env.IG_LOGIN.get("d:" + state)) return page("Already done", "This login already finished. You can close this tab and look in Floppa StreamChat.");
+  if (q.get("error")) return fail(env, state, "Login cancelled", "The login was cancelled, nothing was connected. Try again in Floppa StreamChat.");
+  const code = (q.get("code") || "").replace(/#_$/, "");
+  if (!code) return fail(env, state, "Something went wrong", "Meta sent no login code. Try again in Floppa StreamChat.", 400);
+  await env.IG_LOGIN.put("d:" + state, "1", { expirationTtl: 3600 });
   try {
     const get = async (path, params) => {
       const u = new URL(GRAPH + path);
@@ -51,16 +60,39 @@ export async function onRequestGet({ request, env }) {
       const j2 = await get("/oauth/access_token", { grant_type: "fb_exchange_token", client_id: env.IG_APP_ID, client_secret: env.IG_APP_SECRET, fb_exchange_token: user });
       if (j2.access_token) user = j2.access_token;
     } catch (_) {}
-    const pages = await get("/me/accounts", { fields: "name,access_token,instagram_business_account{id,username}", limit: "100", access_token: user });
-    const found = (pages.data || []).filter((p) => p.instagram_business_account && p.access_token);
-    if (!found.length) {
-      return page("No Instagram account found", "Your Instagram account has to be a professional (creator or business) account linked to a Facebook Page, and that Page has to be ticked in the login. Then try again in Floppa StreamChat.", 400);
+    let accounts = [];
+    // 1) Pages with a linked Instagram account: their Page token doesn't expire
+    let pageCount = 0;
+    try {
+      const pages = await get("/me/accounts", { fields: "name,access_token,instagram_business_account{id,username}", limit: "100", access_token: user });
+      pageCount = (pages.data || []).length;
+      accounts = (pages.data || [])
+        .filter((p) => p.instagram_business_account && p.access_token)
+        .map((p) => ({ token: p.access_token, ig_id: p.instagram_business_account.id, username: p.instagram_business_account.username || "" }));
+    } catch (_) {}
+    // 2) Instagram accounts picked in the login itself (Facebook Login for Business keeps them on the login, not on a
+    // Page): read with the user token, which carries the account id as "<id>|<token>" so the app knows what to read.
+    let granted = [];
+    if (!accounts.length) {
+      const dbg = await get("/debug_token", { input_token: user, access_token: env.IG_APP_ID + "|" + env.IG_APP_SECRET });
+      for (const g of (dbg.data && dbg.data.granular_scopes) || []) {
+        if (g.scope === "instagram_basic" || g.scope === "instagram_manage_comments") for (const id of g.target_ids || []) if (!granted.includes(id)) granted.push(id);
+      }
+      for (const id of granted) {
+        try {
+          const a = await get("/" + id, { fields: "id,username", access_token: user });
+          accounts.push({ token: id + "|" + user, ig_id: id, username: a.username || "" });
+        } catch (_) {}
+      }
     }
-    const accounts = found.map((p) => ({ token: p.access_token, ig_id: p.instagram_business_account.id, username: p.instagram_business_account.username || "", page: p.name || "" }));
+    if (!accounts.length) {
+      const seen = "Meta showed " + pageCount + " Facebook Page(s) and " + granted.length + " Instagram account(s) for this login.";
+      return fail(env, state, "No Instagram account found", seen + " In the login, tick your Instagram account (and its Facebook Page if it has one). Try again in Floppa StreamChat.", 400);
+    }
     await env.IG_LOGIN.put("s:" + state, JSON.stringify({ token: accounts[0].token, user_id: accounts[0].ig_id, username: accounts[0].username, accounts }), { expirationTtl: 600 });
     const who = accounts[0].username ? " (@" + accounts[0].username.replace(/[<>&"]/g, "") + ")" : "";
     return page("Connected", "Instagram" + who + " is connected to Floppa StreamChat. You can close this tab.");
   } catch (e) {
-    return page("Something went wrong", "Meta did not accept the login (" + String(e.message || e).replace(/[<>&"]/g, "") + "). Try again in Floppa StreamChat.", 502);
+    return fail(env, state, "Something went wrong", "Meta did not accept the login (" + String(e.message || e).replace(/[<>&"]/g, "") + "). Try again in Floppa StreamChat.", 502);
   }
 }

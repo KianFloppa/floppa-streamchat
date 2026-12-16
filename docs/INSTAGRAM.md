@@ -14,6 +14,11 @@ and `functions/api/ig/pickup.js` (Cloudflare Pages Functions of floppastreamchat
 - The callback swaps the code for a user token (graph.facebook.com/oauth/access_token), makes it long-lived
   (fb_exchange_token), reads `/me/accounts` with `instagram_business_account{id,username}` and hands the app the
   Page token of the Page linked to the Instagram account. Page tokens made from a long-lived user token don't expire.
+- If no Page carries the account (Facebook Login for Business keeps the Instagram accounts picked in the login on
+  the login itself), the callback reads them from `debug_token` granular_scopes (instagram_basic target_ids) and
+  hands the app "<instagram id>|<long-lived user token>". That token lasts 60 days; the app renews it weekly through
+  `functions/api/ig/refresh.js` (fb_exchange_token needs the secret). Failed logins are stored as {error} under the
+  state so the app shows them at once; a reload of the callback answers "Already done" (key "d:"+state).
 - The reader tells tokens apart: "EAA..." (Facebook Login) goes to graph.facebook.com, "IG..." (a pasted Instagram
   Login token) to graph.instagram.com and gets refreshed weekly.
 - Cloudflare Pages project `floppastreamchat`: KV `floppastreamchat-ig-login` bound as `IG_LOGIN`, variable

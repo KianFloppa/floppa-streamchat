@@ -72,6 +72,11 @@ pub fn start(slot: Arc<Mutex<Login>>, ctx: egui::Context) {
                 Ok(v) => v,
                 Err(_) => continue,
             };
+            if let Some(e) = v["error"].as_str().filter(|e| !e.is_empty()) {
+                *slot.lock().unwrap_or_else(|e| e.into_inner()) = Login::Failed(e.to_string());
+                ctx.request_repaint();
+                return;
+            }
             if let Some(t) = v["token"].as_str().filter(|t| !t.is_empty()) {
                 *slot.lock().unwrap_or_else(|e| e.into_inner()) = Login::Done(t.to_string());
                 ctx.request_repaint();

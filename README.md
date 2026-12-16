@@ -57,6 +57,10 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.13 (2026-12-16)
+- Log in with Instagram also finds Instagram accounts that you pick directly in Meta's login (not only ones linked to a Facebook Page). Such a login is renewed by itself every week, so it doesn't run out.
+- If the login fails, the app shows why at once instead of waiting. Reloading the login tab afterwards no longer breaks anything.
+
 ### 0.5.12 (2026-12-16)
 - Settings, Instagram Live: **Log in with Instagram**. One button opens Meta's login in your browser (through Facebook: your Instagram has to be a creator or business account linked to a Facebook Page, and you tick that Page). After the login the comments connect by themselves, no Meta app or token of your own needed. The token from this login doesn't run out.
 - Pasting a token from your own Meta app still works (under "Or connect with a token").
