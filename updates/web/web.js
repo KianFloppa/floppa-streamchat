@@ -704,6 +704,7 @@
     bar.textContent = "";
     state.tabs.forEach(function (t, i) {
       var b = el("button", "tab", tabTitle(t));
+      b.title = tabTitle(t);
       b.type = "button";
       b.setAttribute("aria-selected", i === state.selected ? "true" : "false");
       if (t._unread) b.classList.add("unread");
@@ -774,7 +775,7 @@
   function tabTitle(t) {
     if (t.title) return t.title;
     var names = sourcesOf(t).map(label);
-    return names.length ? names.join(", ").slice(0, 32) : "New tab";
+    return names.length ? names.join(", ") : "New tab";
   }
   function closeTab(i) {
     if (state.tabs.length === 1) { state.tabs[0] = { title: "", splits: [] }; }

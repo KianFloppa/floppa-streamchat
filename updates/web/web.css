@@ -85,3 +85,4 @@ a { color: var(--link); }
 .ctx-menu button:hover, .ctx-menu button:focus-visible { background: #2c2c2c; outline: none; }
 .tab-edit { width: 160px; margin: 3px 4px; background: #0e0e0e; border: 1px solid var(--accent); color: #fff; border-radius: 3px; padding: 2px 6px; font: inherit; font-size: 13px; }
 .tab-edit:focus { outline: none; }
+.tab { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
