@@ -1,15 +1,15 @@
 {
-  "version": "0.5.21",
-  "sha256": "20b10ac10a952d527ee967c50350f614ad599b72087520cd101de02cce3e7875",
+  "version": "0.5.22",
+  "sha256": "3adc405f1ba85c14d6abaece09f21c6e56311a044b42835cdf19fc9b98578972",
   "file": "FloppaStreamChat.exe",
-  "notes": "0.5.21: platform icons everywhere by default",
+  "notes": "0.5.22: platform icon in alerts for Floppa Studio",
   "date": "2026-12-16",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "1b35cc874dd1cfc22e08fd16b8fe4abae37b4c00946ee386cc99f2d409c9387f"
+    "sha256": "da1ea0689adfa704cfc90063e758b86c7d693edeb7062377472a47b20ea0781d"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "c3517986f8d6c3eb9c5bea36f86f7fde4e80b90390a65d0cdab7470f2bf6952e"
+    "sha256": "64a8ef6deb705e49ef717973f17af696cbe7d6ebc861a2040962e47f000a19ce"
   }
 }
