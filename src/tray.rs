@@ -1,11 +1,14 @@
-//! Windows tray icon: click shows the window; menu with Show, Check for updates, Floppa Studio and Quit.
+//! Windows tray icon: left click shows the window; right click opens the app's own menu (traymenu.rs, Floppa Studio's
+//! look) with Show, Open / Get Floppa Studio, Check For Updates and Exit, in the same order and words as Floppa
+//! Studio's tray menu.
 //! The window is shown and hidden with its own handle (ShowWindow), which works while it's hidden
 //! (a hidden window gets no frames, so egui's own viewport commands would wait for the next one).
 
 #[cfg(windows)]
 mod imp {
+    use crate::traymenu::Item;
     use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-    use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+    use std::sync::Arc;
     use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
     use windows_sys::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, ShowWindow, SW_HIDE, SW_RESTORE, SW_SHOW};
 
@@ -18,52 +21,68 @@ mod imp {
         _icon: TrayIcon,
     }
 
+    fn open_studio() {
+        // done right here: a window hidden in the tray gets no frames to do it in
+        match crate::studio::installed_exe() {
+            Some(exe) => {
+                if let Err(e) = crate::studio::open_app(&exe) {
+                    crate::log::log(e);
+                }
+            }
+            None => {
+                let _ = crate::platform::open_url(crate::studio::SITE);
+            }
+        }
+    }
+
+    fn open_menu(ctx: egui::Context, x: i32, y: i32) {
+        let studio = if crate::studio::installed_exe().is_some() { "Open Floppa Studio" } else { "Get Floppa Studio" };
+        let items = vec![
+            Item { label: "Show Floppa StreamChat".into(), line_above: false },
+            Item { label: studio.into(), line_above: false },
+            Item { label: "Check For Updates".into(), line_above: true },
+            Item { label: "Exit".into(), line_above: false },
+        ];
+        crate::traymenu::show(
+            x,
+            y,
+            items,
+            Arc::new(move |i| {
+                match i {
+                    0 => show_window(),
+                    1 => open_studio(),
+                    // works quietly: the corner overlay answers, the window only comes up for an update
+                    2 => CHECK.store(true, Ordering::Relaxed),
+                    3 => {
+                        QUIT.store(true, Ordering::Relaxed);
+                        show_window();
+                    }
+                    _ => {}
+                }
+                ctx.request_repaint();
+            }),
+        );
+    }
+
     pub fn create(ctx: egui::Context, hwnd: isize) -> Option<Tray> {
         HWND.store(hwnd, Ordering::Relaxed);
         let img = image::load_from_memory(include_bytes!("../assets/icon.png")).ok()?;
         let img = img.resize_exact(32, 32, image::imageops::FilterType::Lanczos3).to_rgba8();
         let icon = tray_icon::Icon::from_rgba(img.into_raw(), 32, 32).ok()?;
-        let menu = Menu::new();
-        let show = MenuItem::new("Show Floppa StreamChat", true, None);
-        let check = MenuItem::new("Check for updates", true, None);
-        // Floppa Studio (a separate app): opens it when it is on this PC, otherwise its website
-        let studio = MenuItem::new(if crate::studio::installed_exe().is_some() { "Open Floppa Studio" } else { "Get Floppa Studio" }, true, None);
-        let quit = MenuItem::new("Quit", true, None);
-        menu.append_items(&[&show, &check, &studio, &PredefinedMenuItem::separator(), &quit]).ok()?;
-        let (show_id, check_id, studio_id, quit_id) = (show.id().clone(), check.id().clone(), studio.id().clone(), quit.id().clone());
-        let c = ctx.clone();
-        MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
-            if e.id == check_id {
-                CHECK.store(true, Ordering::Relaxed);
-            } else if e.id == studio_id {
-                // done right here: a window hidden in the tray gets no frames to do it in
-                match crate::studio::installed_exe() {
-                    Some(exe) => {
-                        if let Err(e) = crate::studio::open_app(&exe) {
-                            crate::log::log(e);
-                        }
-                    }
-                    None => {
-                        let _ = crate::platform::open_url(crate::studio::SITE);
-                    }
-                }
-            } else if e.id == quit_id {
-                QUIT.store(true, Ordering::Relaxed);
-            }
-            // Check for updates works quietly: the window only comes up when there is an update.
-            if e.id == show_id || e.id == quit_id {
-                show_window();
-            }
-            c.request_repaint();
-        }));
         let c = ctx.clone();
         TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
-            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
-                show_window();
-                c.request_repaint();
+            match e {
+                TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => {
+                    show_window();
+                    c.request_repaint();
+                }
+                TrayIconEvent::Click { button: MouseButton::Right, button_state: MouseButtonState::Up, position, .. } => {
+                    open_menu(c.clone(), position.x as i32, position.y as i32);
+                }
+                _ => {}
             }
         }));
-        let icon = TrayIconBuilder::new().with_icon(icon).with_tooltip("Floppa StreamChat").with_menu(Box::new(menu)).build().ok()?;
+        let icon = TrayIconBuilder::new().with_icon(icon).with_tooltip("Floppa StreamChat").build().ok()?;
         Some(Tray { _icon: icon })
     }
 

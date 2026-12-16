@@ -1,15 +1,15 @@
 {
-  "version": "0.5.6",
-  "sha256": "3a731ade418b4e45764d2262f117734da9eee516454983df94d1344078ef0bf6",
+  "version": "0.5.7",
+  "sha256": "8101ce13a6955bcf7c58b587fd69271c7fc3e56c9b48176ecaebde8bac26602b",
   "file": "FloppaStreamChat.exe",
-  "notes": "Your channel's real sub badges now show on your own messages and right after joining (also in the OBS overlay), instead of SUB. Clicking yourself says This is you instead of showing timeout, ban, mod and VIP. Twitch style is on for new installs.",
+  "notes": "Check for updates now answers with a small overlay in the corner of your screen and a sound, without bringing the app to the front (the small popup in the chat stays too). An update still shows the update bar, now with a sound.",
   "date": "2026-12-16",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "73961662d909c3f4e5e5ae74d52753b440df4a002184f0883a95774f677f7d96"
+    "sha256": "3dd1073dae3e35d598906dcfd22afd7a1a8ab0e6fed0682f052966f2bab3b3ce"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "4228fc059a5495fea4af89ad9dd57ab376a982580dba16ad5831798ae300e657"
+    "sha256": "d27dbdfd1153658197a4e2ed5c5fe3681dd2adbb4bc288da5f00e322449b3448"
   }
 }

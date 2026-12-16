@@ -24,6 +24,7 @@ A Chatterino-style chat app in Rust (egui/eframe, glow renderer) that shows Twit
 | `src/twitch/eventsub.rs` | Twitch EventSub over WebSocket: AutoMod held messages (Allow / Deny), restricted users' messages (mods only), follows (activity feed), own channel: channel point redemptions (reward color, name, cost; Complete / Refund only for app-made rewards), redemption status updates, built-in reward redemptions (v2), hype trains. `fmt_points` (12.5K). Tests: `cargo test eventsub` |
 | `src/twitch/rewards.rs` | Channel points of your own channel (Helix): list all rewards (marks the ones this app made with `only_manageable_rewards`), create / update / delete, the queue of waiting redemptions. Twitch rule: only the app that made a reward may change it or complete / refund its redemptions. The window is `rewards_ui` / `rewards_body` in app.rs (split menu, Channel points) |
 | `src/toast.rs` | Corner overlay for update checks (Windows: native popup on its own thread, WS_EX_NOACTIVATE + MA_NOACTIVATE so it never takes focus, per-monitor DPI, fade, click closes; same look and sounds as Floppa Studio's). `sound(kind)` alone for an update. Other systems: no-op |
+| `src/traymenu.rs` | The tray's right-click menu drawn by the app (Floppa Studio's look, bold, DPI-aware), native popup on its own thread; `show(x, y, items, on_pick)` |
 | `src/tray.rs` | Windows tray icon (tray-icon crate): Show, Check for updates (quiet: tooltip, window only for an update), Quit; close-to-tray option |
 | `src/youtube.rs` | YouTube live chat via the chat popout's own endpoints (`live_chat` page + `youtubei/v1/live_chat/get_live_chat`), live detection from the channel's `/live` page |
 | `src/kick.rs` | Kick chat: channel info from `kick.com/api/v2/channels/{slug}`, anonymous token from `web.kick.com/api/v1/realtime/auth/connection`, socket address from `.../realtime/channels/{id}/chat/connection`, Centrifugo JSON protocol (`connect`, `subscribe chatrooms.{id}.v2`, reply `{}` to `{}` pings), `App\Events\*` pushes (ChatMessage, MessageDeleted, UserBanned, ChatroomClear, Subscription, GiftedSubscriptions, StreamHost). Tests: `cargo test kick`, live: `KICK_CHATROOM=<id> cargo test live_kick_socket -- --ignored --nocapture` |
@@ -80,7 +81,7 @@ Without `APK_KEYSTORE` (the key is on the owner's PC) `release.sh` builds Window
 - Search engines (done 2026-12-12): Google Search Console verified with `updates/googlee3e2342532254b80.html` (written by the generator; never remove it) and `sitemap.xml` submitted; Bing Webmaster Tools verified with the `msvalidate.01` meta tag on the home page and `sitemap.xml` submitted; IndexNow pings changed pages on every push (`.github/workflows/indexnow.yml`).
 - Cloudflare Pages project `floppastreamchat` (created 2026-12-12 through the API, GitHub source `KianFloppa/floppa-streamchat`, branch `main`, output `updates`, Durable Object binding `PRESENCE` to the `kianfloppa-live` worker's namespace).
 
-## Status (2026-12-16, version 0.5.7)
+## Status (2026-12-16, version 0.5.8)
 
 Done and released: Twitch, YouTube, Kick, TikTok (Euler Stream key or the TikTok page on Windows) and Instagram Live chat; OBS overlay (same look as the app) and the web overlay maker; mod tools like the official Twitch chat; sub emotes of your account; full-quality badges and emotes on hover; activity feed window; Twitch style (optional: cheer images, gift bombs as one line, colored notices; only changes those special messages); square platform icons (default since 0.5.4, existing users switched once by `settings_rev`); tray icon; Check for updates on the About page; channel points window; your own channel marked in its split; limitations page.
 
@@ -91,7 +92,8 @@ Released in 0.5.5 (tested on Linux against a fake Floppa Studio, `cargo test stu
 0.5.7: update check overlay (src/toast.rs). Windows code is compile-checked locally with `cargo check --target x86_64-pc-windows-gnu` and zig as C compiler (CC wrapper that drops `--target=`), see the web/ notes below.
 
 Not tested on real hardware or with a real login yet (ask the owner for feedback):
-- the update overlay on Windows (look, position on the screen with the mouse, no focus taken)
+- the update overlay on Windows: confirmed working by the owner (2026-12-16)
+- the new tray menu (0.5.8): look, position, closing on a click elsewhere
 - the real sub badges on your own messages after 0.5.6 (owner reported "SUB" in 0.5.5)
 - the Floppa Studio link on a PC with a real Floppa Studio (bottom bar should say "StreamChat: connected" within 5 s; Go live without a typed password)
 - the Windows tray (Show, quiet Check for updates, close to tray)

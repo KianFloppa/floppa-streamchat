@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.7",
+  "date": "2026-12-16",
+  "notes": "Check for updates now answers with a small overlay in the corner of your screen and a sound, without bringing the app to the front (the small popup in the chat stays too). An update still shows the update bar, now with a sound."
+ },
+ {
   "version": "0.5.6",
   "date": "2026-12-16",
   "notes": "Your channel's real sub badges now show on your own messages and right after joining (also in the OBS overlay), instead of SUB. Clicking yourself says This is you instead of showing timeout, ban, mod and VIP. Twitch style is on for new installs."
