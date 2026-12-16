@@ -20,12 +20,15 @@ A Chatterino-style chat app in Rust (egui/eframe, glow renderer) that shows Twit
 | `src/emoji.rs` | Splits emoji sequences out of words and maps them to Twemoji images (unit tests) |
 | `src/twitch/mod.rs` | Twitch IRC over WebSocket (one connection, joins in batches, reconnect with backoff), message building, recent-messages history |
 | `src/twitch/api.rs` | BTTV / FFZ / 7TV emotes, badges, Helix (badges, live status, moderation) |
-| `src/twitch/auth.rs` | Login (localhost OAuth flow, token validation), `BUILTIN_CLIENT_ID` |
+| `src/twitch/auth.rs` | Login (localhost OAuth flow, token validation), `BUILTIN_CLIENT_ID`, `SCOPES` (mod tools, channel points, follows, hype train...), `missing_scopes` (a one-time toast asks to log in again when new scopes were added) |
+| `src/twitch/eventsub.rs` | Twitch EventSub over WebSocket: AutoMod held messages (Allow / Deny), restricted users' messages (mods only), follows (activity feed), own channel: channel point redemptions (reward color, name, cost; Complete / Refund only for app-made rewards), redemption status updates, built-in reward redemptions (v2), hype trains. `fmt_points` (12.5K). Tests: `cargo test eventsub` |
+| `src/twitch/rewards.rs` | Channel points of your own channel (Helix): list all rewards (marks the ones this app made with `only_manageable_rewards`), create / update / delete, the queue of waiting redemptions. Twitch rule: only the app that made a reward may change it or complete / refund its redemptions. The window is `rewards_ui` / `rewards_body` in app.rs (split menu, Channel points) |
+| `src/tray.rs` | Windows tray icon (tray-icon crate): Show, Check for updates (quiet: tooltip, window only for an update), Quit; close-to-tray option |
 | `src/youtube.rs` | YouTube live chat via the chat popout's own endpoints (`live_chat` page + `youtubei/v1/live_chat/get_live_chat`), live detection from the channel's `/live` page |
 | `src/kick.rs` | Kick chat: channel info from `kick.com/api/v2/channels/{slug}`, anonymous token from `web.kick.com/api/v1/realtime/auth/connection`, socket address from `.../realtime/channels/{id}/chat/connection`, Centrifugo JSON protocol (`connect`, `subscribe chatrooms.{id}.v2`, reply `{}` to `{}` pings), `App\Events\*` pushes (ChatMessage, MessageDeleted, UserBanned, ChatroomClear, Subscription, GiftedSubscriptions, StreamHost). Tests: `cargo test kick`, live: `KICK_CHATROOM=<id> cargo test live_kick_socket -- --ignored --nocapture` |
 | `src/tiktok_page.rs`, `src/tiktok_page.js` | TikTok option 2 (Windows, no key): a WebView2 child page of the main window, placed outside the visible area, loads tiktok.com/@name/live; the script reads rows marked `data-e2e="chat-message"` / `"message-owner-name"` and posts them with `window.ipc.postMessage`; offline pages reload every minute; Settings can show the page over the chat to log in. Cookies in `%LOCALAPPDATA%\FloppaStreamChat\tiktok-page`. |
 | `src/tiktok.rs` | TikTok LIVE chat via Euler Stream: `wss://ws.eulerstream.com?uniqueId=NAME&apiKey=KEY`, JSON frames `{"messages":[{"type":"WebcastChatMessage","data":{...}}]}` (TikTok's protobuf as JSON, schema in the npm package `tiktok-live-proto`), close codes 4404 not live / 4401 bad key / 4429 too many. Parser test: `cargo test tiktok` |
-| `src/overlay.rs`, `src/overlay.html` | OBS overlay: local HTTP server on 127.0.0.1:17564, `/` serves the page (embedded with `include_str!`), `/events` is a Server-Sent Events stream of message JSON (`message_json`), deletes (`del`), user clears (`clearUser`) and chat clears (`clear`). A page that stops reading is dropped, never blocks the chat. Since 0.4.7 the plain link is the "same as the app" look: `sync_overlay` (app.rs) sends the app's look as `{style: {mode: "app", font, row, ppp, ts, badges, tags, ...}}` when a setting changes and `{reset: 1}` plus the open tab's messages when another tab is opened; the server keeps the look and the last 300 events and gives them to every page that connects (OBS start, refresh). Link options (size, font, fade, ...) switch the page to its own ChatIS-style look. |
+| `src/overlay.rs`, `src/overlay/` (index.html, overlay.css, overlay.js; the same files are copied to the site's `/overlay/chat/`) | OBS overlay: local HTTP server on 127.0.0.1:17564, `/` serves the page (embedded with `include_str!`), `/events` is a Server-Sent Events stream of message JSON (`message_json`), deletes (`del`), user clears (`clearUser`) and chat clears (`clear`). A page that stops reading is dropped, never blocks the chat. Since 0.4.7 the plain link is the "same as the app" look: `sync_overlay` (app.rs) sends the app's look as `{style: {mode: "app", font, row, ppp, ts, badges, tags, ...}}` when a setting changes and `{reset: 1}` plus the open tab's messages when another tab is opened; the server keeps the look and the last 300 events and gives them to every page that connects (OBS start, refresh). Link options (size, font, fade, ...) switch the page to its own ChatIS-style look. |
 | `src/net.rs` | One shared HTTP agent (ureq, platform certificate verifier, honors HTTPS_PROXY), TLS socket helper, 1x/2x image choice |
 | `src/store.rs` | Emotes, badges, account and highlight words shared between threads |
 | `src/update.rs` | Self-update (version.json, SHA-256 check, swap and restart; automatic only at start, a bar while running) |
@@ -54,11 +57,13 @@ FLOPPA_DEBUG=1 cargo run --release   # prints FPS and repaint causes every 5 s
 
 Testing done so far: real Twitch chats (12 busy channels merged) and a real YouTube live chat on Linux under Xvfb, including scrolling, pause, tooltips, usercards, settings, the add-channel dialog and new tabs. Not tested yet: Twitch login and sending (the official Twitch app's Client ID was checked against Twitch's authorize endpoint), YouTube @handle live detection (YouTube shows a bot check to cloud servers; it works from a home connection like a browser), the Windows build on real Windows.
 
-## Releasing
+## Releasing (cloud, since 0.5.3)
 
-1. Bump `version` in `Cargo.toml`, set `WHATS_NEW` in `src/update.rs`, add the README changelog entry.
-2. `./release.sh "plain-language patch note"`: runs the tests and the glyph check, builds the exe, copies it to `updates/`, writes `version.json` (version, SHA-256, notes, date) and `changelog.json`, regenerates the website and runs the SEO and CSP checks.
-3. Commit and push to `main`. Cloudflare deploys `updates/` in about 90 seconds. Installed copies update on their next start.
+1. Bump `version` in `Cargo.toml`, add the README changelog entry, and write the plain-language patch note (one line) into the `RELEASE` file. The app's "Updated to x" toast reads the same file (`WHATS_NEW = include_str!("../RELEASE")`).
+2. Commit and push to `main`. A push that changes `RELEASE` starts `.github/workflows/release.yml`: jobs test, windows (cargo xwin, MSVC), linux (cargo zigbuild, glibc 2.28) and android (cargo-ndk, signed with the secrets `APK_KEYSTORE_B64` / `APK_KEYPASS`) run in parallel with a Rust cache, then `publish` runs `PREBUILT=1 ./release.sh "$(cat RELEASE)"`, commits `updates/` and pushes. Cloudflare Pages deploys that push. About 5 to 6 minutes in total (Windows is the slowest job, about 5 minutes).
+3. Check: `https://floppastreamchat.pages.dev/version.json` shows the new version; the SHA-256 of the live exe, Linux file and APK match `updates/`. Installed copies update on their next start (or About, Check for updates).
+
+Local releases (`./release.sh`, or `WINDOWS_FIRST=1` for Windows only) still work but need cargo-xwin and the key on the PC; don't edit `release.sh` or `tools/build_apk.sh` while they run.
 
 Without `APK_KEYSTORE` (the key is on the owner's PC) `release.sh` builds Windows and Linux only: `version.json` then lists no Android file, so Android copies see no update (no download loop), and `updates/android.json` keeps the last APK (version, hash) for the download page. The next release with the key puts Android back.
 
@@ -67,7 +72,23 @@ Without `APK_KEYSTORE` (the key is on the owner's PC) `release.sh` builds Window
 ## Website (floppastreamchat.pages.dev)
 
 - **Never move `/version.json` or `/FloppaStreamChat.exe`.**
-- Pages: `/`, `/download/`, `/features/`, `/help/`, `/patch-notes/`, `/stats/`, `/privacy/`, `/legal/`, `/contact/`, `404.html`. Change texts in `tools/build_site.py`, looks in `tools/site/site.css`, then run it.
+- Pages: `/`, `/overlay/` (web overlay maker; the overlay itself is `/overlay/chat/`), `/download/`, `/features/`, `/help/`, `/limitations/` (what the platforms don't allow apps to do; keep it up to date when a platform rule changes), `/patch-notes/`, `/stats/`, `/privacy/`, `/legal/`, `/contact/`, `404.html`. Change texts in `tools/build_site.py`, looks in `tools/site/site.css`, then run it.
 - Same standards as the other KianFloppa sites: strict security headers in `updates/_headers`, no inline scripts, `tools/seo_check.py` and `tools/csp_check.py` must pass, sitemap `lastmod` only changes when a page changed.
 - Search engines (done 2026-12-12): Google Search Console verified with `updates/googlee3e2342532254b80.html` (written by the generator; never remove it) and `sitemap.xml` submitted; Bing Webmaster Tools verified with the `msvalidate.01` meta tag on the home page and `sitemap.xml` submitted; IndexNow pings changed pages on every push (`.github/workflows/indexnow.yml`).
 - Cloudflare Pages project `floppastreamchat` (created 2026-12-12 through the API, GitHub source `KianFloppa/floppa-streamchat`, branch `main`, output `updates`, Durable Object binding `PRESENCE` to the `kianfloppa-live` worker's namespace).
+
+## Status (2026-12-16, version 0.5.4)
+
+Done and released: Twitch, YouTube, Kick, TikTok (Euler Stream key or the TikTok page on Windows) and Instagram Live chat; OBS overlay (same look as the app) and the web overlay maker; mod tools like the official Twitch chat; sub emotes of your account; full-quality badges and emotes on hover; activity feed window; Twitch style (optional: cheer images, gift bombs as one line, colored notices; only changes those special messages); square platform icons (default since 0.5.4, existing users switched once by `settings_rev`); tray icon; Check for updates on the About page; channel points window; your own channel marked in its split; limitations page.
+
+Not tested on real hardware or with a real login yet (ask the owner for feedback):
+- the Windows tray (Show, quiet Check for updates, close to tray)
+- everything that needs a Twitch login with the new scopes: sub emotes, mod tools, AutoMod, EventSub follows, the channel points window and redemptions (log out and in once in Settings, Accounts)
+- Android on a phone; Kick on the owner's PC
+
+Open ideas / to do:
+- Show in the right-click menu when a redemption is already completed or refunded (`store.resolved_redemptions` has it).
+- Upgrade GitHub actions to their Node 24 versions (checkout, upload/download-artifact warn about Node 20).
+- Google Search Console: request indexing for `/overlay/` and `/limitations/` (the quota was used up on 2026-12-13).
+
+Owner's rules for this project: Windows is the most important build; work in short steps with frequent short updates; keep working on other things while a build runs; don't edit a script while it runs; never commit keys (`*.jks`, `*.pass` are in .gitignore; the Android key is on the owner's PC in Documents\CLAUDE AI CONSOLE\keys and in the GitHub secrets); new settings start off unless the owner says otherwise.

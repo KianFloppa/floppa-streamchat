@@ -298,7 +298,7 @@ impl App {
             }
         }
         if std::env::args().any(|a| a == "--after-update") {
-            app.toast(&ctx, format!("Updated to {}. {}", crate::update::VERSION, crate::update::WHATS_NEW));
+            app.toast(&ctx, format!("Updated to {}. {}", crate::update::VERSION, crate::update::WHATS_NEW.trim()));
         }
         if app.settings.always_on_top {
             ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop));

@@ -17,7 +17,8 @@ use std::time::Duration;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BASE: &str = "https://floppastreamchat.pages.dev";
 /// Shown once after the app updated itself.
-pub const WHATS_NEW: &str = "Send button next to the emote button, square platform icons fixed, TikTok note no longer flashes while offline, Android gets all new features.";
+/// The "Updated to x" toast: the release notes of this version (the RELEASE file, which also starts the cloud release).
+pub const WHATS_NEW: &str = include_str!("../RELEASE");
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct UpdateInfo {
