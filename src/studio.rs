@@ -134,7 +134,7 @@ pub enum State {
 
 /// Shared between the window and the link thread.
 pub struct Link {
-    /// "Connect to Floppa Studio by itself" (Settings, Instagram Live).
+    /// "Connect to Floppa Studio by itself" (Settings, TikTok & Instagram).
     pub on: AtomicBool,
     /// Address and password typed on the Instagram Live page (the fallback).
     pub manual: Mutex<Target>,

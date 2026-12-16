@@ -22,8 +22,9 @@ use std::time::Duration;
 
 pub const PORT: u16 = 17565;
 
-/// The extension as it ships with this app version (extension/), written to `folder()` so the streamer adds it once
-/// with "Load unpacked"; every app update writes the new files there, and Chrome uses them after a restart.
+/// The extension as it ships with this app version (extension/), written to `folder()` at every start so the streamer
+/// adds it once with "Load unpacked"; every app update writes the new files there, and the extension (1.0.3 and newer)
+/// reloads itself when it sees that StreamChat has a newer one (`POST /hello`).
 const FILES: &[(&str, &[u8])] = &[
     ("manifest.json", include_bytes!("../extension/manifest.json")),
     ("hook.js", include_bytes!("../extension/hook.js")),
@@ -38,23 +39,43 @@ pub fn bundled_version() -> String {
     m["version"].as_str().unwrap_or("").to_string()
 }
 
-/// %LOCALAPPDATA%\FloppaStreamChat\chrome-connector (Linux: ~/.local/share/FloppaStreamChat/chrome-connector)
-pub fn folder() -> std::path::PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local").join("share")))
-        .unwrap_or_else(|| std::path::PathBuf::from("."));
-    base.join("FloppaStreamChat").join("chrome-connector")
+/// The user's Documents folder (Windows: the real one, also when OneDrive moved it)
+fn documents() -> std::path::PathBuf {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Com::CoTaskMemFree;
+        use windows_sys::Win32::UI::Shell::{FOLDERID_Documents, SHGetKnownFolderPath};
+        let mut p: *mut u16 = std::ptr::null_mut();
+        if SHGetKnownFolderPath(&FOLDERID_Documents, 0, std::ptr::null_mut(), &mut p) == 0 && !p.is_null() {
+            let mut n = 0;
+            while *p.add(n) != 0 {
+                n += 1;
+            }
+            let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, n));
+            CoTaskMemFree(p as *const std::ffi::c_void);
+            return std::path::PathBuf::from(s);
+        }
+    }
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(|h| std::path::PathBuf::from(h).join("Documents"))
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
 }
 
-/// Writes the extension files where they differ. `create`: also when the folder doesn't exist yet (the setup
-/// button); at start only an existing folder is updated. Returns whether anything was written.
-pub fn install(create: bool) -> std::io::Result<bool> {
-    let dir = folder();
-    if !create && !dir.join("manifest.json").exists() {
-        return Ok(false);
-    }
-    std::fs::create_dir_all(&dir)?;
+/// Documents\Floppa StreamChat Connector: easy to find, and the same path for every version
+pub fn folder() -> std::path::PathBuf {
+    documents().join("Floppa StreamChat Connector")
+}
+
+/// Where 0.5.17 and 0.5.18 put it (%LOCALAPPDATA%\FloppaStreamChat\chrome-connector): still kept up to date if it
+/// exists, because Chrome may load it from there
+fn old_folder() -> Option<std::path::PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|b| std::path::PathBuf::from(b).join("FloppaStreamChat").join("chrome-connector"))
+}
+
+/// Writes the extension files into `dir` where they differ, plus "Version x.y.z.txt" (older ones removed)
+fn write_to(dir: &std::path::Path) -> std::io::Result<bool> {
+    std::fs::create_dir_all(dir)?;
     let mut changed = false;
     for (name, data) in FILES {
         let p = dir.join(name);
@@ -63,10 +84,64 @@ pub fn install(create: bool) -> std::io::Result<bool> {
             changed = true;
         }
     }
+    let version = bundled_version();
+    let note = format!(
+        "Floppa StreamChat Connector {version}\r\n\r\n\
+         Floppa StreamChat writes this folder at every start and keeps it up to date. Load it once in Chrome:\r\n\
+         chrome://extensions, switch on Developer mode, Load unpacked, choose this folder.\r\n\
+         After that it updates itself. Help: https://floppastreamchat.pages.dev/help/#connector\r\n"
+    );
+    let vfile = format!("Version {version}.txt");
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if n.starts_with("Version ") && n.ends_with(".txt") && n != vfile {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    if std::fs::read(dir.join(&vfile)).ok().as_deref() != Some(note.as_bytes()) {
+        std::fs::write(dir.join(&vfile), note)?;
+    }
     if changed {
-        crate::log::log(format!("connector: extension {} written to {}", bundled_version(), dir.display()));
+        crate::log::log(format!("connector: extension {version} written to {}", dir.display()));
     }
     Ok(changed)
+}
+
+/// Puts the extension into `folder()` (and updates the old folder if there is one). Returns whether anything changed.
+pub fn install() -> std::io::Result<bool> {
+    if let Some(old) = old_folder().filter(|d| d.join("manifest.json").exists()) {
+        if let Err(e) = write_to(&old) {
+            crate::log::log(format!("connector: could not update {} ({e})", old.display()));
+        }
+    }
+    write_to(&folder())
+}
+
+/// The last `POST /hello` of the extension: when, and its version. The extension says hello every minute while
+/// Chrome runs, so StreamChat knows it is installed even when no live is open.
+static HELLO: Mutex<Option<(std::time::Instant, String)>> = Mutex::new(None);
+
+/// Seconds since the extension last said hello, and its version
+pub fn hello() -> Option<(u64, String)> {
+    HELLO.lock().ok()?.as_ref().map(|(t, v)| (t.elapsed().as_secs(), v.clone()))
+}
+
+/// Opens chrome://extensions in Chrome (a web link can't open it, Chrome itself can)
+pub fn open_chrome_extensions() -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // "start chrome" finds Chrome through Windows' App Paths, wherever it is installed
+        return std::process::Command::new("cmd")
+            .args(["/C", "start", "", "chrome", "chrome://extensions"])
+            .creation_flags(0x0800_0000)
+            .spawn()
+            .is_ok();
+    }
+    #[allow(unreachable_code)]
+    false
 }
 
 /// Is `have` (the version the running extension reports) older than the bundled one?
@@ -117,8 +192,8 @@ fn serve_alerts(mut s: TcpStream) {
 
 /// Starts listening in the background. A port that is taken is logged and left alone.
 pub fn start(events: Sender<Event>, ctx: egui::Context) {
-    // keep an installed extension up to date with this app (Chrome uses the new files after a restart)
-    if let Err(e) = install(false) {
+    // the extension's folder is always there and up to date with this app (it reloads itself when it is older)
+    if let Err(e) = install() {
         crate::log::log(format!("connector: could not update the extension files ({e})"));
     }
     let listener = match TcpListener::bind(("127.0.0.1", PORT)) {
@@ -182,6 +257,34 @@ fn serve(stream: TcpStream, events: Sender<Event>, ctx: egui::Context) {
         }
         drop(reader);
         serve_alerts(stream);
+        return;
+    }
+    if method == "POST" && path == "/hello" {
+        if !marked || web_origin || len > 4096 {
+            reply(&stream, "403 Forbidden");
+            return;
+        }
+        let mut body = vec![0u8; len];
+        if reader.read_exact(&mut body).is_err() {
+            return;
+        }
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+        let have = v["v"].as_str().unwrap_or("").chars().take(20).collect::<String>();
+        let first = HELLO.lock().ok().map(|h| h.as_ref().map(|x| x.1 != have).unwrap_or(true)).unwrap_or(false);
+        if first {
+            crate::log::log(format!("connector: extension {have} said hello"));
+        }
+        if let Ok(mut h) = HELLO.lock() {
+            *h = Some((std::time::Instant::now(), have));
+        }
+        let answer = serde_json::json!({ "version": bundled_version() }).to_string();
+        let mut s = &stream;
+        let _ = write!(
+            s,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{answer}",
+            answer.len()
+        );
+        ctx.request_repaint();
         return;
     }
     if method != "POST" || path != "/instagram" {

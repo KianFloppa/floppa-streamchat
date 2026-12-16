@@ -2,7 +2,7 @@
 
 ## Log in with Instagram (set up 2026-12-16)
 
-The easy way: one button in Settings, Instagram Live. Code: `src/ig_login.rs` (app), `functions/api/ig/callback.js`
+The easy way: one button in Settings, TikTok & Instagram. Code: `src/ig_login.rs` (app), `functions/api/ig/callback.js`
 and `functions/api/ig/pickup.js` (Cloudflare Pages Functions of floppastreamchat.pages.dev), reader in
 `src/instagram.rs`.
 
@@ -33,10 +33,16 @@ and `functions/api/ig/pickup.js` (Cloudflare Pages Functions of floppastreamchat
   them to `http://127.0.0.1:17565/instagram` (`src/connector.rs`: needs the header X-Floppa-Connector, refuses web
   page origins, max 256 KB). The app shows viewers for the first Instagram chat, joins as quiet lines (Settings,
   "Show who joined"), and the comments only when Meta's API isn't connected (else instagram.rs has them).
-  Since 0.5.17 the app ships the extension's files (include_bytes) and Settings, Instagram Live, **Set up** writes them
-  to %LOCALAPPDATA%\FloppaStreamChat\chrome-connector, opens the folder and copies the path for "Load unpacked".
-  Every app start rewrites changed files there, the extension reports its version (`v`) and the app asks for a Chrome
-  restart when the running one is older. Confirmed working on Kian's live 2026-12-16 (instagram.com/kianfloppa/live
+  Since 0.5.17 the app ships the extension's files (include_bytes). Since 0.5.19 every start writes them to
+  Documents\Floppa StreamChat Connector (SHGetKnownFolderPath, so also a OneDrive-moved Documents) with a
+  "Version x.y.z.txt" (Kian's wish: easy to find, says the version); the 0.5.17/0.5.18 folder
+  %LOCALAPPDATA%\FloppaStreamChat\chrome-connector is kept up to date when it exists. Settings, TikTok & Instagram,
+  **Install in Chrome** opens chrome://extensions in Chrome (`cmd /C start "" chrome chrome://extensions`), opens the
+  folder and copies its path; Chrome allows no silent install outside the Web Store, so Load unpacked stays one click.
+  Extension 1.0.3 says hello (`POST /hello`, header X-Floppa-Connector, `{v}`) at start and every minute
+  (chrome.alarms), so the app shows "Installed in Chrome (version)" without a live open; the answer has the app's
+  bundled version, and an older extension calls chrome.runtime.reload() (unpacked: reads the new files from disk),
+  once per version (chrome.storage) and only while no instagram.com tab is open (a reload cuts content scripts off). Confirmed working on Kian's live 2026-12-16 (instagram.com/kianfloppa/live
   tab: joins and viewer count). Chrome Web Store publishing (one-click install) would need Kian's developer account.
 - The reader tells tokens apart: "EAA..." (Facebook Login) goes to graph.facebook.com, "IG..." (a pasted Instagram
   Login token) to graph.instagram.com and gets refreshed weekly.
@@ -68,7 +74,7 @@ Floppa server: the app talks to `graph.instagram.com` directly, and the token st
 4. Under **Generate access tokens**, press **Add account** and log in with your Instagram account. Allow the
    permissions it asks for (basic profile and comments).
 5. Press **Generate token** next to your account and copy it.
-6. In Floppa StreamChat: **Settings, Instagram Live, Comments in the chat**, paste the token (**Paste** button).
+6. In Floppa StreamChat: **Settings, TikTok & Instagram, Comments in the chat**, paste the token (**Paste** button).
 7. Add your account as a chat: the **+** of a tab or **Change channels**, field **Instagram Live**, `@youraccount`.
 
 The app does not need to be published or reviewed: an app in development mode can read the accounts that were
@@ -82,13 +88,13 @@ added in step 4 (Meta calls this Standard Access).
 | Am I live | `GET /{user-id}/live_media?fields=id,comments{...}`: empty when not live |
 | Comments | from the same request, every 4 s while live, every 30 s when not live |
 | Token | lasts 60 days; renewed with `GET /refresh_access_token?grant_type=ig_refresh_token` once it is 7 days old |
-| Errors | not allowed for this token (3, 100): says so and tries again in 10 minutes; token errors (190, 10, 200) show "Not connected" above the chat with a button that opens Settings, Instagram Live; rate limits (4, 17, 32, 613) slow down |
+| Errors | not allowed for this token (3, 100): says so and tries again in 10 minutes; token errors (190, 10, 200) show "Not connected" above the chat with a button that opens Settings, TikTok & Instagram; rate limits (4, 17, 32, 613) slow down |
 
 Read-only: the app never comments, deletes or moderates on Instagram.
 
 ## Going live with Floppa Studio
 
-Settings, Instagram Live, **Every time**: paste the stream URL and the key from Live Producer and press **Go live**.
+Settings, TikTok & Instagram, **Every time**: paste the stream URL and the key from Live Producer and press **Go live**.
 StreamChat logs in to Floppa Studio's obs-websocket, sets the server and key of the multistream output named in the
 field (default `Instagram`) and starts it. **Stop** stops that output. The key changes with every broadcast, so it is
 not saved.
@@ -116,3 +122,14 @@ The two apps stay separate: each one works fully without the other.
   gives this message, the next step is the Facebook Login way (a Facebook Page linked to the Instagram account).
   Not tested with a real broadcast yet (2026-12-14).
 - The Meta app's pages move sometimes. Checked 2026-12-14.
+
+## Meta keeps listing an ended live (0.5.19)
+
+On 2026-12-16 live_media still returned the 13:07 live (id 18163568182511967, 15 comments at 13:43, 0 at 14:19) more
+than an hour after it ended, so the chat kept showing "live". The reader now asks for `timestamp` too and counts a
+listed live as ended when nothing new happened for 20 minutes (its start, its newest comment, or a comment seen by
+the app): status "Offline (your last live is still listed by Instagram, ...)", polled every 30 s; a new comment or a
+new live id makes it live again at once. The Chrome connector's viewers still count during such a quiet stretch
+(app.rs ignores that status for its "API says offline" check). If Live Producer still shows the live, ending it
+there ends it for Meta too.
+

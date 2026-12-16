@@ -135,7 +135,7 @@ impl Pages {
                 Err(e) => {
                     crate::log::log(format!("tiktok page {}: {e}", s.name));
                     let _ = events.send(Event::Status { source: s.clone(), text: format!("Could not open the TikTok page ({e}). WebView2 is needed."), live: false });
-                    let need = (format!("TikTok @{}: the TikTok page could not open here (WebView2 is missing). Use an Euler Stream key instead.", s.name), Fix::OpenAccounts);
+                    let need = (format!("TikTok @{}: the TikTok page could not open here (WebView2 is missing). Use an Euler Stream key instead.", s.name), Fix::OpenLive);
                     let _ = events.send(Event::Attention { source: s.clone(), need: Some(need) });
                 }
             }

@@ -584,11 +584,11 @@ impl Split {
                 match fix {
                     Fix::UseTikTokPage => {
                         buttons.push(("Connect without a key".into(), Some(SplitAction::Fix(s.clone(), Fix::UseTikTokPage))));
-                        buttons.push(("Use an Euler key instead".into(), Some(SplitAction::Fix(s.clone(), Fix::OpenAccounts))));
+                        buttons.push(("Use an Euler key instead".into(), Some(SplitAction::Fix(s.clone(), Fix::OpenLive))));
                     }
                     Fix::ShowTikTokPage => buttons.push(("Show the TikTok page".into(), Some(SplitAction::Fix(s.clone(), Fix::ShowTikTokPage)))),
                     Fix::OpenAccounts => buttons.push(("Open Settings, Accounts".into(), Some(SplitAction::Fix(s.clone(), Fix::OpenAccounts)))),
-                    Fix::OpenInstagram => buttons.push(("Open Settings, Instagram Live".into(), Some(SplitAction::Fix(s.clone(), Fix::OpenInstagram)))),
+                    Fix::OpenLive => buttons.push(("Open Settings, TikTok & Instagram".into(), Some(SplitAction::Fix(s.clone(), Fix::OpenLive)))),
                 }
                 return Some(Note { source: s.clone(), text: text.clone(), buttons });
             }

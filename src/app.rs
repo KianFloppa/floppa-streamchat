@@ -497,7 +497,7 @@ impl App {
                 self.page = Page::Accounts;
                 self.settings_open = true;
             }
-            Fix::OpenInstagram => {
+            Fix::OpenLive => {
                 self.page = Page::Instagram;
                 self.settings_open = true;
             }
@@ -2092,7 +2092,7 @@ impl App {
                         #[cfg(windows)]
                         ui.horizontal_wrapped(|ui| {
                             ui.label(egui::RichText::new("No key? A second way without one:").size(11.0).color(THEME.system));
-                            if ui.link("read TikTok's own LIVE page").on_hover_text("Settings, Accounts, TikTok LIVE, option 2").clicked() {
+                            if ui.link("read TikTok's own LIVE page").on_hover_text("Settings, TikTok & Instagram, option 2").clicked() {
                                 self.settings.tiktok_page = true;
                                 key_changed = true;
                             }
@@ -2105,7 +2105,7 @@ impl App {
                         ui.add(egui::TextEdit::singleline(&mut d.instagram).hint_text("e.g. @kianfloppa").desired_width(f32::INFINITY));
                         if !d.instagram.trim().is_empty() && self.settings.ig_token.trim().is_empty() {
                             ui.label(
-                                egui::RichText::new("Instagram comments need the access token from your own Meta app: Settings, Instagram Live.")
+                                egui::RichText::new("Instagram comments need the access token from your own Meta app: Settings, TikTok & Instagram.")
                                     .size(11.0)
                                     .color(Color32::from_rgb(0xFF, 0xB0, 0x40)),
                             );
@@ -2133,7 +2133,7 @@ impl App {
                 });
             });
         if key_changed || (ok && self.settings.euler_api_key != self.applied_euler_key) {
-            // a new key: TikTok readers start again with it (like Settings, Accounts)
+            // a new key: TikTok readers start again with it (like Settings, TikTok & Instagram)
             self.settings.euler_api_key = self.settings.euler_api_key.trim().to_string();
             if ok || key_changed && self.settings.euler_api_key.len() >= 16 {
                 if self.settings.euler_api_key != self.applied_euler_key {
@@ -2250,10 +2250,10 @@ impl App {
                             (Page::Highlights, "Highlights"),
                             (Page::Behavior, "Behavior"),
                             (Page::Overlay, "OBS overlay"),
-                            (Page::Instagram, "Instagram Live"),
+                            (Page::Instagram, "TikTok & Instagram"),
                             (Page::About, "About"),
                         ] {
-                            if (p == Page::Overlay || p == Page::Instagram) && cfg!(target_os = "android") {
+                            if p == Page::Overlay && cfg!(target_os = "android") {
                                 continue;
                             }
                             if ui.selectable_label(self.page == p, label).clicked() {
@@ -2448,7 +2448,9 @@ impl App {
         let ended = matches!(v["status"].as_str(), Some("stopped" | "post_live" | "interrupted"));
         // with Meta's API connected, its live check counts: a live it says is over gets no viewers from a page
         // that is still open
-        let api_offline = !self.settings.ig_token.trim().is_empty() && self.statuses.get(&source).is_some_and(|st| !st.1 && !st.0.starts_with("Checking"));
+        // (not when Meta only "looks ended" because nothing happened for 20 min: a quiet live the page still shows is live)
+        let api_offline = !self.settings.ig_token.trim().is_empty()
+            && self.statuses.get(&source).is_some_and(|st| !st.1 && !st.0.starts_with("Checking") && !st.0.contains("still listed"));
         if ended || api_offline {
             self.viewers.remove(&source);
             if ended && self.ig_connector_live.take().is_some() {
@@ -2504,7 +2506,7 @@ impl App {
         }
     }
 
-    /// Settings, Instagram Live: the Chrome connector (viewers, joins, comments without another login)
+    /// Settings, TikTok & Instagram: the Chrome connector (viewers, joins, comments without another login)
     fn connector_section(&mut self, ui: &mut Ui) {
         if cfg!(target_os = "android") {
             return;
@@ -2518,47 +2520,60 @@ impl App {
         );
         let heard = self.ig_connector_heard.map(|t| t.elapsed().as_secs());
         let working = heard.is_some_and(|s| s < 45);
-        let installed = crate::connector::folder().join("manifest.json").exists();
+        // the extension (1.0.3+) says hello every minute while Chrome runs
+        let hello = crate::connector::hello().filter(|(secs, _)| *secs < 150);
+        let in_chrome = hello.is_some() || working;
+        let have = hello.as_ref().map(|h| h.1.clone()).filter(|v| !v.is_empty()).unwrap_or_else(|| self.ig_connector_version.clone());
+        let bundled = crate::connector::bundled_version();
+        let dir = crate::connector::folder();
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs(5));
+        let orange = Color32::from_rgb(0xF0, 0xA0, 0x20);
+        let (dot, text) = if working {
+            (Color32::from_rgb(0x60, 0xD0, 0x80), format!("Working: reading your live (connector {have})"))
+        } else if in_chrome {
+            (
+                Color32::from_rgb(0x60, 0xD0, 0x80),
+                format!("Installed in Chrome (version {have}). It sends while your live is open in Chrome (Live Producer or instagram.com/yourname/live)."),
+            )
+        } else if !have.is_empty() {
+            (orange, format!("An older connector ({have}) is in Chrome. Load the new one once (steps below); after that it updates itself."))
+        } else {
+            (THEME.system, "Not found in Chrome. Chrome has to be running; if it is, install the connector (steps below).".to_string())
+        };
         ui.horizontal_wrapped(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(10.0, 14.0), Sense::hover());
-            ui.painter().circle_filled(r.center(), 4.0, if working { Color32::from_rgb(0x60, 0xD0, 0x80) } else { THEME.system });
-            ui.label(
-                egui::RichText::new(match heard {
-                    Some(s) if s < 45 => "Working".to_string(),
-                    Some(s) => format!("Last heard {} min ago. It sends while your live is open in Chrome.", s / 60),
-                    None if installed => "Waiting: it sends while your live is open in Chrome (Live Producer or instagram.com/yourname/live).".to_string(),
-                    None => "Not set up yet".to_string(),
-                })
-                .size(12.0),
-            );
+            ui.painter().circle_filled(r.center(), 4.0, dot);
+            ui.label(egui::RichText::new(text).size(12.0));
         });
-        let bundled = crate::connector::bundled_version();
-        if crate::connector::is_older(&self.ig_connector_version, &bundled) {
+        if in_chrome && crate::connector::is_older(&have, &bundled) {
             ui.label(
                 egui::RichText::new(format!(
-                    "A newer connector ({bundled}) is ready. Restart Chrome, or press the reload arrow of Floppa StreamChat Connector on chrome://extensions."
+                    "Connector {bundled} is ready in its folder. It switches to it by itself within a minute when no Instagram tab is open."
                 ))
                 .size(11.5)
-                .color(Color32::from_rgb(0xF0, 0xA0, 0x20)),
+                .color(orange),
             );
         }
-        if !installed || !working {
-            ui.label(egui::RichText::new("Set it up once (about a minute):").size(12.0));
-            ui.label(egui::RichText::new("1. Click Set up: the connector's folder opens and its path is copied.").size(11.5).color(THEME.system));
-            ui.label(egui::RichText::new("2. In Chrome open chrome://extensions and switch on Developer mode (top right).").size(11.5).color(THEME.system));
-            ui.label(egui::RichText::new("3. Click Load unpacked, paste the path (Ctrl+V) and choose Select Folder.").size(11.5).color(THEME.system));
-            ui.label(egui::RichText::new("It updates with this app. Tabs that were open before need a reload.").size(11.5).color(THEME.system));
+        ui.label(egui::RichText::new(format!("Folder: {} (version {bundled}, kept up to date by this app)", dir.display())).size(11.0).color(THEME.system));
+        if !in_chrome {
+            ui.label(egui::RichText::new("Install it once (about a minute; Chrome doesn't let apps do this step for you):").size(12.0));
+            ui.label(egui::RichText::new("1. Click Install in Chrome: Chrome opens chrome://extensions, the folder opens and its path is copied.").size(11.5).color(THEME.system));
+            ui.label(egui::RichText::new("2. Switch on Developer mode (top right). If an older Floppa StreamChat Connector is listed, remove it.").size(11.5).color(THEME.system));
+            ui.label(egui::RichText::new("3. Click Load unpacked, paste the path (Ctrl+V) and choose Select Folder. Done: it updates itself from now on.").size(11.5).color(THEME.system));
         }
         ui.horizontal_wrapped(|ui| {
-            let label = if installed { "Open the connector folder" } else { "Set up" };
-            if ui.button(label).on_hover_text("Puts the connector into its folder, opens the folder and copies its path").clicked() {
-                match crate::connector::install(true) {
+            let label = if in_chrome { "Open the connector folder" } else { "Install in Chrome" };
+            if ui.button(label).on_hover_text("Puts the connector into its folder, opens it and copies its path").clicked() {
+                match crate::connector::install() {
                     Ok(_) => {
-                        let dir = crate::connector::folder();
                         ui.ctx().copy_text(dir.display().to_string());
                         let _ = crate::platform::open_url(&dir);
                         let ctx = ui.ctx().clone();
-                        self.toast(&ctx, "Connector folder opened, its path is copied. Now Chrome: chrome://extensions, Load unpacked, Ctrl+V.".to_string());
+                        if !in_chrome && crate::connector::open_chrome_extensions() {
+                            self.toast(&ctx, "Chrome shows its extensions: Developer mode on, Load unpacked, Ctrl+V, Select Folder.".to_string());
+                        } else if !in_chrome {
+                            self.toast(&ctx, "Folder opened, its path is copied. In Chrome: chrome://extensions, Load unpacked, Ctrl+V.".to_string());
+                        }
                     }
                     Err(e) => {
                         let ctx = ui.ctx().clone();
@@ -2583,6 +2598,12 @@ impl App {
             ui.label(egui::RichText::new(t).size(11.5).color(THEME.system));
         };
         let green = Color32::from_rgb(0x60, 0xD0, 0x80);
+        self.tiktok_settings(ui);
+        if cfg!(target_os = "android") {
+            return;
+        }
+        ui.add_space(14.0);
+        ui.separator();
         ui.heading("Instagram Live");
         ui.label(egui::RichText::new("Comments").strong().size(15.0));
         let has_token = !self.settings.ig_token.trim().is_empty();
@@ -2876,8 +2897,13 @@ impl App {
         ui.heading("YouTube and Kick");
         ui.label(egui::RichText::new("YouTube and Kick chat are read-only and need no login. Add a channel to a split and it connects whenever the channel is live.").color(THEME.system));
         ui.add_space(14.0);
+        ui.label(egui::RichText::new("TikTok and Instagram Live have their own page: Settings, TikTok & Instagram.").color(THEME.system));
+    }
+
+    /// Settings, TikTok & Instagram: reading TikTok LIVE chat (Euler key or TikTok's own page)
+    fn tiktok_settings(&mut self, ui: &mut Ui) {
         ui.heading("TikTok LIVE");
-        ui.label(egui::RichText::new("TikTok has no public chat access. There are two ways to read TikTok chat:").color(THEME.system));
+        ui.label(egui::RichText::new("Add your TikTok channel to a split like any other channel. TikTok has no public chat access, so reading its chat needs one of these:").color(THEME.system));
         #[cfg(windows)]
         {
             let before = self.settings.tiktok_page;

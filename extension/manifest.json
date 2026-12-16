@@ -1,13 +1,41 @@
 {
   "manifest_version": 3,
   "name": "Floppa StreamChat Connector",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Sends the viewer count, joins and comments of your own Instagram Live to Floppa StreamChat on this PC. Nothing goes anywhere else.",
-  "icons": { "128": "icon.png" },
-  "host_permissions": ["https://www.instagram.com/*", "http://127.0.0.1:17565/*"],
-  "background": { "service_worker": "bg.js" },
+  "icons": {
+    "128": "icon.png"
+  },
+  "host_permissions": [
+    "https://www.instagram.com/*",
+    "http://127.0.0.1:17565/*"
+  ],
+  "background": {
+    "service_worker": "bg.js"
+  },
   "content_scripts": [
-    { "matches": ["https://www.instagram.com/*"], "js": ["hook.js"], "run_at": "document_start", "world": "MAIN" },
-    { "matches": ["https://www.instagram.com/*"], "js": ["relay.js"], "run_at": "document_start" }
+    {
+      "matches": [
+        "https://www.instagram.com/*"
+      ],
+      "js": [
+        "hook.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.instagram.com/*"
+      ],
+      "js": [
+        "relay.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "permissions": [
+    "alarms",
+    "storage"
   ]
 }

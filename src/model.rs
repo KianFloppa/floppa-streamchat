@@ -318,8 +318,8 @@ pub enum Fix {
     ShowTikTokPage,
     /// Something in Settings, Accounts (a key).
     OpenAccounts,
-    /// The Instagram access token (Settings, Instagram Live).
-    OpenInstagram,
+    /// The Instagram access token (Settings, TikTok & Instagram).
+    OpenLive,
 }
 
 /// Twitch's default colors for users who never picked one.
