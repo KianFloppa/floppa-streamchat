@@ -1,15 +1,15 @@
 {
-  "version": "0.5.7",
-  "sha256": "8101ce13a6955bcf7c58b587fd69271c7fc3e56c9b48176ecaebde8bac26602b",
+  "version": "0.5.8",
+  "sha256": "ab3bcfa1637cf6f6ec8008f50d715589d062c60d331ad03cef869428b5497dac",
   "file": "FloppaStreamChat.exe",
-  "notes": "Check for updates now answers with a small overlay in the corner of your screen and a sound, without bringing the app to the front (the small popup in the chat stays too). An update still shows the update bar, now with a sound.",
+  "notes": "New tray menu in the same look as Floppa Studio's: bigger, bold and easier to read, with Check For Updates right above Exit in both apps.",
   "date": "2026-12-16",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "3dd1073dae3e35d598906dcfd22afd7a1a8ab0e6fed0682f052966f2bab3b3ce"
+    "sha256": "e32a063fde78fe5ea44e64423316612743b0c8a5a4f05430f4d3056515c994e8"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "d27dbdfd1153658197a4e2ed5c5fe3681dd2adbb4bc288da5f00e322449b3448"
+    "sha256": "0c31da961a76e7e2ebf2243dbdf9e397a4421499bd25449b3c6557a52e79ac7e"
   }
 }

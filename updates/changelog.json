@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.8",
+  "date": "2026-12-16",
+  "notes": "New tray menu in the same look as Floppa Studio's: bigger, bold and easier to read, with Check For Updates right above Exit in both apps."
+ },
+ {
   "version": "0.5.7",
   "date": "2026-12-16",
   "notes": "Check for updates now answers with a small overlay in the corner of your screen and a sound, without bringing the app to the front (the small popup in the chat stays too). An update still shows the update bar, now with a sound."
