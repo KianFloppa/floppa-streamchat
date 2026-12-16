@@ -712,11 +712,64 @@
       b.addEventListener("auxclick", function (e) { if (e.button === 1) closeTab(i); });
       b.addEventListener("contextmenu", function (e) {
         e.preventDefault();
-        var n = prompt("Tab name (empty: the channel names). To close the tab, middle-click it.", t.title || "");
-        if (n !== null) { t.title = n.trim().slice(0, 40); save(); renderTabs(); }
+        openMenu(e.clientX, e.clientY, [
+          ["Rename tab", function () { renameTab(i, b); }],
+          ["Close tab", function () { closeTab(i); }],
+        ]);
       });
       bar.appendChild(b);
     });
+  }
+  // the app's small right-click menu (no browser prompt boxes)
+  function closeMenu() { var m = $("ctx-menu"); if (m) m.remove(); }
+  function openMenu(x, y, items) {
+    closeMenu();
+    var m = el("div", "ctx-menu");
+    m.id = "ctx-menu";
+    m.setAttribute("role", "menu");
+    items.forEach(function (it) {
+      var b = el("button", "", it[0]);
+      b.type = "button";
+      b.setAttribute("role", "menuitem");
+      b.addEventListener("click", function () { closeMenu(); it[1](); });
+      m.appendChild(b);
+    });
+    document.body.appendChild(m);
+    var r = m.getBoundingClientRect();
+    m.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 4)) + "px";
+    m.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 4)) + "px";
+    m.firstChild.focus();
+  }
+  document.addEventListener("pointerdown", function (e) { var m = $("ctx-menu"); if (m && !m.contains(e.target)) closeMenu(); }, true);
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeMenu(); });
+  window.addEventListener("blur", closeMenu);
+  window.addEventListener("resize", closeMenu);
+
+  // renaming happens on the tab itself: Enter or clicking away keeps it, Escape cancels, empty means the channel names
+  function renameTab(i, b) {
+    var t = state.tabs[i];
+    var input = el("input", "tab-edit");
+    input.type = "text";
+    input.maxLength = 40;
+    input.value = t.title || "";
+    input.placeholder = tabTitle({ title: "", splits: t.splits });
+    input.setAttribute("aria-label", "Tab name");
+    b.replaceWith(input);
+    input.focus();
+    input.select();
+    var done = false;
+    function finish(keep) {
+      if (done) return;
+      done = true;
+      if (keep) { t.title = input.value.trim().slice(0, 40); save(); }
+      renderTabs();
+    }
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") finish(true);
+      else if (e.key === "Escape") finish(false);
+      e.stopPropagation();
+    });
+    input.addEventListener("blur", function () { finish(true); });
   }
   function tabTitle(t) {
     if (t.title) return t.title;

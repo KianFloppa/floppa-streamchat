@@ -80,3 +80,8 @@ a { color: var(--link); }
 }
 .toast { position: fixed; left: 50%; bottom: 70px; transform: translateX(-50%) translateY(20px); background: #262626; color: #fff; padding: 8px 14px; border-radius: 6px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: 90vw; }
 .toast.show { opacity: 1; transform: translateX(-50%); }
+.ctx-menu { position: fixed; z-index: 50; min-width: 150px; padding: 5px; background: #1b1b1b; border: 1px solid #3a3a3a; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.55); display: flex; flex-direction: column; }
+.ctx-menu button { border: 0; background: transparent; color: #e6e6e6; font: inherit; font-size: 14px; text-align: left; padding: 6px 12px; border-radius: 4px; cursor: pointer; }
+.ctx-menu button:hover, .ctx-menu button:focus-visible { background: #2c2c2c; outline: none; }
+.tab-edit { width: 160px; margin: 3px 4px; background: #0e0e0e; border: 1px solid var(--accent); color: #fff; border-radius: 3px; padding: 2px 6px; font: inherit; font-size: 13px; }
+.tab-edit:focus { outline: none; }
