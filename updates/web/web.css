@@ -49,7 +49,8 @@ a { color: var(--link); }
 .msg .tag { display: inline-block; font-size: 0.68em; font-weight: 700; padding: 0 3px; border-radius: 2px; margin-right: 4px; vertical-align: 0.12em; }
 .msg .badge { height: 1.15em; width: auto; vertical-align: -0.2em; margin-right: 3px; }
 .msg .blabel { display: inline-block; font-size: 0.68em; font-weight: 700; padding: 0 3px; border-radius: 2px; margin-right: 3px; vertical-align: 0.12em; color: #fff; }
-.msg .name { font-weight: 700; cursor: default; }
+.msg .name { font-weight: 700; cursor: pointer; }
+.msg .name:hover { text-decoration: underline; }
 .msg .emote { height: 1.9em; width: auto; vertical-align: middle; margin: -0.35em 0; }
 .msg .zw { margin-left: -0.3em; }
 .msg .sysline { display: block; color: #c8b8ff; font-size: 0.92em; }
@@ -86,3 +87,17 @@ a { color: var(--link); }
 .tab-edit { width: 160px; margin: 3px 4px; background: #0e0e0e; border: 1px solid var(--accent); color: #fff; border-radius: 3px; padding: 2px 6px; font: inherit; font-size: 13px; }
 .tab-edit:focus { outline: none; }
 .tab { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.usercard { position: fixed; z-index: 60; width: min(360px, calc(100vw - 16px)); max-height: min(520px, calc(100vh - 16px)); display: flex; flex-direction: column; background: #161616; border: 1px solid #3a3a3a; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.6); padding: 12px; gap: 8px; font-size: 14px; }
+.uc-head { display: flex; gap: 10px; align-items: flex-start; }
+.uc-avatar { width: 48px; height: 48px; border-radius: 50%; flex: none; }
+.uc-who { flex: 1; min-width: 0; }
+.uc-name { font-weight: 700; font-size: 17px; overflow-wrap: anywhere; }
+.uc-sub, .uc-info { color: var(--system); font-size: 12.5px; }
+.uc-close { border: 0; background: #2a2a2a; color: #ddd; border-radius: 5px; padding: 4px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.uc-close:hover, .uc-close:focus-visible { background: #3a3a3a; outline: none; }
+.uc-bio { color: #cfcfcf; font-size: 13px; overflow-wrap: anywhere; }
+.uc-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.uc-label { color: var(--system); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.uc-msgs { overflow-y: auto; min-height: 0; flex: 1; border-top: 1px solid #262626; padding-top: 4px; }
+.uc-msgs .msg { padding: 2px 0; }
+.uc-msgs .msg .name { cursor: default; text-decoration: none; }

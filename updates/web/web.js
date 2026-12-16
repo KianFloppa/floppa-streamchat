@@ -496,8 +496,10 @@
   var TAG = { tw: ["TW", "#9146ff", "#fff"], yt: ["YT", "#e51a1a", "#fff"], tt: ["TT", "#25f4ee", "#101010"] };
   function pad(n) { return (n < 10 ? "0" : "") + n; }
 
+  var rowMsg = new WeakMap(); // row -> message, for the usercard
   function drawMessage(m, multi) {
     var row = el("div", "msg");
+    rowMsg.set(row, m);
     if (m.notice) row.classList.add("notice");
     if (m.mention) row.classList.add("mention");
     if (m.first) row.classList.add("first");
@@ -555,6 +557,98 @@
     row.appendChild(body);
     return row;
   }
+
+  // ------------------------------------------------------------------ usercard (click a name, like the app)
+
+  function closeCard() { var c = $("usercard"); if (c) c.remove(); }
+  function fmtDate(iso) {
+    var d = new Date(iso);
+    return isNaN(d) ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  }
+  function openCard(m, x, y, form) {
+    closeMenu(); closeCard();
+    var c = el("div", "usercard");
+    c.id = "usercard";
+    c.setAttribute("role", "dialog");
+    c.setAttribute("aria-label", m.name);
+    var head = el("div", "uc-head");
+    var av = el("img", "uc-avatar");
+    av.alt = ""; av.hidden = true;
+    head.appendChild(av);
+    var who = el("div", "uc-who");
+    var nm = el("div", "uc-name", m.name);
+    nm.style.color = readable(m.color);
+    who.appendChild(nm);
+    if (m.user && m.user !== m.name.toLowerCase()) who.appendChild(el("div", "uc-sub", m.user));
+    var info = el("div", "uc-info");
+    who.appendChild(info);
+    head.appendChild(who);
+    var x0 = el("button", "uc-close", "Close");
+    x0.type = "button";
+    x0.addEventListener("click", closeCard);
+    head.appendChild(x0);
+    c.appendChild(head);
+    var bio = el("div", "uc-bio"); bio.hidden = true;
+    c.appendChild(bio);
+    // buttons
+    var row = el("div", "uc-actions");
+    function btn(text, fn) { var b = el("button", "btn small", text); b.type = "button"; b.addEventListener("click", fn); row.appendChild(b); }
+    var url = m.p === "tw" ? "https://www.twitch.tv/" + encodeURIComponent(m.user)
+      : m.p === "yt" && /^UC[\w-]{20,}$/.test(m.uid) ? "https://www.youtube.com/channel/" + m.uid
+      : m.p === "tt" && m.user ? "https://www.tiktok.com/@" + encodeURIComponent(m.user) : "";
+    if (url) btn("Open channel", function () { window.open(url, "_blank", "noopener,noreferrer"); });
+    btn("Copy name", function () {
+      (navigator.clipboard ? navigator.clipboard.writeText(m.name) : Promise.reject()).then(function () { toast("Copied " + m.name); }, function () { toast("Could not copy"); });
+    });
+    var input = form && !form.hidden && form.querySelector("input");
+    if (input && m.p === "tw") btn("Mention", function () {
+      input.value = (input.value ? input.value.replace(/\s*$/, " ") : "") + "@" + m.name + " ";
+      closeCard(); input.focus();
+    });
+    c.appendChild(row);
+    // this user's last messages in this chat
+    var mine = (buffers[m.key] || []).filter(function (o) { return o.name && (m.uid ? o.uid === m.uid : o.user === m.user); });
+    c.appendChild(el("div", "uc-label", mine.length ? "Messages here (" + mine.length + ")" : "No messages here yet"));
+    var list = el("div", "uc-msgs");
+    mine.slice(-30).forEach(function (o) { var r = drawMessage(o, false); if (o.deleted) r.classList.add("deleted"); list.appendChild(r); });
+    c.appendChild(list);
+    document.body.appendChild(c);
+    // place it next to the click, inside the window
+    var w = c.offsetWidth, h = c.offsetHeight;
+    c.style.left = Math.max(8, Math.min(x + 8, innerWidth - w - 8)) + "px";
+    c.style.top = Math.max(8, Math.min(y + 8, innerHeight - h - 8)) + "px";
+    list.scrollTop = list.scrollHeight;
+    x0.focus();
+    // Twitch profile from ivr.fi (public data, no login needed)
+    if (m.p === "tw" && /^[a-z0-9_]{1,25}$/.test(m.user)) {
+      getJson("https://api.ivr.fi/v2/twitch/user?login=" + m.user).then(function (d) {
+        var u = d && d[0];
+        if (!u || !$("usercard") || $("usercard") !== c) return;
+        if (safeImg(u.logo)) { av.src = u.logo; av.hidden = false; }
+        var lines = [];
+        if (u.createdAt) lines.push("Account made " + fmtDate(u.createdAt));
+        if (u.followers != null) lines.push(Number(u.followers).toLocaleString() + " followers");
+        if (u.banned) lines.push("Banned on Twitch");
+        info.textContent = lines.join("  |  ");
+        if (u.bio) { bio.textContent = u.bio; bio.hidden = false; }
+      });
+      var chan = m.key.slice(3);
+      if (/^[a-z0-9_]{1,25}$/.test(chan) && chan !== m.user) {
+        getJson("https://api.ivr.fi/v2/twitch/subage/" + m.user + "/" + chan).then(function (d) {
+          if (!d || $("usercard") !== c) return;
+          var extra = [];
+          if (d.followedAt) extra.push("Following since " + fmtDate(d.followedAt));
+          else if (d.followedAt === null) extra.push("Not following");
+          var cm = d.cumulative && d.cumulative.months;
+          if (d.meta && d.meta.tier) extra.push("Subscribed (Tier " + String(d.meta.tier).charAt(0) + ")" + (cm ? ", " + cm + " months" : ""));
+          else if (cm) extra.push("Was subscribed " + cm + " months");
+          if (extra.length) { var e2 = el("div", "uc-info", extra.join("  |  ")); who.appendChild(e2); }
+        });
+      }
+    }
+  }
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeCard(); });
+  document.addEventListener("pointerdown", function (e) { var c = $("usercard"); if (c && !c.contains(e.target) && !(e.target.closest && e.target.closest(".name"))) closeCard(); }, true);
 
   // ------------------------------------------------------------------ splits and tabs
 
@@ -621,6 +715,12 @@
     function atBottom() { return msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 40; }
     msgs.addEventListener("scroll", function () { stuck = atBottom(); more.hidden = stuck; });
     more.addEventListener("click", function () { msgs.scrollTop = msgs.scrollHeight; stuck = true; more.hidden = true; });
+    msgs.addEventListener("click", function (e) {
+      var nm = e.target.closest && e.target.closest(".name");
+      if (!nm) return;
+      var m = rowMsg.get(nm.parentNode);
+      if (m && m.name) openCard(m, e.clientX, e.clientY, form);
+    });
     function push(m, into) {
       var row = drawMessage(m, multi);
       if (m.deleted) row.classList.add("deleted");
