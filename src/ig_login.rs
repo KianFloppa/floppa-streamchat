@@ -1,0 +1,88 @@
+//! "Log in with Instagram" (docs/INSTAGRAM.md): the easy way to get the comments token, instead of making an own Meta
+//! app and pasting a token.
+//!
+//! The app makes a random `state`, opens Instagram's login in the browser for Floppa StreamChat's Meta app, and
+//! Instagram sends the browser to floppastreamchat.pages.dev/api/ig/callback. That function swaps the one-time code
+//! for a 60-day token with the app secret (which only it knows) and keeps it 10 minutes under the state. This module
+//! asks /api/ig/pickup every 2 seconds for up to 10 minutes and takes the token once. The token then lives in
+//! settings.json like a pasted one, and instagram.rs renews it as before.
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// Floppa StreamChat's Meta app (Instagram API with Instagram Login). Empty until the app exists: the button stays hidden.
+pub const APP_ID: &str = "";
+const REDIRECT: &str = "https://floppastreamchat.pages.dev/api/ig/callback";
+const PICKUP: &str = "https://floppastreamchat.pages.dev/api/ig/pickup";
+
+#[derive(Clone, Default)]
+pub enum Login {
+    #[default]
+    Idle,
+    /// the browser is open, waiting for the login there
+    Waiting,
+    /// done: the token (handed to the settings by the app once)
+    Done(String),
+    Failed(String),
+}
+
+pub fn available() -> bool {
+    !APP_ID.is_empty()
+}
+
+fn new_state() -> Option<String> {
+    let mut b = [0u8; 32];
+    getrandom::getrandom(&mut b).ok()?;
+    Some(b.iter().map(|x| format!("{x:02x}")).collect())
+}
+
+/// Opens the login in the browser and waits for the token in the background
+pub fn start(slot: Arc<Mutex<Login>>, ctx: egui::Context) {
+    let Some(state) = new_state() else {
+        *slot.lock().unwrap_or_else(|e| e.into_inner()) = Login::Failed("No random number from the system".into());
+        return;
+    };
+    let url = format!(
+        "https://www.instagram.com/oauth/authorize?client_id={APP_ID}&redirect_uri={}&response_type=code&scope=instagram_business_basic%2Cinstagram_business_manage_comments&state={state}",
+        urlencode(REDIRECT)
+    );
+    if let Err(e) = crate::platform::open_url(&url) {
+        *slot.lock().unwrap_or_else(|e| e.into_inner()) = Login::Failed(format!("Could not open the browser ({e})"));
+        return;
+    }
+    *slot.lock().unwrap_or_else(|e| e.into_inner()) = Login::Waiting;
+    std::thread::spawn(move || {
+        let until = Instant::now() + Duration::from_secs(600);
+        while Instant::now() < until {
+            std::thread::sleep(Duration::from_secs(2));
+            // the user pressed the button again or gave up: a newer login replaced this one
+            if !matches!(*slot.lock().unwrap_or_else(|e| e.into_inner()), Login::Waiting) {
+                return;
+            }
+            let Ok(mut r) = crate::net::agent().get(&format!("{PICKUP}?state={state}")).call() else { continue };
+            if r.status() != 200 {
+                continue;
+            }
+            let v: serde_json::Value = match r.body_mut().read_json() {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            if let Some(t) = v["token"].as_str().filter(|t| !t.is_empty()) {
+                *slot.lock().unwrap_or_else(|e| e.into_inner()) = Login::Done(t.to_string());
+                ctx.request_repaint();
+                return;
+            }
+        }
+        *slot.lock().unwrap_or_else(|e| e.into_inner()) = Login::Failed("The Instagram login took longer than 10 minutes. Try again.".into());
+        ctx.request_repaint();
+    });
+}
+
+fn urlencode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}

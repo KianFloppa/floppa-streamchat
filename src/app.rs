@@ -83,6 +83,8 @@ pub struct App {
     applied_euler_key: String,
     /// Instagram token the running Instagram reader uses; a token pasted by hand restarts it.
     applied_ig_token: String,
+    /// "Log in with Instagram" in the browser (ig_login.rs)
+    ig_login: std::sync::Arc<std::sync::Mutex<crate::ig_login::Login>>,
     overlay: crate::overlay::Overlay,
     overlay_error: Option<String>,
     scope_hint_shown: bool,
@@ -211,6 +213,7 @@ impl App {
             readers: HashMap::new(),
             applied_euler_key: settings.euler_api_key.clone(),
             applied_ig_token: settings.ig_token.clone(),
+            ig_login: Default::default(),
             overlay: crate::overlay::Overlay::default(),
             overlay_error: None,
             scope_hint_shown: false,
@@ -2386,6 +2389,36 @@ impl App {
             dot_line(ui, green, "Connected. Add your account as an Instagram chat (the + of a tab).");
         } else {
             dot_line(ui, THEME.system, "Not connected");
+        }
+        if crate::ig_login::available() {
+            // a finished browser login: take the token like a pasted one
+            let login = self.ig_login.lock().map(|l| l.clone()).unwrap_or_default();
+            if let crate::ig_login::Login::Done(t) = &login {
+                self.settings.ig_token = t.clone();
+                self.applied_ig_token = t.clone();
+                self.settings.ig_token_made = now_secs();
+                self.readers.retain(|s, _| s.platform != Platform::Instagram);
+                self.attention.retain(|s, _| s.platform != Platform::Instagram);
+                self.sync_sources();
+                self.mark_dirty();
+                if let Ok(mut l) = self.ig_login.lock() {
+                    *l = crate::ig_login::Login::Idle;
+                }
+            }
+            ui.horizontal(|ui| {
+                let waiting = matches!(login, crate::ig_login::Login::Waiting);
+                let label = if has_token { "Log in with Instagram again" } else { "Log in with Instagram" };
+                if ui.add_enabled(!waiting, egui::Button::new(label)).clicked() {
+                    crate::ig_login::start(self.ig_login.clone(), ui.ctx().clone());
+                }
+                if waiting {
+                    ui.spinner();
+                    ui.label(egui::RichText::new("Finish the login in your browser").size(11.5).color(THEME.system));
+                }
+            });
+            if let crate::ig_login::Login::Failed(e) = &login {
+                ui.label(egui::RichText::new(e).size(11.5).color(Color32::from_rgb(0xFF, 0x80, 0x80)));
+            }
         }
         egui::CollapsingHeader::new(if has_token { "Access token" } else { "Connect with an access token" })
             .id_salt("ig_token_box")

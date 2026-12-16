@@ -33,6 +33,7 @@ open = "5.4.5"
 # the "Paste" button next to the Euler Stream key (eframe already brings arboard for Ctrl+V)
 arboard = { version = "3.7", default-features = false }
 rustls-platform-verifier = "0.7.1"
+getrandom = "0.2" # the random state of "Log in with Instagram"
 ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier", "gzip", "json"] }
 
 # Android: Mozilla's root certificates built in (the platform verifier needs Java glue), links via an intent.

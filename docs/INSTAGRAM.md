@@ -1,5 +1,20 @@
 # Instagram Live in Floppa StreamChat
 
+## Log in with Instagram (prepared 2026-12-16, waiting for the Meta app)
+
+The easy way: one button in Settings, Instagram Live. Code: `src/ig_login.rs` (app) and `functions/api/ig/callback.js`,
+`functions/api/ig/pickup.js` (Cloudflare Pages Functions of floppastreamchat.pages.dev). To switch it on:
+
+1. Make Floppa StreamChat's Meta app (developers.facebook.com, use case "Manage messaging and content on Instagram",
+   Instagram API with Instagram Login), add the redirect URI `https://floppastreamchat.pages.dev/api/ig/callback`.
+2. Cloudflare Pages project `floppastreamchat`: KV namespace bound as `IG_LOGIN`, secrets `IG_APP_ID` and
+   `IG_APP_SECRET`.
+3. Put the app ID into `APP_ID` in src/ig_login.rs (the button shows only then) and release.
+4. Until Meta's App Review approves `instagram_business_basic` and `instagram_business_manage_comments`, only accounts
+   added as testers of the app can log in.
+
+The manual way below stays as the fallback.
+
 Instagram has no open live chat like Twitch or Kick. Floppa StreamChat reads the comments of **your own** Instagram
 Live through Instagram's official API, with a token from **your own** free Meta app. Nothing goes through a
 Floppa server: the app talks to `graph.instagram.com` directly, and the token stays on your PC
