@@ -127,7 +127,16 @@
   var twitch = (function () {
     var ws = null, joined = {}, wanted = {}, rooms = {}, emotes = { global: {} }, badges = { global: {} };
     var own = {}; // channel -> {color, badges, name} from USERSTATE (our own messages are not echoed by Twitch)
-    var backoff = 1000;
+    var backoff = 1000, mentionFor = "", mentionRe = null;
+    var seen = {}; // channel -> {ids: Set, order: []}: the recent-messages history after a reconnect repeats lines
+    function fresh(ch, id) {
+      if (!id) return true;
+      var s = seen[ch] = seen[ch] || { ids: new Set(), order: [] };
+      if (s.ids.has(id)) return false;
+      s.ids.add(id); s.order.push(id);
+      if (s.order.length > 1500) s.ids.delete(s.order.shift());
+      return true;
+    }
 
     function addEmote(map, name, url, zw) { if (name && safeImg(url)) map[name] = { u: url, z: !!zw }; }
     function seven(map, list) {
@@ -144,7 +153,7 @@
         });
       });
     }
-    getJson("https://api.ivr.fi/v2/twitch/badges/global").then(function (d) { loadBadges(badges.global, d); renderAll(); });
+    getJson("https://api.ivr.fi/v2/twitch/badges/global").then(function (d) { loadBadges(badges.global, d); fillBadges(); });
     getJson("https://api.betterttv.net/3/cached/emotes/global").then(function (d) {
       (d || []).forEach(function (e) { addEmote(emotes.global, e.code, "https://cdn.betterttv.net/emote/" + e.id + "/1x"); });
     });
@@ -159,7 +168,7 @@
     function loadChannel(ch, id) {
       var map = emotes[ch] = emotes[ch] || {};
       badges[ch] = badges[ch] || {};
-      getJson("https://api.ivr.fi/v2/twitch/badges/channel?login=" + encodeURIComponent(ch)).then(function (d) { loadBadges(badges[ch], d); renderAll(); });
+      getJson("https://api.ivr.fi/v2/twitch/badges/channel?login=" + encodeURIComponent(ch)).then(function (d) { loadBadges(badges[ch], d); fillBadges(); });
       getJson("https://api.betterttv.net/3/cached/users/twitch/" + id).then(function (d) {
         if (!d) return;
         (d.channelEmotes || []).concat(d.sharedEmotes || []).forEach(function (e) { addEmote(map, e.code, "https://cdn.betterttv.net/emote/" + e.id + "/1x"); });
@@ -233,7 +242,8 @@
       words(ch, cps.slice(at).join(""), parts);
       var name = t["display-name"] || nick || "";
       var mine = state.account && state.account.login;
-      var mention = !!mine && name.toLowerCase() !== mine && new RegExp("(^|\\W)@?" + mine + "(\\W|$)", "i").test(text);
+      if (mine && mentionFor !== mine) { mentionFor = mine; mentionRe = new RegExp("(^|\\W)@?" + mine + "(\\W|$)", "i"); }
+      var mention = !!mine && name.toLowerCase() !== mine && mentionRe.test(text);
       return {
         id: t.id || "", key: "tw:" + ch, p: "tw", uid: t["user-id"] || "", user: (t.login || nick || name).toLowerCase(), name: name,
         color: t.color || defaultColor(name), badges: badgeList(ch, t.badges), parts: parts, me: me, mention: mention,
@@ -255,10 +265,11 @@
       var hp = head.split(" ");
       var cmd = hp[0];
       var ch = (hp[1] || "").replace(/^#/, "");
-      if (cmd === "ROOMSTATE" && t["room-id"] && rooms[ch] !== t["room-id"]) {
-        rooms[ch] = t["room-id"];
-        loadChannel(ch, t["room-id"]);
-        emit("tw:" + ch, { status: "Connected", live: true });
+      if (cmd === "ROOMSTATE" && t["room-id"]) {
+        if (rooms[ch] !== t["room-id"]) { rooms[ch] = t["room-id"]; loadChannel(ch, t["room-id"]); }
+        if (!fromHistory) emit("tw:" + ch, { status: "Connected", live: true });
+      } else if ((cmd === "PRIVMSG" || cmd === "USERNOTICE") && !fresh(ch, t.id)) {
+        return;
       } else if (cmd === "PRIVMSG") {
         emit("tw:" + ch, build(ch, t, trailing, nick));
       } else if (cmd === "USERNOTICE") {
@@ -344,7 +355,7 @@
   var youtube = {};
   function youtubeWatch(target) {
     if (youtube[target]) return;
-    var key = "yt:" + target, alive = { on: true };
+    var key = "yt:" + target, alive = { on: true, stop: function () { alive.on = false; } };
     youtube[target] = alive;
     function status(s) { emit(key, { status: s }); }
     function text(runs) {
@@ -426,11 +437,13 @@
   function tiktokWatch(user) {
     if (tiktok[user]) return;
     var key = "tt:" + user;
-    tiktok[user] = true;
+    var live = { on: true, ws: null, stop: function () { live.on = false; if (live.ws) live.ws.close(); } };
+    tiktok[user] = live;
     function first(img) { var l = img && img.urlList; return l && l.length && safeImg(l[0]) ? l[0] : ""; }
     function connect() {
+      if (!live.on) return;
       if (!state.set.euler) { emit(key, { status: "Needs your Euler Stream key (Settings)" }); setTimeout(connect, 10000); return; }
-      var ws = new WebSocket("wss://ws.eulerstream.com?uniqueId=" + encodeURIComponent(user) + "&apiKey=" + encodeURIComponent(state.set.euler));
+      var ws = live.ws = new WebSocket("wss://ws.eulerstream.com?uniqueId=" + encodeURIComponent(user) + "&apiKey=" + encodeURIComponent(state.set.euler));
       ws.onopen = function () { emit(key, { status: "Connected", live: true }); };
       ws.onmessage = function (ev) {
         var d;
@@ -458,6 +471,7 @@
         });
       };
       ws.onclose = function (ev) {
+        if (!live.on) return;
         if (ev.code === 4401) { emit(key, { status: "Euler Stream refused the key (Settings)" }); setTimeout(connect, 30000); return; }
         emit(key, { status: ev.code === 4404 ? "Offline. Checking again every minute." : "Reconnecting..." });
         setTimeout(connect, ev.code === 4404 ? 60000 : 10000);
@@ -467,6 +481,17 @@
   }
 
   // ------------------------------------------------------------------ drawing
+
+  // badges that weren't loaded yet when their message was drawn
+  function fillBadges() {
+    document.querySelectorAll(".badge-wait").forEach(function (w) {
+      var f = twitch.badgeFor(w.dataset.bch, w.dataset.bkey);
+      if (!f || !safeImg(f.u)) return;
+      var img = el("img", "badge");
+      img.src = f.u; img.alt = ""; img.title = f.title || ""; img.loading = "lazy"; img.decoding = "async";
+      w.replaceWith(img);
+    });
+  }
 
   var TAG = { tw: ["TW", "#9146ff", "#fff"], yt: ["YT", "#e51a1a", "#fff"], tt: ["TT", "#25f4ee", "#101010"] };
   function pad(n) { return (n < 10 ? "0" : "") + n; }
@@ -492,7 +517,11 @@
     }
     if (state.set.badges) {
       (m.badges || []).forEach(function (b) {
-        if (b.key) { var f = twitch.badgeFor(b.ch, b.key); if (!f) return; b = f; }
+        if (b.key) {
+          var f = twitch.badgeFor(b.ch, b.key);
+          if (!f) { var w = el("span", "badge-wait"); w.hidden = true; w.dataset.bkey = b.key; w.dataset.bch = b.ch; row.appendChild(w); return; }
+          b = f;
+        }
         if (b.u && safeImg(b.u)) {
           var img = el("img", "badge");
           img.src = b.u; img.alt = ""; img.title = b.title || ""; img.loading = "lazy"; img.decoding = "async";
@@ -536,14 +565,17 @@
     return all;
   }
   function syncConnections() {
-    var tw = {};
+    var tw = {}, yt = {}, tt = {};
     state.tabs.forEach(function (t) {
       sourcesOf(t).forEach(function (s) {
+        bufferFor(s.p + ":" + s.name); // keeps the history and the unread marks of tabs that aren't open
         if (s.p === "tw") tw[s.name] = true;
-        else if (s.p === "yt") youtubeWatch(s.name);
-        else if (s.p === "tt") tiktokWatch(s.name);
+        else if (s.p === "yt") { yt[s.name] = true; youtubeWatch(s.name); }
+        else if (s.p === "tt") { tt[s.name] = true; tiktokWatch(s.name); }
       });
     });
+    Object.keys(youtube).forEach(function (n) { if (!yt[n]) { youtube[n].stop(); delete youtube[n]; delete lastStatus["yt:" + n]; } });
+    Object.keys(tiktok).forEach(function (n) { if (!tt[n]) { tiktok[n].stop(); delete tiktok[n]; delete lastStatus["tt:" + n]; } });
     twitch.want(Object.keys(tw));
   }
   function label(s) { return s.p === "tw" ? s.name : s.p === "yt" ? "YT " + s.name : "TT @" + s.name; }
@@ -561,20 +593,21 @@
         if (ev.clear) return;
         b.push(ev);
         if (b.length > MAX_LINES) b.splice(0, b.length - MAX_LINES);
-        if (key.indexOf("tw:") === 0 || key.indexOf("yt:") === 0 || key.indexOf("tt:") === 0) markTabs(key, ev);
+        if (state.tabs.length > 1) markTabs(key, ev);
       });
     }
     return buffers[key];
   }
   function markTabs(key, m) {
+    var changed = false;
     state.tabs.forEach(function (t, i) {
       if (i === state.selected) return;
       if (sourcesOf(t).some(function (s) { return s.p + ":" + s.name === key; })) {
-        t._unread = true;
-        if (m.mention) t._mention = true;
+        if (!t._unread) { t._unread = true; changed = true; }
+        if (m.mention && !t._mention) { t._mention = true; changed = true; }
       }
     });
-    renderTabs();
+    if (changed) renderTabs();
   }
 
   function mountSplit(tab, split, index) {
@@ -588,17 +621,30 @@
     function atBottom() { return msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 40; }
     msgs.addEventListener("scroll", function () { stuck = atBottom(); more.hidden = stuck; });
     more.addEventListener("click", function () { msgs.scrollTop = msgs.scrollHeight; stuck = true; more.hidden = true; });
-    function push(m) {
+    function push(m, into) {
       var row = drawMessage(m, multi);
       if (m.deleted) row.classList.add("deleted");
-      msgs.appendChild(row);
-      while (msgs.childElementCount > MAX_LINES) msgs.removeChild(msgs.firstElementChild);
+      (into || msgs).appendChild(row);
+    }
+    function trim() { while (msgs.childElementCount > MAX_LINES) msgs.removeChild(msgs.firstElementChild); }
+    var queue = [], frame = 0, gone = false;
+    function flush() {
+      frame = 0;
+      if (gone || !queue.length) return;
+      var follow = stuck || atBottom();
+      var frag = document.createDocumentFragment();
+      queue.splice(0).slice(-MAX_LINES).forEach(function (m) { push(m, frag); });
+      msgs.appendChild(frag);
+      trim();
+      if (follow) { msgs.scrollTop = msgs.scrollHeight; stuck = true; } else more.hidden = false;
     }
     // history of all sources, merged by time
     var hist = [];
     srcs.forEach(function (s) { hist = hist.concat(bufferFor(s.p + ":" + s.name)); });
     hist.sort(function (a, b) { return (a.time || 0) - (b.time || 0); });
-    hist.slice(-200).forEach(push);
+    var hfrag = document.createDocumentFragment();
+    hist.slice(-200).forEach(function (m) { push(m, hfrag); });
+    msgs.appendChild(hfrag);
     if (!srcs.length) {
       var empty = el("div", "empty");
       empty.appendChild(el("p", "", "Add a Twitch, YouTube or TikTok chat to this split."));
@@ -624,10 +670,9 @@
         if (ev.status != null) { showStatus(); return; }
         if (ev.del) { msgs.querySelectorAll(".msg").forEach(function (r) { if (r.dataset.id === ev.del) r.classList.add("deleted"); }); return; }
         if (ev.clearUser) { msgs.querySelectorAll(".msg").forEach(function (r) { if (r.dataset.uid === ev.clearUser) r.classList.add("deleted"); }); return; }
-        if (ev.clear) { msgs.appendChild(el("div", "msg sys", "Chat was cleared by a moderator")); return; }
-        var follow = stuck || atBottom();
-        push(ev);
-        if (follow) { msgs.scrollTop = msgs.scrollHeight; stuck = true; } else more.hidden = false;
+        if (ev.clear) { flush(); msgs.appendChild(el("div", "msg sys", "Chat was cleared by a moderator")); return; }
+        queue.push(ev);
+        if (!frame) frame = requestAnimationFrame(flush);
       });
     });
     // sending: Twitch channels of this split, when logged in
@@ -651,7 +696,7 @@
     });
     $("splits").appendChild(node);
     requestAnimationFrame(function () { msgs.scrollTop = msgs.scrollHeight; });
-    return function () { offs.forEach(function (f) { f(); }); };
+    return function () { gone = true; if (frame) cancelAnimationFrame(frame); offs.forEach(function (f) { f(); }); };
   }
 
   function renderTabs() {
