@@ -1,4 +1,5 @@
 //! A tiny obs-websocket 5 client: connect, log in (optional password), send one or more requests, close.
+//! `Session` is one open connection; `call_vendor` is the one-shot form.
 //!
 //! Used by the Instagram Live page: Floppa Studio's Aitum Stream Suite has the vendor request `set_output_target`
 //! (server + key of a stream output, `"start": true` starts it) and `stop_output`. Instagram gives a new key every
@@ -68,63 +69,72 @@ fn read_json(ws: &mut Ws) -> Result<Value, String> {
     }
 }
 
-/// Connects, logs in and runs `requests` (vendor name, request type, data) in order. Returns each vendor answer.
-/// Stops at the first request that fails and returns its error in plain words.
-pub fn call_vendor(address: &str, password: &str, requests: &[(&str, &str, Value)]) -> Result<Vec<Value>, String> {
-    let (host, port) = host_port(address)?;
-    let addr = (host.as_str(), port)
-        .to_socket_addrs()
-        .map_err(|e| e.to_string())?
-        .next()
-        .ok_or("The address could not be found")?;
-    let sock = TcpStream::connect_timeout(&addr, Duration::from_secs(3)).map_err(|_| {
-        "Floppa Studio isn't reachable. Start it, and turn on Tools > WebSocket Server Settings > Enable WebSocket server.".to_string()
-    })?;
-    sock.set_read_timeout(Some(Duration::from_secs(10))).ok();
-    sock.set_write_timeout(Some(Duration::from_secs(10))).ok();
-    let url = format!("ws://{host}:{port}/");
-    let req = tungstenite::http::Request::builder()
-        .uri(&url)
-        .header("Host", format!("{host}:{port}"))
-        .header("Connection", "Upgrade")
-        .header("Upgrade", "websocket")
-        .header("Sec-WebSocket-Version", "13")
-        .header("Sec-WebSocket-Key", tungstenite::handshake::client::generate_key())
-        .body(())
-        .map_err(|e| e.to_string())?;
-    // no Sec-WebSocket-Protocol: obs-websocket then talks JSON (its default)
-    let (mut ws, _) = tungstenite::client(req, sock).map_err(|e| e.to_string())?;
-    let send = |ws: &mut Ws, v: Value| ws.send(tungstenite::Message::Text(v.to_string().into())).map_err(|e| e.to_string());
+/// One logged-in connection to obs-websocket. `call_vendor` opens one for a single job; the Floppa Studio link
+/// (studio.rs) keeps one open and says hello on it every few seconds.
+pub struct Session {
+    ws: Ws,
+    next_id: u64,
+}
 
-    // Hello (op 0) -> Identify (op 1) -> Identified (op 2)
-    let hello = read_json(&mut ws)?;
-    if hello["op"] != 0 {
-        return Err("This isn't obs-websocket 5 (needs OBS 28 or newer, or Floppa Studio)".into());
-    }
-    let mut identify = json!({"rpcVersion": 1, "eventSubscriptions": 0});
-    if let Some(a) = hello["d"].get("authentication") {
-        if password.is_empty() {
-            return Err("Floppa Studio's WebSocket server has a password: enter it below".into());
+impl Session {
+    /// Connects and logs in (obs-websocket 5: Hello, Identify, Identified).
+    pub fn open(address: &str, password: &str) -> Result<Session, String> {
+        let (host, port) = host_port(address)?;
+        let addr = (host.as_str(), port)
+            .to_socket_addrs()
+            .map_err(|e| e.to_string())?
+            .next()
+            .ok_or("The address could not be found")?;
+        let sock = TcpStream::connect_timeout(&addr, Duration::from_secs(3)).map_err(|_| {
+            "Floppa Studio isn't reachable. Start it, and turn on Tools > WebSocket Server Settings > Enable WebSocket server.".to_string()
+        })?;
+        sock.set_read_timeout(Some(Duration::from_secs(10))).ok();
+        sock.set_write_timeout(Some(Duration::from_secs(10))).ok();
+        let url = format!("ws://{host}:{port}/");
+        let req = tungstenite::http::Request::builder()
+            .uri(&url)
+            .header("Host", format!("{host}:{port}"))
+            .header("Connection", "Upgrade")
+            .header("Upgrade", "websocket")
+            .header("Sec-WebSocket-Version", "13")
+            .header("Sec-WebSocket-Key", tungstenite::handshake::client::generate_key())
+            .body(())
+            .map_err(|e| e.to_string())?;
+        // no Sec-WebSocket-Protocol: obs-websocket then talks JSON (its default)
+        let (mut ws, _) = tungstenite::client(req, sock).map_err(|e| e.to_string())?;
+
+        // Hello (op 0) -> Identify (op 1) -> Identified (op 2)
+        let hello = read_json(&mut ws)?;
+        if hello["op"] != 0 {
+            return Err("This isn't obs-websocket 5 (needs OBS 28 or newer, or Floppa Studio)".into());
         }
-        identify["authentication"] =
-            json!(auth_string(password, a["salt"].as_str().unwrap_or(""), a["challenge"].as_str().unwrap_or("")));
-    }
-    send(&mut ws, json!({"op": 1, "d": identify}))?;
-    let identified = read_json(&mut ws)?;
-    if identified["op"] != 2 {
-        return Err("Floppa Studio didn't accept the login".into());
+        let mut identify = json!({"rpcVersion": 1, "eventSubscriptions": 0});
+        if let Some(a) = hello["d"].get("authentication") {
+            if password.is_empty() {
+                return Err("Floppa Studio's WebSocket server has a password: enter it below".into());
+            }
+            identify["authentication"] =
+                json!(auth_string(password, a["salt"].as_str().unwrap_or(""), a["challenge"].as_str().unwrap_or("")));
+        }
+        send(&mut ws, json!({"op": 1, "d": identify}))?;
+        let identified = read_json(&mut ws)?;
+        if identified["op"] != 2 {
+            return Err("Floppa Studio didn't accept the login".into());
+        }
+        Ok(Session { ws, next_id: 0 })
     }
 
-    let mut answers = Vec::new();
-    for (i, (vendor, kind, data)) in requests.iter().enumerate() {
-        let id = format!("floppa-{i}");
+    /// Runs one vendor request and returns the vendor's answer, or the error in plain words.
+    pub fn call(&mut self, vendor: &str, kind: &str, data: Value) -> Result<Value, String> {
+        let id = format!("floppa-{}", self.next_id);
+        self.next_id += 1;
         send(
-            &mut ws,
+            &mut self.ws,
             json!({"op": 6, "d": {"requestType": "CallVendorRequest", "requestId": id,
                 "requestData": {"vendorName": vendor, "requestType": kind, "requestData": data}}}),
         )?;
         let answer = loop {
-            let m = read_json(&mut ws)?;
+            let m = read_json(&mut self.ws)?;
             if m["op"] == 7 && m["d"]["requestId"] == id.as_str() {
                 break m;
             }
@@ -133,7 +143,7 @@ pub fn call_vendor(address: &str, password: &str, requests: &[(&str, &str, Value
         if status["result"] != true {
             let comment = status["comment"].as_str().unwrap_or("");
             return Err(if comment.contains("vendor") || status["code"] == 604 || status["code"] == 605 {
-                "Floppa Studio doesn't know this request: it needs Floppa Studio 0.3.0 or newer (with Aitum Stream Suite built in)".into()
+                UNKNOWN_REQUEST.into()
             } else {
                 format!("Floppa Studio said no: {comment}")
             });
@@ -142,9 +152,31 @@ pub fn call_vendor(address: &str, password: &str, requests: &[(&str, &str, Value
         if vendor_answer["success"] == false {
             return Err(vendor_answer["error"].as_str().unwrap_or("the request failed").to_string());
         }
-        answers.push(vendor_answer);
+        Ok(vendor_answer)
     }
-    let _ = ws.close(None);
+
+    pub fn close(mut self) {
+        let _ = self.ws.close(None);
+    }
+}
+
+/// What `Session::call` answers when the other side doesn't have the request (plain OBS, or an older Floppa Studio).
+pub const UNKNOWN_REQUEST: &str =
+    "Floppa Studio doesn't know this request: it needs Floppa Studio 0.3.0 or newer (with Aitum Stream Suite built in)";
+
+fn send(ws: &mut Ws, v: Value) -> Result<(), String> {
+    ws.send(tungstenite::Message::Text(v.to_string().into())).map_err(|e| e.to_string())
+}
+
+/// Connects, logs in and runs `requests` (vendor name, request type, data) in order. Returns each vendor answer.
+/// Stops at the first request that fails and returns its error in plain words.
+pub fn call_vendor(address: &str, password: &str, requests: &[(&str, &str, Value)]) -> Result<Vec<Value>, String> {
+    let mut session = Session::open(address, password)?;
+    let mut answers = Vec::new();
+    for (vendor, kind, data) in requests {
+        answers.push(session.call(vendor, kind, data.clone())?);
+    }
+    session.close();
     Ok(answers)
 }
 

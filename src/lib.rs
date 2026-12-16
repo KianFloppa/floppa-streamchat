@@ -18,6 +18,7 @@ mod settings;
 mod split;
 mod tray;
 mod store;
+mod studio;
 mod twitch;
 mod update;
 mod tiktok;

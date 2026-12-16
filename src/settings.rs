@@ -115,6 +115,10 @@ pub struct Settings {
     /// "auto" (DirectX/Vulkan through wgpu, OpenGL if that fails) or "opengl".
     pub renderer: String,
 
+    /// Floppa Studio on the same PC: connect by itself with its link file (no password to copy) and tell it that
+    /// StreamChat is connected. Does nothing without Floppa Studio. See studio.rs.
+    #[serde(default = "yes")]
+    pub studio_link: bool,
     // Instagram Live (Floppa Studio's vertical output, started through obs-websocket)
     #[serde(default = "ig_address")]
     pub ig_obs_address: String,
@@ -193,6 +197,7 @@ impl Default for Settings {
             overlay_badges: true,
             overlay_hide_bots: false,
             renderer: "auto".into(),
+            studio_link: true,
             ig_obs_address: ig_address(),
             ig_obs_password: String::new(),
             ig_output: ig_output(),

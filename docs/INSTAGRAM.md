@@ -41,9 +41,22 @@ Read-only: the app never comments, deletes or moderates on Instagram.
 ## Going live with Floppa Studio
 
 Settings, Instagram Live, **Every time**: paste the stream URL and the key from Live Producer and press **Go live**.
-StreamChat logs in to obs-websocket (`ws://127.0.0.1:4455`, password from Floppa Studio's Tools, WebSocket Server
-Settings), sets the server and key of the Aitum output named in the field (default `Instagram`) and starts it.
-**Stop** stops that output. The key changes with every broadcast, so it is not saved.
+StreamChat logs in to Floppa Studio's obs-websocket, sets the server and key of the multistream output named in the
+field (default `Instagram`) and starts it. **Stop** stops that output. The key changes with every broadcast, so it is
+not saved.
+
+**Connecting (same PC):** nothing to set up. While Floppa Studio's WebSocket server runs with a password, Floppa
+Studio keeps its address and password in `%APPDATA%\FloppaStudio\streamchat-link.json` (your own Windows user
+folder; the server only takes connections from this PC). StreamChat reads that file ("Connect to Floppa Studio on
+this PC by itself", on by default), so there is no password to copy, and it says hello every 5 seconds so Floppa
+Studio's bottom bar shows "StreamChat: connected". The Instagram Live page shows the state with a dot. Only an
+address on this PC (`ws://127.0.0.1` or `localhost`) is taken from the file.
+
+**Fallback:** with the option off, or when there is no link file, Go live uses the address
+(`ws://127.0.0.1:4455`) and password typed under "Address and password" (password from Floppa Studio's Tools,
+WebSocket Server Settings).
+
+The two apps stay separate: each one works fully without the other.
 
 ## When something is wrong
 

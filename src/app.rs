@@ -129,6 +129,8 @@ pub struct App {
     ig_url: String,
     ig_key: String,
     ig_state: Arc<std::sync::Mutex<IgState>>,
+    /// Floppa Studio on the same PC: connects by itself and says hello (studio.rs)
+    studio: Arc<crate::studio::Link>,
     toast: Option<(String, f64)>,
     update: Option<UpdateInfo>,
     updating: bool,
@@ -241,6 +243,10 @@ impl App {
             ig_url: String::new(),
             ig_key: String::new(),
             ig_state: Arc::new(std::sync::Mutex::new(IgState::default())),
+            studio: crate::studio::Link::new(
+                settings.studio_link,
+                crate::studio::Target { address: settings.ig_obs_address.clone(), password: settings.ig_obs_password.clone() },
+            ),
             toast: None,
             // FLOPPA_TEST_UPDATE=1 shows the update bar without a real update (for testing the layout)
             update: std::env::var_os("FLOPPA_TEST_UPDATE").map(|_| UpdateInfo {
@@ -291,6 +297,12 @@ impl App {
         app.update_highlights();
         app.sync_sources();
         crate::twitch::eventsub::start(app.store.clone(), app.es_channels.clone(), app.tx.clone(), app.ctx.clone());
+        // Floppa Studio on the same PC (separate app): leave our path for its "Open Floppa StreamChat", connect by itself
+        #[cfg(not(target_os = "android"))]
+        {
+            crate::studio::write_app_path();
+            crate::studio::start(app.studio.clone(), app.ctx.clone());
+        }
         if app.settings.first_start {
             app.open_dialog(DialogTarget::NewSplit(0));
             if let Some(d) = &mut app.dialog {
@@ -1494,6 +1506,17 @@ impl App {
         if ui.link("What the platforms don't allow (limitations)").clicked() {
             let _ = crate::platform::open_url("https://floppastreamchat.pages.dev/limitations/");
         }
+        #[cfg(not(target_os = "android"))]
+        if let Some(exe) = crate::studio::installed_exe() {
+            if ui.link("Open Floppa Studio").clicked() {
+                if let Err(e) = crate::studio::open_app(&exe) {
+                    let c = ui.ctx().clone();
+                    self.toast(&c, e);
+                }
+            }
+        } else if ui.link("Get Floppa Studio, the streaming app that works together with this one").clicked() {
+            let _ = crate::platform::open_url(crate::studio::SITE);
+        }
         if ui.link("Open log file").clicked() {
             let _ = crate::platform::open_url(crate::log::path());
         }
@@ -2255,24 +2278,80 @@ impl App {
                   stream key every time. This page puts the new key into Floppa Studio and starts the output in one click.");
         ui.add_space(8.0);
         ui.label(egui::RichText::new("Once").strong());
-        note(ui, "1. In Floppa Studio, add an output on the vertical canvas in the Aitum Stream Suite settings (the gear in its \
-                  toolbar): 720 x 1280, 30 fps, 2,250 to 6,000 Kbps. Give it the name below. Server and key can stay empty.");
-        note(ui, "2. In Floppa Studio, open Tools > WebSocket Server Settings, turn on Enable WebSocket server, and copy the \
-                  server password into the field below.");
+        note(ui, "1. In Floppa Studio, open Settings > Multistream > Output and add a stream output for Instagram. Give it the \
+                  name below. Server and key can stay empty. It gets its own 9:16 canvas and Instagram's stream settings by itself.");
+        note(ui, "2. Floppa Studio on this PC: nothing to do, the two apps connect by themselves. Only without that: in Floppa \
+                  Studio open Tools > WebSocket Server Settings, turn on Enable WebSocket server, and copy the server password \
+                  into the field below.");
         ui.add_space(4.0);
         let mut changed = false;
+        changed |= ui
+            .checkbox(&mut self.settings.studio_link, "Connect to Floppa Studio on this PC by itself")
+            .on_hover_text(
+                "Floppa Studio leaves its WebSocket address and password in a file in your Windows user folder while it runs. \
+                 With this on, Floppa StreamChat reads it, so there is no password to copy, and Floppa Studio shows \
+                 \"StreamChat: connected\" in its bottom bar. Both apps keep working on their own. Does nothing without Floppa Studio.",
+            )
+            .changed();
+        let state = self.studio.state();
+        {
+            use crate::studio::State;
+            let (color, text) = match state {
+                State::Linked => (Color32::from_rgb(0x60, 0xD0, 0x80), "Floppa Studio: connected by itself. No password needed."),
+                State::Manual => (Color32::from_rgb(0x60, 0xD0, 0x80), "Floppa Studio: connected with the address and password below."),
+                State::NotConnected => (Color32::from_rgb(0xF0, 0xC0, 0x40), "Floppa Studio: not connected right now. It keeps trying."),
+                State::Idle if !self.settings.studio_link => (THEME.system, "Floppa Studio: connecting by itself is off. Go live uses the address and password below."),
+                State::Idle => (THEME.system, "Floppa Studio: not running on this PC (or its WebSocket server is off)."),
+            };
+            ui.horizontal_wrapped(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(10.0, 14.0), Sense::hover());
+                ui.painter().circle_filled(r.center(), 4.0, color);
+                ui.label(egui::RichText::new(text).size(11.5).color(THEME.system));
+            });
+        }
+        #[cfg(not(target_os = "android"))]
+        ui.horizontal_wrapped(|ui| {
+            let exe = crate::studio::installed_exe();
+            if let Some(exe) = &exe {
+                if ui.button("Open Floppa Studio").clicked() {
+                    if let Err(e) = crate::studio::open_app(exe) {
+                        let c = ui.ctx().clone();
+                        self.toast(&c, e);
+                    }
+                }
+            }
+            let site = if exe.is_some() { "Floppa Studio website (opens your browser)" } else { "Get Floppa Studio (opens your browser)" };
+            if ui.button(site).clicked() {
+                let _ = crate::platform::open_url(crate::studio::SITE);
+            }
+        });
+        ui.add_space(4.0);
         egui::Grid::new("ig_grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
             ui.label("Output name");
             changed |= ui.text_edit_singleline(&mut self.settings.ig_output).changed();
             ui.end_row();
-            ui.label("WebSocket address");
-            changed |= ui.text_edit_singleline(&mut self.settings.ig_obs_address).changed();
-            ui.end_row();
-            ui.label("WebSocket password");
-            changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.ig_obs_password).password(true)).changed();
-            ui.end_row();
         });
+        // typed address and password: the fallback, folded away while the link does the job
+        let by_itself = state == crate::studio::State::Linked;
+        egui::CollapsingHeader::new(if by_itself { "Address and password (not needed)" } else { "Address and password" })
+            .id_salt("ig_manual")
+            .default_open(!by_itself)
+            .show(ui, |ui| {
+                egui::Grid::new("ig_grid_manual").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+                    ui.label("WebSocket address");
+                    changed |= ui.text_edit_singleline(&mut self.settings.ig_obs_address).changed();
+                    ui.end_row();
+                    ui.label("WebSocket password");
+                    changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.ig_obs_password).password(true)).changed();
+                    ui.end_row();
+                });
+            });
         if changed {
+            self.studio.on.store(self.settings.studio_link, std::sync::atomic::Ordering::Relaxed);
+            if let Ok(mut m) = self.studio.manual.lock() {
+                m.address = self.settings.ig_obs_address.clone();
+                m.password = self.settings.ig_obs_password.clone();
+            }
             self.mark_dirty();
         }
         ui.add_space(10.0);
@@ -2369,8 +2448,8 @@ impl App {
 
     /// Runs one Aitum request in Floppa Studio in the background and shows the result on the Instagram Live page.
     fn ig_run(&mut self, request: &'static str, data: serde_json::Value, ok_text: &'static str) {
-        let address = self.settings.ig_obs_address.clone();
-        let password = self.settings.ig_obs_password.clone();
+        let link_on = self.settings.studio_link;
+        let manual = crate::studio::Target { address: self.settings.ig_obs_address.clone(), password: self.settings.ig_obs_password.clone() };
         let state = self.ig_state.clone();
         let ctx = self.ctx.clone();
         if let Ok(mut s) = state.lock() {
@@ -2379,7 +2458,9 @@ impl App {
             s.ok = true;
         }
         std::thread::spawn(move || {
-            let r = crate::obsws::call_vendor(&address, &password, &[(crate::obsws::AITUM, request, data)]);
+            // Floppa Studio's own link file when it is there (no typed password needed), otherwise what was typed
+            let (t, _) = crate::studio::target(link_on, &manual);
+            let r = crate::obsws::call_vendor(&t.address, &t.password, &[(crate::obsws::AITUM, request, data)]);
             if let Ok(mut s) = state.lock() {
                 s.busy = false;
                 match r {

@@ -53,6 +53,7 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 - `%APPDATA%\FloppaStreamChat\settings.json`: tabs, channels, settings, Twitch login token
 - `%APPDATA%\FloppaStreamChat\log.txt`: log of starts, updates and errors (no chat content)
 - `%LOCALAPPDATA%\FloppaStreamChat\images\`: emote and badge cache (files older than 30 days are deleted)
+- `%LOCALAPPDATA%\FloppaStreamChat\app-path.txt`: where the app is, so Floppa Studio's "Open Floppa StreamChat" finds it (Windows)
 
 ## Changelog
 

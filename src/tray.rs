@@ -1,4 +1,4 @@
-//! Windows tray icon: click shows the window; menu with Show, Check for updates and Quit.
+//! Windows tray icon: click shows the window; menu with Show, Check for updates, Floppa Studio and Quit.
 //! The window is shown and hidden with its own handle (ShowWindow), which works while it's hidden
 //! (a hidden window gets no frames, so egui's own viewport commands would wait for the next one).
 
@@ -26,13 +26,27 @@ mod imp {
         let menu = Menu::new();
         let show = MenuItem::new("Show Floppa StreamChat", true, None);
         let check = MenuItem::new("Check for updates", true, None);
+        // Floppa Studio (a separate app): opens it when it is on this PC, otherwise its website
+        let studio = MenuItem::new(if crate::studio::installed_exe().is_some() { "Open Floppa Studio" } else { "Get Floppa Studio" }, true, None);
         let quit = MenuItem::new("Quit", true, None);
-        menu.append_items(&[&show, &check, &PredefinedMenuItem::separator(), &quit]).ok()?;
-        let (show_id, check_id, quit_id) = (show.id().clone(), check.id().clone(), quit.id().clone());
+        menu.append_items(&[&show, &check, &studio, &PredefinedMenuItem::separator(), &quit]).ok()?;
+        let (show_id, check_id, studio_id, quit_id) = (show.id().clone(), check.id().clone(), studio.id().clone(), quit.id().clone());
         let c = ctx.clone();
         MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
             if e.id == check_id {
                 CHECK.store(true, Ordering::Relaxed);
+            } else if e.id == studio_id {
+                // done right here: a window hidden in the tray gets no frames to do it in
+                match crate::studio::installed_exe() {
+                    Some(exe) => {
+                        if let Err(e) = crate::studio::open_app(&exe) {
+                            crate::log::log(e);
+                        }
+                    }
+                    None => {
+                        let _ = crate::platform::open_url(crate::studio::SITE);
+                    }
+                }
             } else if e.id == quit_id {
                 QUIT.store(true, Ordering::Relaxed);
             }
