@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.16",
+  "date": "2026-12-16",
+  "notes": "0.5.16: Instagram viewers and joins through the Chrome connector (no extra login)"
+ },
+ {
   "version": "0.5.15",
   "date": "2026-12-16",
   "notes": "0.5.15: Instagram viewers and joins from Instagram's own live page (Windows)"
