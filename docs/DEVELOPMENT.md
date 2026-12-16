@@ -85,7 +85,7 @@ Without `APK_KEYSTORE` (the key is on the owner's PC) `release.sh` builds Window
 
 Instagram comments (Kian chose both, 2026-12-16): (1) "Log in with Instagram" is built (0.5.12, docs/INSTAGRAM.md):
 Meta app 1966011194812478, Facebook Login for Business config 2150303895601162, Page token through graph.facebook.com
-(where live_media is documented). Kian connected @kianfloppa 2026-12-16 (business portfolio route); still to test: comments in a real live. (2) Still open: a fallback that reads the comments from instagram.com/<name>/live in a hidden
+(where live_media is documented). Kian connected @kianfloppa 2026-12-16 (business portfolio route); comments confirmed in a real live 2026-12-16 (13:07 connected, comment shown 13:08). (2) Still open: a fallback that reads the comments from instagram.com/<name>/live in a hidden
 WebView2 page like the TikTok page option (needs a second account: the broadcasting account can't watch its own live).
 
 Done and released: Twitch, YouTube, Kick, TikTok (Euler Stream key or the TikTok page on Windows) and Instagram Live chat; OBS overlay (same look as the app) and the web overlay maker; mod tools like the official Twitch chat; sub emotes of your account; full-quality badges and emotes on hover; activity feed window; Twitch style (optional: cheer images, gift bombs as one line, colored notices; only changes those special messages); square platform icons (default since 0.5.4, existing users switched once by `settings_rev`); tray icon; Check for updates on the About page; channel points window; your own channel marked in its split; limitations page.
