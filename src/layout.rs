@@ -264,7 +264,14 @@ impl Entry {
                     let bs = (row_h * 0.95).round().max(14.0);
                     let url: Arc<str> = Arc::from(p.icon_url());
                     let frames = images.peek(&url);
-                    simple(PieceKind::Badge { url, size: vec2(bs, bs), frames })
+                    let loading = frames.is_none();
+                    let mut b = simple(PieceKind::Badge { url, size: vec2(bs, bs), frames });
+                    // still downloading: draw it once it's there (without this, early messages never showed it)
+                    if loading {
+                        b.pending = true;
+                        pending = true;
+                    }
+                    b
                 } else {
                     let g = text(p.tag(), &FontId::new((style.font_size - 4.0).max(8.0), FontFamily::Name("bold".into())), p.tag_text());
                     simple(PieceKind::BoxLabel { galley: g, bg: p.color() })

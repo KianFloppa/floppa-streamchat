@@ -931,7 +931,7 @@ impl Split {
                     .id(id)
                     .hint_text(hint)
                     .char_limit(500)
-                    .desired_width(ui.available_width() - 62.0)
+                    .desired_width(ui.available_width() - 90.0)
                     .frame(egui::Frame::new().fill(Color32::from_rgb(0x22, 0x22, 0x22)).inner_margin(egui::Margin::symmetric(6, 4)).corner_radius(3));
                 let resp = ui.add(te);
                 if self.focus_input {
@@ -965,6 +965,24 @@ impl Split {
                 p.add(egui::Shape::line(pts, (1.4, col)));
                 if bresp.on_hover_text("Emotes (Ctrl+E)").clicked() {
                     actions.push(SplitAction::EmotePicker);
+                }
+                // Send button: an arrow drawn with shapes (no symbol characters); bright when there is text.
+                let (sr, sresp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+                let ready = !self.input.trim().is_empty();
+                let scol = if !ready {
+                    Color32::from_gray(90)
+                } else if sresp.hovered() {
+                    Color32::WHITE
+                } else {
+                    THEME.accent
+                };
+                let c = sr.center();
+                for half in [[vec2(-7.0, -7.0), vec2(8.0, 0.0), vec2(-3.5, 0.0)], [vec2(-7.0, 7.0), vec2(8.0, 0.0), vec2(-3.5, 0.0)]] {
+                    ui.painter().add(egui::Shape::convex_polygon(half.iter().map(|v| c + *v).collect(), scol, egui::Stroke::NONE));
+                }
+                if sresp.on_hover_text("Send (Enter)").clicked() && ready {
+                    send = true;
+                    self.focus_input = true;
                 }
                 let c = if len > 450 { Color32::from_rgb(0xE0, 0x60, 0x40) } else { THEME.system };
                 ui.label(egui::RichText::new(counter).size(11.0).color(c));

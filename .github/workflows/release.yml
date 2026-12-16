@@ -1,16 +1,15 @@
 # Release build in the cloud: Windows, Linux and Android build at the same time (with caches), then one job
 # writes version.json, the changelog and the website and pushes them; Cloudflare Pages deploys that push and
-# every installed app updates itself. Start it from the Actions tab or: gh workflow run release.yml -f notes="..."
-# The version is the one in Cargo.toml (bump it first). The Android key comes from the repo secrets
+# every installed app updates itself. It starts by itself when the file RELEASE (the release notes, one line) is
+# pushed, or from the Actions tab. The version is the one in Cargo.toml (bump it in the same push). The Android key comes from the repo secrets
 # APK_KEYSTORE_B64 (base64 of the .jks) and APK_KEYPASS; without them Android stays at its last APK.
 name: Release
 
 on:
+  push:
+    branches: [main]
+    paths: [RELEASE]
   workflow_dispatch:
-    inputs:
-      notes:
-        description: What changed, in plain language (shown in the app and on the site)
-        required: true
 
 permissions:
   contents: write
@@ -94,9 +93,8 @@ jobs:
         with: { path: built }
       - run: pip install pillow fonttools brotli >/dev/null
       - name: Put the files in place and write version.json, changelog and the site
-        env:
-          NOTES: ${{ github.event.inputs.notes }}
         run: |
+          NOTES=$(cat RELEASE)
           cp built/windows/FloppaStreamChat.exe updates/FloppaStreamChat.exe
           cp built/linux/FloppaStreamChat updates/FloppaStreamChat-linux-x86_64
           if [ -f built/android/FloppaStreamChat.apk ]; then cp built/android/FloppaStreamChat.apk updates/FloppaStreamChat.apk; export HAVE_APK=1; fi
@@ -106,8 +104,6 @@ jobs:
           git config user.name "Floppa StreamChat release"
           git config user.email "actions@users.noreply.github.com"
           git add -A updates
-          git commit -m "release $(grep -m1 '^version' Cargo.toml | cut -d'"' -f2): $NOTES" || exit 0
+          git commit -m "release $(grep -m1 '^version' Cargo.toml | cut -d'"' -f2): $(cat RELEASE)" || exit 0
           git pull --rebase
           git push
-        env:
-          NOTES: ${{ github.event.inputs.notes }}

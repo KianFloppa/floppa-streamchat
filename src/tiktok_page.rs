@@ -195,7 +195,16 @@ impl Pages {
             match v["t"].as_str().unwrap_or("") {
                 "tick" => {
                     let live = v["live"].as_bool().unwrap_or(false);
-                    let state = v["state"].as_str().unwrap_or(if live { "live" } else { "offline" }).to_string();
+                    let mut state = v["state"].as_str().unwrap_or(if live { "live" } else { "offline" }).to_string();
+                    // Right after each reload (every minute while offline) TikTok's page briefly looks like a
+                    // login / check page: only believe that if it is still so 12 seconds after loading,
+                    // otherwise the "not connected" note flashed up every minute.
+                    if (state == "check" || state == "login") && p.loaded.elapsed() < Duration::from_secs(12) && p.state != state {
+                        state = p.state.clone();
+                        if state.is_empty() {
+                            state = "offline".into();
+                        }
+                    }
                     let was_silent = p.silent_loads >= 2;
                     p.silent_loads = 0;
                     if was_silent && state != "check" && state != "login" {
