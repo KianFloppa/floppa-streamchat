@@ -24,3 +24,19 @@ Not possible in a browser: tray, TikTok page option (no key), local OBS overlay 
   (2026-12-16), so the test branch gets its own preview address and the live site is untouched.
 - The relays only call fixed YouTube / Kick addresses, never one from the request, and send nothing about the
   visitor. `crossSite()` refuses requests that browsers mark as coming from other websites.
+
+## Status (2026-12-16, branch `web`, hidden page /web/ with noindex)
+
+Step 1 is up on the preview https://web.floppastreamchat.pages.dev/web/ and was checked in Chrome:
+
+- Works: tabs and splits saved in the browser, Twitch chat (anonymous) with badges from ivr.fi, BTTV/FFZ/7TV emotes,
+  Twitch emotes, the last 100 messages from recent-messages, deleted and timed-out messages, YouTube chat through
+  `/api/relay/youtube`, status line per split, settings (font size, timestamps, badges, platform tags, Euler key).
+- YouTube: the relay's `/live` page gets "confirm you're not a bot" for the player data from Cloudflare, so `find`
+  reads `ytInitialData.currentVideoEndpoint` instead (fixed and tested with @LofiGirl).
+- Written, not tested yet: Twitch login (implicit grant, state check, validate, revoke on log out) and sending with
+  local echo; TikTok with an Euler key.
+- Not built yet: Kick (needs a Durable Object relay, the browser socket is refused), usercards, mod tools, Instagram,
+  highlights/sounds, emote picker, the link from the main site.
+- Files: `src/web/` (index.html, web.css, web.js), copied to `updates/web/` by `tools/build_site.py`; CSP for
+  `/web/*` in `updates/_headers`.
