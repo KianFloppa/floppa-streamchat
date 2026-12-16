@@ -16,6 +16,7 @@ mod net;
 mod platform;
 mod settings;
 mod split;
+mod toast;
 mod tray;
 mod store;
 mod studio;
