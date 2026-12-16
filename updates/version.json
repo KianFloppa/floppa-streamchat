@@ -1,15 +1,15 @@
 {
-  "version": "0.5.14",
-  "sha256": "da0f333909917ee43dc535b4dfeafa27d0e00cc5ee8ac1cd5199d54bec315aba",
+  "version": "0.5.15",
+  "sha256": "32d4a1d70488b5237b85311a49117dc2bf10a8ce734b52fa43f3ab871f49fd03",
   "file": "FloppaStreamChat.exe",
-  "notes": "0.5.14: TikTok offline re-check stays quiet, Instagram log lines",
+  "notes": "0.5.15: Instagram viewers and joins from Instagram's own live page (Windows)",
   "date": "2026-12-16",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "68fcab02753b8f90d7fb0266035a5d516f803d2f0ac1151b38088e21664f9cce"
+    "sha256": "5f43994c6c433da8e6731ec6d099318b74b2be77cba62b992ce089e8ca99372f"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "c63aafbe491adee8f548b12bb841ad1dc61313e957a0758bb50ec26eb17852c7"
+    "sha256": "788a8cd59ee8aa08032d4a4481b517367ea9bbf4977ed2b9369bc3abf4d77b2f"
   }
 }

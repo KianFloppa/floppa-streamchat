@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.15",
+  "date": "2026-12-16",
+  "notes": "0.5.15: Instagram viewers and joins from Instagram's own live page (Windows)"
+ },
+ {
   "version": "0.5.14",
   "date": "2026-12-16",
   "notes": "0.5.14: TikTok offline re-check stays quiet, Instagram log lines"
