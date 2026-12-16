@@ -57,6 +57,11 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.11 (2026-12-16)
+- Settings, Instagram Live is only about the comments now. Going live happens in Floppa Studio, where the Instagram output takes the stream key, once with a persistent key. So the page has no Go live, no WebSocket address and password, and no setup section any more.
+- Connecting the comments: one status line, then steps with buttons that open the right Meta pages (Create a Meta app, Open your apps) and the token field with Paste. The "Log in with Instagram" button follows once Floppa StreamChat's Meta app exists.
+- The switch "Connect to Floppa Studio on this PC by itself" moved to the About page.
+
 ### 0.5.10 (2026-12-16)
 - Settings, Instagram Live: short instead of a wall of text. On top what you do every time (Floppa Studio status, Stream URL and key with Paste, Go live and Stop), then one status line for the comments ("Connected" / "Not connected") with the token folded away, and the one-time setup (output name, connecting by itself, address and password) folded at the bottom.
 
