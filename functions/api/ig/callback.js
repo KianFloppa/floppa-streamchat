@@ -62,14 +62,14 @@ export async function onRequestGet({ request, env }) {
     } catch (_) {}
     let accounts = [];
     // 1) Pages with a linked Instagram account: their Page token doesn't expire
-    let pageCount = 0;
+    let pageCount = 0, pageErr = "";
     try {
       const pages = await get("/me/accounts", { fields: "name,access_token,instagram_business_account{id,username}", limit: "100", access_token: user });
       pageCount = (pages.data || []).length;
       accounts = (pages.data || [])
         .filter((p) => p.instagram_business_account && p.access_token)
         .map((p) => ({ token: p.access_token, ig_id: p.instagram_business_account.id, username: p.instagram_business_account.username || "" }));
-    } catch (_) {}
+    } catch (e) { pageErr = String(e.message || e); }
     // 2) Instagram accounts picked in the login itself (Facebook Login for Business keeps them on the login, not on a
     // Page): read with the user token, which carries the account id as "<id>|<token>" so the app knows what to read.
     let granted = [];
@@ -86,7 +86,7 @@ export async function onRequestGet({ request, env }) {
       }
     }
     if (!accounts.length) {
-      const seen = "Meta showed " + pageCount + " Facebook Page(s) and " + granted.length + " Instagram account(s) for this login.";
+      const seen = "Meta showed " + pageCount + " Facebook Page(s) and " + granted.length + " Instagram account(s) for this login" + (pageErr ? " (Pages: " + pageErr.replace(/[<>&"]/g, "") + ")" : "") + ".";
       return fail(env, state, "No Instagram account found", seen + " In the login, tick your Instagram account (and its Facebook Page if it has one). Try again in Floppa StreamChat.", 400);
     }
     await env.IG_LOGIN.put("s:" + state, JSON.stringify({ token: accounts[0].token, user_id: accounts[0].ig_id, username: accounts[0].username, accounts }), { expirationTtl: 600 });
