@@ -57,6 +57,10 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.23 (2026-12-16)
+- Channel points: the right-click menu of a redemption says "Redemption completed" or "Points refunded" once it was handled (here, in another app or on Twitch) instead of offering Complete and Refund again.
+- Tray icon library updated (tray-icon 0.28); its old Linux GTK part, which the Windows app never used, is gone from the project (GitHub's security warning about `glib`).
+
 ### 0.5.22 (2026-12-16)
 - Alerts for Floppa Studio carry the platform's icon too (with "Platform icons" on, the default), so the alert cards in Floppa Studio 0.7.5 show the Twitch / YouTube / TikTok icon instead of TW / YT / TT. The overlay server always hands out the five platform icons.
 

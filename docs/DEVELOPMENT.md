@@ -81,7 +81,7 @@ Without `APK_KEYSTORE` (the key is on the owner's PC) `release.sh` builds Window
 - Search engines (done 2026-12-12): Google Search Console verified with `updates/googlee3e2342532254b80.html` (written by the generator; never remove it) and `sitemap.xml` submitted; Bing Webmaster Tools verified with the `msvalidate.01` meta tag on the home page and `sitemap.xml` submitted; IndexNow pings changed pages on every push (`.github/workflows/indexnow.yml`).
 - Cloudflare Pages project `floppastreamchat` (created 2026-12-12 through the API, GitHub source `KianFloppa/floppa-streamchat`, branch `main`, output `updates`, Durable Object binding `PRESENCE` to the `kianfloppa-live` worker's namespace).
 
-## Status (2026-12-16, version 0.5.22)
+## Status (2026-12-16, version 0.5.23)
 
 Instagram comments (Kian chose both, 2026-12-16): (1) "Log in with Instagram" is built (0.5.12, docs/INSTAGRAM.md):
 Meta app 1966011194812478, Facebook Login for Business config 2150303895601162, Page token through graph.facebook.com
