@@ -805,6 +805,9 @@ def main():
     # The overlay page itself (what OBS loads): same files as the app's built-in overlay.
     for name in ("index.html", "overlay.css", "overlay.js"):
         write("overlay/chat/" + name, (ROOT / "src" / "overlay" / name).read_text())
+    # The browser version of the app (src/web/, docs/WEB.md): its own files, its own rules in _headers (/web/*).
+    for name in ("index.html", "web.css", "web.js"):
+        write("web/" + name, (ROOT / "src" / "web" / name).read_text())
     sitemap_and_more()
     print(f"site built: {len(PAGES)} pages, version {VER}")
 

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Floppa StreamChat Web</title>
+<meta name="description" content="Floppa StreamChat in your browser: Twitch, YouTube and TikTok chat in one window, with Twitch login. Nothing to install.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0e0e0e">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="stylesheet" href="web.css">
+</head>
+<body>
+<header class="bar">
+  <nav id="tabs" class="tabs" aria-label="Tabs"></nav>
+  <button type="button" id="new-tab" class="icon-btn" title="New tab" aria-label="New tab"><span class="plus"></span></button>
+  <span class="spacer"></span>
+  <a class="ver" href="/" title="Floppa StreamChat website">Web</a>
+  <button type="button" id="open-settings" class="icon-btn" title="Settings" aria-label="Settings"><span class="gear"></span></button>
+</header>
+<main id="splits" class="splits"></main>
+
+<dialog id="add-dialog" class="dlg">
+  <form method="dialog" id="add-form">
+    <h2>Add channels</h2>
+    <p class="note">Fill in any of the chats below. Everything you add is merged into one chat.</p>
+    <label>Twitch channel <input name="twitch" autocomplete="off" placeholder="e.g. kianfloppa"></label>
+    <label>YouTube channel or live video <input name="youtube" autocomplete="off" placeholder="e.g. @KianFloppa or a video link"></label>
+    <label>TikTok LIVE user <input name="tiktok" autocomplete="off" placeholder="e.g. @kianfloppa"></label>
+    <p class="note">Separate several channels with commas. YouTube and TikTok connect by themselves when the stream starts. TikTok needs your free Euler Stream key (Settings).</p>
+    <div class="row"><button type="submit" value="ok" class="btn">OK</button><button type="submit" value="cancel" class="btn ghost">Cancel</button></div>
+  </form>
+</dialog>
+
+<dialog id="settings-dialog" class="dlg wide">
+  <form method="dialog">
+    <h2>Settings</h2>
+    <h3>Twitch account</h3>
+    <div id="account-box"></div>
+    <p class="note">The login happens on Twitch's own page. The token Twitch gives back stays in this browser only; it never goes through our server. Log out removes it.</p>
+    <h3>Look</h3>
+    <label class="inline">Font size <input type="range" id="set-font" min="11" max="22" step="1"> <span id="set-font-val"></span></label>
+    <label class="check"><input type="checkbox" id="set-ts"> Timestamps</label>
+    <label class="check"><input type="checkbox" id="set-badges"> Badges</label>
+    <label class="check"><input type="checkbox" id="set-tags"> Platform tags (TW, YT, TT) in merged chats</label>
+    <h3>TikTok LIVE</h3>
+    <p class="note">TikTok has no public chat access. A free key from eulerstream.com reads TikTok LIVE chat; it is saved in this browser only.</p>
+    <label>Euler Stream key <input type="password" id="set-euler" autocomplete="off" spellcheck="false"></label>
+    <h3>About</h3>
+    <p class="note">Floppa StreamChat Web, the browser version of the free <a href="/download/">Floppa StreamChat app</a>. Kick, mod tools and more are coming here too; the app has them today. Settings and tabs are saved in this browser. <a href="/privacy/">Privacy</a></p>
+    <div class="row"><button type="submit" class="btn">Done</button></div>
+  </form>
+</dialog>
+
+<template id="split-tpl">
+  <section class="split">
+    <div class="split-head"><span class="split-title"></span><span class="split-status"></span>
+      <button type="button" class="icon-btn small split-add" title="Change channels" aria-label="Change channels"><span class="plus"></span></button>
+      <button type="button" class="icon-btn small split-close" title="Close split" aria-label="Close split"><span class="cross"></span></button></div>
+    <div class="msgs" tabindex="0"></div>
+    <button type="button" class="more" hidden>More messages below</button>
+    <form class="input" hidden><input type="text" maxlength="500" autocomplete="off" spellcheck="true" placeholder="Send a message"><button type="submit" class="btn small">Chat</button></form>
+  </section>
+</template>
+<script src="web.js"></script>
+</body>
+</html>
