@@ -36,7 +36,10 @@ Step 1 is up on the preview https://web.floppastreamchat.pages.dev/web/ and was 
   reads `ytInitialData.currentVideoEndpoint` instead (fixed and tested with @LofiGirl).
 - Written, not tested yet: Twitch login (implicit grant, state check, validate, revoke on log out) and sending with
   local echo; TikTok with an Euler key.
-- Not built yet: Kick (needs a Durable Object relay, the browser socket is refused), usercards, mod tools, Instagram,
+- Usercards (2026-12-16, tested in Chrome on xqc): click a name: avatar, account age, followers and bio (ivr.fi
+  user), following since and sub tier/months (ivr.fi subage), the user's messages in this chat, Open channel, Copy
+  name, Mention (when logged in). One-word Twitch messages without ':' are parsed now.
+- Not built yet: Kick (needs a Durable Object relay, the browser socket is refused), mod tools, Instagram,
   highlights/sounds, emote picker, the link from the main site.
 - Files: `src/web/` (index.html, web.css, web.js), copied to `updates/web/` by `tools/build_site.py`; CSP for
   `/web/*` in `updates/_headers`.

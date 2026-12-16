@@ -265,6 +265,8 @@
       var head = ci >= 0 ? rest.slice(0, ci) : rest;
       var trailing = ci >= 0 ? rest.slice(ci + 2) : "";
       var hp = head.split(" ");
+      // a one-word message may come without ":" ("PRIVMSG #chan !hint"): the last parameter is the text
+      if (ci < 0 && hp.length > 2) { trailing = hp.slice(2).join(" "); hp = hp.slice(0, 2); }
       var cmd = hp[0];
       var ch = (hp[1] || "").replace(/^#/, "");
       if (cmd === "ROOMSTATE" && t["room-id"]) {
@@ -630,9 +632,10 @@
   }
   function pad(n) { return (n < 10 ? "0" : "") + n; }
 
+  var rowMsg = new WeakMap(); // row -> message, for the usercard
   function drawMessage(m, multi) {
     var row = el("div", "msg");
-    row._m = m;
+    rowMsg.set(row, m);
     if (m.notice) row.classList.add("notice");
     if (m.mention || highlighted(m)) row.classList.add("mention");
     if (m.first) row.classList.add("first");
@@ -687,6 +690,122 @@
     row.appendChild(body);
     return row;
   }
+
+  // ------------------------------------------------------------------ usercard (click a name, like the app)
+
+  function closeCard() { var c = $("usercard"); if (c) c.remove(); }
+  function fmtDate(iso) {
+    var d = new Date(iso);
+    return isNaN(d) ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  }
+  function openCard(m, x, y, form) {
+    closeMenu(); closeCard();
+    var c = el("div", "usercard");
+    c.id = "usercard";
+    c.setAttribute("role", "dialog");
+    c.setAttribute("aria-label", m.name);
+    var head = el("div", "uc-head");
+    var av = el("img", "uc-avatar");
+    av.alt = ""; av.hidden = true;
+    head.appendChild(av);
+    var who = el("div", "uc-who");
+    var nm = el("div", "uc-name", m.name);
+    nm.style.color = readable(m.color);
+    who.appendChild(nm);
+    if (m.user && m.user !== m.name.toLowerCase()) who.appendChild(el("div", "uc-sub", m.user));
+    var info = el("div", "uc-info");
+    who.appendChild(info);
+    head.appendChild(who);
+    var x0 = el("button", "uc-close", "Close");
+    x0.type = "button";
+    x0.addEventListener("click", closeCard);
+    head.appendChild(x0);
+    c.appendChild(head);
+    var bio = el("div", "uc-bio"); bio.hidden = true;
+    c.appendChild(bio);
+    // buttons
+    var row = el("div", "uc-actions");
+    function btn(text, fn) { var b = el("button", "btn small", text); b.type = "button"; b.addEventListener("click", fn); row.appendChild(b); }
+    var url = m.p === "tw" ? "https://www.twitch.tv/" + encodeURIComponent(m.user)
+      : m.p === "yt" && /^UC[\w-]{20,}$/.test(m.uid) ? "https://www.youtube.com/channel/" + m.uid
+      : m.p === "kk" && m.user ? "https://kick.com/" + encodeURIComponent(m.user)
+      : m.p === "tt" && m.user ? "https://www.tiktok.com/@" + encodeURIComponent(m.user) : "";
+    if (url) btn("Open channel", function () { window.open(url, "_blank", "noopener,noreferrer"); });
+    btn("Copy name", function () {
+      (navigator.clipboard ? navigator.clipboard.writeText(m.name) : Promise.reject()).then(function () { toast("Copied " + m.name); }, function () { toast("Could not copy"); });
+    });
+    var input = form && !form.hidden && form.querySelector("input");
+    if (input && m.p === "tw") btn("Mention", function () {
+      input.value = (input.value ? input.value.replace(/\s*$/, " ") : "") + "@" + m.name + " ";
+      closeCard(); input.focus();
+    });
+    c.appendChild(row);
+    // mod tools: Twitch, logged in, and you moderate this channel (the app's usercard has the same)
+    var ch = (m.key || "").slice(3);
+    if (m.p === "tw" && state.account && twitch.isMod(ch) && m.uid && m.uid !== state.account.id) {
+      var room = twitch.roomId(ch), me = state.account.id, who2 = m.name || m.user;
+      c.appendChild(el("div", "uc-label", "Moderation"));
+      var mod = el("div", "uc-actions");
+      var mb = function (text, fn) { var b = el("button", "btn small mod", text); b.type = "button"; b.addEventListener("click", fn); mod.appendChild(b); };
+      if (m.id) mb("Delete message", function () {
+        helix("DELETE", "/moderation/chat?broadcaster_id=" + room + "&moderator_id=" + me + "&message_id=" + encodeURIComponent(m.id)).then(function (r) { modResult(r, "Message deleted"); });
+      });
+      [[60, "1 min"], [600, "10 min"], [3600, "1 hour"]].forEach(function (t) {
+        mb("Timeout " + t[1], function () {
+          helix("POST", "/moderation/bans?broadcaster_id=" + room + "&moderator_id=" + me, { data: { user_id: m.uid, duration: t[0] } }).then(function (r) { modResult(r, who2 + " timed out for " + t[1]); });
+        });
+      });
+      mb("Ban", function () {
+        helix("POST", "/moderation/bans?broadcaster_id=" + room + "&moderator_id=" + me, { data: { user_id: m.uid } }).then(function (r) { modResult(r, who2 + " banned"); });
+      });
+      mb("Unban", function () {
+        helix("DELETE", "/moderation/bans?broadcaster_id=" + room + "&moderator_id=" + me + "&user_id=" + m.uid).then(function (r) { modResult(r, who2 + " unbanned"); });
+      });
+      c.appendChild(mod);
+    }
+    // this user's last messages in this chat
+    var mine = (buffers[m.key] || []).filter(function (o) { return o.name && (m.uid ? o.uid === m.uid : o.user === m.user); });
+    c.appendChild(el("div", "uc-label", mine.length ? "Messages here (" + mine.length + ")" : "No messages here yet"));
+    var list = el("div", "uc-msgs");
+    mine.slice(-30).forEach(function (o) { var r = drawMessage(o, false); if (o.deleted) r.classList.add("deleted"); list.appendChild(r); });
+    c.appendChild(list);
+    document.body.appendChild(c);
+    // place it next to the click, inside the window
+    var w = c.offsetWidth, h = c.offsetHeight;
+    c.style.left = Math.max(8, Math.min(x + 8, innerWidth - w - 8)) + "px";
+    c.style.top = Math.max(8, Math.min(y + 8, innerHeight - h - 8)) + "px";
+    list.scrollTop = list.scrollHeight;
+    x0.focus();
+    // Twitch profile from ivr.fi (public data, no login needed)
+    if (m.p === "tw" && /^[a-z0-9_]{1,25}$/.test(m.user)) {
+      getJson("https://api.ivr.fi/v2/twitch/user?login=" + m.user).then(function (d) {
+        var u = d && d[0];
+        if (!u || !$("usercard") || $("usercard") !== c) return;
+        if (safeImg(u.logo)) { av.src = u.logo; av.hidden = false; }
+        var lines = [];
+        if (u.createdAt) lines.push("Account made " + fmtDate(u.createdAt));
+        if (u.followers != null) lines.push(Number(u.followers).toLocaleString() + " followers");
+        if (u.banned) lines.push("Banned on Twitch");
+        info.textContent = lines.join("  |  ");
+        if (u.bio) { bio.textContent = u.bio; bio.hidden = false; }
+      });
+      var chan = m.key.slice(3);
+      if (/^[a-z0-9_]{1,25}$/.test(chan) && chan !== m.user) {
+        getJson("https://api.ivr.fi/v2/twitch/subage/" + m.user + "/" + chan).then(function (d) {
+          if (!d || $("usercard") !== c) return;
+          var extra = [];
+          if (d.followedAt) extra.push("Following since " + fmtDate(d.followedAt));
+          else if (d.followedAt === null) extra.push("Not following");
+          var cm = d.cumulative && d.cumulative.months;
+          if (d.meta && d.meta.tier) extra.push("Subscribed (Tier " + String(d.meta.tier).charAt(0) + ")" + (cm ? ", " + cm + " months" : ""));
+          else if (cm) extra.push("Was subscribed " + cm + " months");
+          if (extra.length) { var e2 = el("div", "uc-info", extra.join("  |  ")); who.appendChild(e2); }
+        });
+      }
+    }
+  }
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeCard(); });
+  document.addEventListener("pointerdown", function (e) { var c = $("usercard"); if (c && !c.contains(e.target) && !(e.target.closest && e.target.closest(".name"))) closeCard(); }, true);
 
   // ------------------------------------------------------------------ splits and tabs
 
@@ -782,15 +901,16 @@
     msgs.addEventListener("scroll", function () { stuck = atBottom(); more.hidden = stuck; });
     more.addEventListener("click", function () { msgs.scrollTop = msgs.scrollHeight; stuck = true; more.hidden = true; });
     msgs.addEventListener("click", function (e) {
-      var n = e.target.closest && e.target.closest(".name");
-      if (!n) return;
-      var row = n.closest(".msg");
-      if (row && row._m) openCard(row._m, srcs);
+      var nm = e.target.closest && e.target.closest(".name");
+      if (!nm) return;
+      var m = rowMsg.get(nm.parentNode);
+      if (m && m.name) openCard(m, e.clientX, e.clientY, form);
     });
+    // Enter on a focused name opens the card too (names are focusable)
     msgs.addEventListener("keydown", function (e) {
       if (e.key !== "Enter" || !e.target.classList || !e.target.classList.contains("name")) return;
-      var row = e.target.closest(".msg");
-      if (row && row._m) openCard(row._m, srcs);
+      var m = rowMsg.get(e.target.parentNode), r = e.target.getBoundingClientRect();
+      if (m && m.name) openCard(m, r.left, r.bottom, form);
     });
     function push(m, into) {
       var row = drawMessage(m, multi);
@@ -964,7 +1084,7 @@
     renderTabs();
   }
 
-  // ------------------------------------------------------------------ user card and mod tools
+  // ------------------------------------------------------------------ mod tools (Twitch Helix, from the usercard)
 
   function helix(method, path, body) {
     if (!state.account) return Promise.resolve({ ok: false, status: 401 });
@@ -979,91 +1099,6 @@
     if (r.status === 401 || r.status === 403) toast("Twitch said no: log out and in again (Settings) so the login has the mod permissions, and check that you are a moderator here.");
     else toast("Twitch didn't take it (" + (r.status || "no answer") + ")");
   }
-  function openCard(m, srcs) {
-    var d = $("card-dialog"), box = $("card-body");
-    box.textContent = "";
-    var head = el("div", "card-head");
-    var avatar = el("img", "card-avatar");
-    avatar.alt = "";
-    avatar.hidden = true;
-    head.appendChild(avatar);
-    var who = el("div", "card-who");
-    var nm = el("div", "card-name", m.name || m.user);
-    nm.style.color = readable(m.color);
-    who.appendChild(nm);
-    var meta = el("div", "card-meta", TAG[m.p] ? TAG[m.p][0] === "TW" ? "Twitch" : TAG[m.p][0] === "YT" ? "YouTube" : TAG[m.p][0] === "KK" ? "Kick" : "TikTok" : "");
-    who.appendChild(meta);
-    head.appendChild(who);
-    box.appendChild(head);
-    var ch = (m.key || "").slice(3);
-    // Twitch: profile without login (ivr.fi)
-    if (m.p === "tw" && m.user) {
-      getJson("https://api.ivr.fi/v2/twitch/user?login=" + encodeURIComponent(m.user)).then(function (a) {
-        var u = a && a[0];
-        if (!u) return;
-        if (safeImg(u.logo)) { avatar.src = u.logo; avatar.hidden = false; }
-        var bits = [];
-        if (u.createdAt) bits.push("Account from " + new Date(u.createdAt).toLocaleDateString());
-        if (u.followers != null) bits.push(u.followers + " followers");
-        if (u.banned) bits.push("banned on Twitch");
-        meta.textContent = "Twitch" + (bits.length ? ". " + bits.join(", ") : "");
-        if (u.bio) box.insertBefore(el("p", "card-bio", u.bio), box.children[1] || null);
-      });
-    }
-    // links to the profile
-    var link = m.p === "tw" ? "https://www.twitch.tv/" + m.user : m.p === "kk" ? "https://kick.com/" + m.user : m.p === "tt" ? "https://www.tiktok.com/@" + m.user : m.uid ? "https://www.youtube.com/channel/" + m.uid : "";
-    var actions = el("div", "card-actions");
-    if (link && /^https:\/\//.test(link)) {
-      var a = el("a", "btn ghost small", "Profile");
-      a.href = link; a.target = "_blank"; a.rel = "noopener noreferrer";
-      actions.appendChild(a);
-    }
-    var mention = el("button", "btn ghost small", "Mention");
-    mention.type = "button";
-    mention.addEventListener("click", function () {
-      d.close();
-      var inp = document.querySelector(".split .input:not([hidden]) input");
-      if (inp) { inp.value = (inp.value ? inp.value + " " : "") + "@" + (m.name || m.user) + " "; inp.focus(); }
-    });
-    actions.appendChild(mention);
-    box.appendChild(actions);
-    // mod tools (Twitch, when you moderate this channel)
-    if (m.p === "tw" && state.account && twitch.isMod(ch) && m.uid && m.uid !== state.account.id) {
-      var room = twitch.roomId(ch), me = state.account.id;
-      var mod = el("div", "card-actions");
-      var btn = function (text, fn) { var b = el("button", "btn small mod", text); b.type = "button"; b.addEventListener("click", fn); mod.appendChild(b); };
-      if (m.id) btn("Delete message", function () {
-        helix("DELETE", "/moderation/chat?broadcaster_id=" + room + "&moderator_id=" + me + "&message_id=" + encodeURIComponent(m.id)).then(function (r) { modResult(r, "Message deleted"); });
-      });
-      [[60, "1 min"], [600, "10 min"], [3600, "1 hour"]].forEach(function (t) {
-        btn("Timeout " + t[1], function () {
-          helix("POST", "/moderation/bans?broadcaster_id=" + room + "&moderator_id=" + me, { data: { user_id: m.uid, duration: t[0] } }).then(function (r) { modResult(r, (m.name || m.user) + " timed out for " + t[1]); });
-        });
-      });
-      btn("Ban", function () {
-        helix("POST", "/moderation/bans?broadcaster_id=" + room + "&moderator_id=" + me, { data: { user_id: m.uid } }).then(function (r) { modResult(r, (m.name || m.user) + " banned"); });
-      });
-      btn("Unban", function () {
-        helix("DELETE", "/moderation/bans?broadcaster_id=" + room + "&moderator_id=" + me + "&user_id=" + m.uid).then(function (r) { modResult(r, (m.name || m.user) + " unbanned"); });
-      });
-      box.appendChild(el("h3", "", "Moderation"));
-      box.appendChild(mod);
-    }
-    // their recent messages in these chats
-    var mine = [];
-    (srcs || []).forEach(function (s) {
-      bufferFor(s.p + ":" + s.name).forEach(function (x) { if (x.p === m.p && ((m.uid && x.uid === m.uid) || (!m.uid && x.user === m.user))) mine.push(x); });
-    });
-    mine.sort(function (a, b) { return (a.time || 0) - (b.time || 0); });
-    box.appendChild(el("h3", "", "Recent messages here (" + mine.length + ")"));
-    var list = el("div", "card-msgs");
-    mine.slice(-30).forEach(function (x) { var r = drawMessage(x, false); if (x.deleted) r.classList.add("deleted"); list.appendChild(r); });
-    if (!mine.length) list.appendChild(el("p", "note", "None since this page opened."));
-    box.appendChild(list);
-    d.showModal();
-    list.scrollTop = list.scrollHeight;
-  }
-
   // ------------------------------------------------------------------ emote picker
 
   var userEmotes = null; // your Twitch emotes (subs, follower emotes), loaded once with the login
