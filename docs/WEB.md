@@ -1,0 +1,26 @@
+# Floppa StreamChat in the browser (work in progress, branch `web`)
+
+Owner's decision (2026-12-16): a real web app (normal page with the app's look, reusing the overlay's chat drawing),
+not the Rust app as WebAssembly. YouTube and Kick are included when the relay works.
+
+## Tested 2026-12-16 (preview of branch `web`, Cloudflare Pages)
+
+| What | Result |
+|---|---|
+| Twitch chat (IRC over WebSocket), BTTV/FFZ/7TV, recent-messages | works straight from the browser (the overlay already does it) |
+| Twitch login | implicit grant (`response_type=token`) back to the web page; token only in the browser. Needs the web address as a second OAuth Redirect URL in the Twitch app (client id `mlrc7ldr84h49lmanwnjdutqdeb5zr`, dev.twitch.tv console): the owner adds it |
+| YouTube | `functions/api/relay/youtube.js` from Cloudflare works: `?find=@LofiGirl` found the live, `?open=` gave key, client version, continuation and 49 chat actions, POST poll works |
+| Kick channel info + chat login | `functions/api/relay/kick.js` works from Cloudflare (channel, chatroom id, sub badges, anonymous token, socket address) |
+| Kick chat socket from the browser | refused (close 1006): Kick checks the Origin. Next: a Durable Object per chatroom holds one socket to Kick (Origin kick.com) and fans the messages out to every web viewer of that channel. Durable Objects get a fresh CPU budget per incoming message, so this fits the free plan; the account already runs one (kianfloppa-live) |
+| TikTok (Euler key), Instagram (own token) | straight from the browser, like the overlay / app |
+
+Not possible in a browser: tray, TikTok page option (no key), local OBS overlay (the web overlay maker covers it).
+
+## Notes
+
+- The site's CSP (`updates/_headers`) only allows a few `connect-src` hosts: the web app's path needs its own list
+  (Twitch IRC and API, Euler Stream, emote services, own relays).
+- Cloudflare Pages project `floppastreamchat`: branch previews were off; set to "custom" with only branch `web`
+  (2026-12-16), so the test branch gets its own preview address and the live site is untouched.
+- The relays only call fixed YouTube / Kick addresses, never one from the request, and send nothing about the
+  visitor. `crossSite()` refuses requests that browsers mark as coming from other websites.
