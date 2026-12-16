@@ -2383,12 +2383,12 @@ impl App {
         let heard = self.ig_connector_heard.map(|t| t.elapsed().as_secs());
         ui.label(
             egui::RichText::new(match heard {
-                Some(s) if s < 30 => "Chrome connector: working".to_string(),
+                Some(s) if s < 45 => "Chrome connector: working".to_string(),
                 Some(s) => format!("Chrome connector: last heard {} min ago (it sends while your live is open in Chrome)", s / 60),
                 None => "Chrome connector: not heard yet. It sends while your live (Live Producer) is open in Chrome.".to_string(),
             })
             .size(12.0)
-            .color(if heard.is_some_and(|s| s < 30) { Color32::from_rgb(0x3C, 0xC8, 0x6E) } else { THEME.system }),
+            .color(if heard.is_some_and(|s| s < 45) { Color32::from_rgb(0x3C, 0xC8, 0x6E) } else { THEME.system }),
         );
         ui.label(
             egui::RichText::new("Meta's API only gives the comments. The free Floppa StreamChat Connector for Chrome reads the viewer count, who joined and the comments from your live in your own Chrome (where you are logged in already) and sends them to this app on your PC. No extra login.")
