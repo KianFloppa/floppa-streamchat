@@ -155,6 +155,10 @@ pub struct App {
     hwnd: Option<isize>,
     frames_drawn: u64,
     last_visible_check: f64,
+    /// Windows: the place the window must end up at start, and until when (app time) it is set again if something
+    /// (winit's resize after a monitor scaling change) moves it. Nothing is saved meanwhile.
+    #[cfg(windows)]
+    start_rect: Option<([i32; 4], f64)>,
 }
 
 struct Picker {
@@ -277,6 +281,8 @@ impl App {
             hwnd: None,
             frames_drawn: 0,
             last_visible_check: 0.0,
+            #[cfg(windows)]
+            start_rect: None,
             settings,
         };
         let tabs = app.settings.tabs.clone();
@@ -419,7 +425,7 @@ impl App {
             self.settings.window_pos = Some([r.left() * zoom, r.top() * zoom]);
         }
         #[cfg(windows)]
-        if let Some(r) = self.hwnd.and_then(crate::platform::win::rect) {
+        if let Some(r) = self.hwnd.and_then(crate::platform::win::rect).filter(|_| self.start_rect.is_none()) {
             self.settings.window_rect_px = Some(r);
         }
         self.settings.save();
@@ -2984,9 +2990,26 @@ impl eframe::App for App {
                     self.tray = crate::tray::create(ctx.clone(), h);
                 }
                 if let Some(h) = self.hwnd {
-                    if crate::platform::win::place(h, self.settings.window_rect_px) {
-                        crate::log::log("window was not on any screen: centred on the main screen");
+                    if let Some((r, centred)) = crate::platform::win::start_place(h, self.settings.window_rect_px) {
+                        if centred {
+                            crate::log::log("window was not on any screen: centred on the main screen");
+                        }
+                        crate::platform::win::set_rect(h, r);
+                        self.start_rect = Some((r, ctx.input(|i| i.time) + 2.0));
                     }
+                }
+            }
+            // For 2 seconds after start the window is put back on its place if it moved by itself (a monitor with
+            // other scaling: winit resizes the window after the move). A held mouse button means the user moves it.
+            if let (Some(h), Some((r, until))) = (self.hwnd, self.start_rect) {
+                let now = ctx.input(|i| i.time);
+                if now > until || crate::platform::win::mouse_down() {
+                    self.start_rect = None;
+                } else {
+                    if crate::platform::win::rect(h).is_some_and(|cur| cur != r) {
+                        crate::platform::win::set_rect(h, r);
+                    }
+                    ctx.request_repaint_after(std::time::Duration::from_millis(50));
                 }
             }
             // the shown TikTok page is a real window over the app: it goes away when a window of the app opens
@@ -3024,7 +3047,7 @@ impl eframe::App for App {
             }
             // Size and place are saved soon after every move or resize (not only on a clean exit), so an update,
             // a shutdown or a crash never loses them (Kian 2026-12-14). Minimized and maximized are not saved.
-            if let Some(r) = self.hwnd.and_then(crate::platform::win::rect) {
+            if let Some(r) = self.hwnd.and_then(crate::platform::win::rect).filter(|_| self.start_rect.is_none()) {
                 if self.settings.window_rect_px != Some(r) && self.frames_drawn > 10 {
                     self.settings.window_rect_px = Some(r);
                     self.mark_dirty();

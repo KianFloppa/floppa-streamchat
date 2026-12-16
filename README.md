@@ -57,6 +57,9 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.9 (2026-12-16)
+- Fixed for good: the window opened a bit bigger or smaller and a bit shifted on every start when it was on a monitor with other scaling than the main screen. Moving it there made Windows rescale it (WM_DPICHANGED), and that changed size was saved again. Now the saved rectangle is set twice (once the window is on that monitor, the size stays exact), and for 2 seconds after start the window is put back if it moves by itself; nothing is saved during those 2 seconds, and holding the mouse button (moving it yourself) ends them.
+
 ### 0.5.8 (2026-12-16)
 - Tray menu: the app's own menu (src/traymenu.rs, native popup on its own thread) in Floppa Studio's look: true black, larger bold text, a highlight under the mouse, opens above the mouse inside the screen, closes on a click elsewhere or Escape. Same order and words as Floppa Studio's tray: Show Floppa StreamChat, Open / Get Floppa Studio, line, Check For Updates, Exit.
 
