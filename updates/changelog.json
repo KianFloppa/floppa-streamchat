@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.9",
+  "date": "2026-12-16",
+  "notes": "The window now opens exactly where you left it, at the same size, also on a second monitor with different scaling."
+ },
+ {
   "version": "0.5.8",
   "date": "2026-12-16",
   "notes": "New tray menu in the same look as Floppa Studio's: bigger, bold and easier to read, with Check For Updates right above Exit in both apps."
