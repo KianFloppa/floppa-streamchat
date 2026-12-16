@@ -57,6 +57,12 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.5 (2026-12-16)
+- Floppa Studio link (src/studio.rs): when Floppa Studio runs on the same PC, StreamChat connects by itself with the address and password Floppa Studio leaves in `%APPDATA%\FloppaStudio\streamchat-link.json` (only `ws://127.0.0.1` / `localhost` is taken), so Instagram Go live needs no copied password, and it calls `streamchat_hello` every 5 s so Floppa Studio's bottom bar shows "StreamChat: connected". Settings, Instagram Live: "Connect to Floppa Studio on this PC by itself" (on) with a status dot; the typed address and password stay as the fallback.
+- `%LOCALAPPDATA%\FloppaStreamChat\app-path.txt` is written at every start (Windows), so Floppa Studio's "Open Floppa StreamChat" works.
+- "Open Floppa Studio" / "Get Floppa Studio" on the Instagram Live page, the About page and in the tray menu.
+- Instagram Live page: step 1 points to Settings, Multistream, Output in Floppa Studio.
+
 ### 0.5.4 (2026-12-16)
 - Channel points (src/twitch/rewards.rs): split menu, Channel points opens a window for your own channel with all rewards (color, cost, paused / off), the queue of waiting redemptions with Complete / Refund, and New reward / Edit / Pause / Turn off / Delete for rewards made in the app. Twitch only lets the app that made a reward change it or complete and refund its redemptions, so dashboard rewards are listed read-only and their chat lines have no Complete / Refund.
 - Own channel: accent line and a YOUR CHANNEL tag in the split header; redemptions in the reward's own color with name and cost (12.5K style); EventSub also gets redemption status changes and built-in rewards (emote unlocks, highlight, sub-only message, gigantify, message effects; v2). The IRC copy of a redemption is skipped while EventSub delivers it.
