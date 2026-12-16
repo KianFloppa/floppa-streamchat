@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 /// Floppa StreamChat's Meta app ("Floppa StreamChat", business portfolio KianFloppa). Empty = the button stays hidden.
 pub const APP_ID: &str = "1966011194812478";
 /// Its Facebook Login for Business configuration "StreamChat comments" (user token; instagram_basic,
-/// instagram_manage_comments, pages_show_list, pages_read_engagement).
+/// instagram_manage_comments, pages_show_list, pages_read_engagement, business_management).
 const CONFIG_ID: &str = "2150303895601162";
 const REDIRECT: &str = "https://floppastreamchat.pages.dev/api/ig/callback";
 const PICKUP: &str = "https://floppastreamchat.pages.dev/api/ig/pickup";

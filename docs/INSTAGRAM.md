@@ -9,7 +9,7 @@ and `functions/api/ig/pickup.js` (Cloudflare Pages Functions of floppastreamchat
 - Meta app "Floppa StreamChat", App ID 1966011194812478, business portfolio KianFloppa, use case "Manage messaging
   and content on Instagram". New apps can't use "API setup with Instagram login" any more, so the login is
   **Facebook Login for Business**, configuration "StreamChat comments" (ID 2150303895601162): user access token,
-  permissions instagram_basic, instagram_manage_comments, pages_show_list, pages_read_engagement (added under the
+  permissions instagram_basic, instagram_manage_comments, pages_show_list, pages_read_engagement, business_management (added under the
   use case's "Permissions and features"). Valid OAuth redirect URI: `https://floppastreamchat.pages.dev/api/ig/callback`.
 - The callback swaps the code for a user token (graph.facebook.com/oauth/access_token), makes it long-lived
   (fb_exchange_token), reads `/me/accounts` with `instagram_business_account{id,username}` and hands the app the
@@ -19,6 +19,10 @@ and `functions/api/ig/pickup.js` (Cloudflare Pages Functions of floppastreamchat
   hands the app "<instagram id>|<long-lived user token>". That token lasts 60 days; the app renews it weekly through
   `functions/api/ig/refresh.js` (fb_exchange_token needs the secret). Failed logins are stored as {error} under the
   state so the app shows them at once; a reload of the callback answers "Already done" (key "d:"+state).
+- business_management (added 2026-12-16): Kian's Page and Instagram sit in his business portfolio; with "all current
+  and future" chosen, /me/accounts gave 0 Pages and debug_token lists no ids, so the callback looks through
+  /me/businesses (owned_instagram_accounts, instagram_accounts, owned_pages). On failure the page shows Meta's
+  answers (granted permissions, errors) to see the cause.
 - The reader tells tokens apart: "EAA..." (Facebook Login) goes to graph.facebook.com, "IG..." (a pasted Instagram
   Login token) to graph.instagram.com and gets refreshed weekly.
 - Cloudflare Pages project `floppastreamchat`: KV `floppastreamchat-ig-login` bound as `IG_LOGIN`, variable
