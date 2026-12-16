@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Download – Floppa StreamChat</title>
-<meta name="description" content="Download Floppa StreamChat 0.5.16 for Windows, free and open source, and what to click when your browser or SmartScreen warns you.">
+<meta name="description" content="Download Floppa StreamChat 0.5.17 for Windows, free and open source, and what to click when your browser or SmartScreen warns you.">
 <link rel="canonical" href="https://floppastreamchat.pages.dev/download/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Floppa StreamChat">
 <meta property="og:title" content="Download – Floppa StreamChat">
-<meta property="og:description" content="Download Floppa StreamChat 0.5.16 for Windows, free and open source, and what to click when your browser or SmartScreen warns you.">
+<meta property="og:description" content="Download Floppa StreamChat 0.5.17 for Windows, free and open source, and what to click when your browser or SmartScreen warns you.">
 <meta property="og:url" content="https://floppastreamchat.pages.dev/download/">
 <meta property="og:image" content="https://floppastreamchat.pages.dev/assets/og.png">
 <meta property="og:image:width" content="1200">
@@ -38,7 +38,7 @@
 <h1>Download Floppa StreamChat</h1>
 <div class="dl-card">
 <a class="btn-dl" href="/FloppaStreamChat.exe" download>Download FloppaStreamChat.exe</a>
-<p class="meta">Version 0.5.16, 14.4 MB, updated 16 December 2026. For Windows 10 and 11 (64-bit). One file, no installer and no administrator rights: start it and it updates itself.</p>
+<p class="meta">Version 0.5.17, 14.4 MB, updated 16 December 2026. For Windows 10 and 11 (64-bit). One file, no installer and no administrator rights: start it and it updates itself.</p>
 </div>
 <div class="warn">
 <h2>Windows will probably warn you once</h2>
@@ -52,24 +52,24 @@
 <h2 class="sub" id="linux">Linux</h2>
 <div class="dl-card">
 <a class="btn-line" href="/FloppaStreamChat-linux-x86_64" download>Download for Linux (x86-64)</a>
-<p class="meta">Version 0.5.16, 16.9 MB. One file for Ubuntu 20.04 and newer, Debian 10 and newer, Fedora, Arch, Linux Mint, SteamOS and other 64-bit distributions, on X11 and Wayland. It updates itself too.</p>
+<p class="meta">Version 0.5.17, 16.9 MB. One file for Ubuntu 20.04 and newer, Debian 10 and newer, Fedora, Arch, Linux Mint, SteamOS and other 64-bit distributions, on X11 and Wayland. It updates itself too.</p>
 </div>
 <ol class="steps">
 <li>Make the file runnable: right-click it, Properties, Permissions, allow running it as a program. Or in a terminal: <code>chmod +x FloppaStreamChat-linux-x86_64</code></li>
 <li>Start it. The first start adds Floppa StreamChat to your app menu.</li>
-<li>Settings are saved in <code>~/.config/FloppaStreamChat</code>. Check the file with <code>sha256sum FloppaStreamChat-linux-x86_64</code>: <code class="hash">afb1e35edfbb641adc7b68c6b01ecbe223da790987d671864646466e8655a9d6</code></li>
+<li>Settings are saved in <code>~/.config/FloppaStreamChat</code>. Check the file with <code>sha256sum FloppaStreamChat-linux-x86_64</code>: <code class="hash">acae1ff44a4015f53dd4b29845df49864f6009f1a397fdd120494f096d2d48fe</code></li>
 </ol>
 <h2 class="sub" id="android">Android</h2>
 <div class="dl-card">
 <a class="btn-line" href="/FloppaStreamChat.apk" download>Download for Android (APK)</a>
-<p class="meta">Version 0.5.16, 5.9 MB. For Android 8 and newer on 64-bit phones and tablets. Reading chat works like on the PC; the OBS overlay is a PC feature.</p>
+<p class="meta">Version 0.5.17, 5.9 MB. For Android 8 and newer on 64-bit phones and tablets. Reading chat works like on the PC; the OBS overlay is a PC feature.</p>
 </div>
 <ol class="steps">
 <li>Open the downloaded file. Android asks whether your browser may install apps: allow it for this once.</li>
 <li>Tap <b>Install</b>. Google Play Protect may say it doesn't know the app because it isn't on the Play Store; choose <b>Install anyway</b>.</li>
 <li>When a new version is out, the app shows <b>Update now</b>: it downloads the new APK and Android installs it over the old one. Your chats and settings stay.</li>
 </ol>
-<p class="small">Check the file: SHA-256 <code class="hash">0898b3c8b9037d1159b6206ebc6d1d8950162c67b01a581b634ef7d2aa8035f4</code></p>
+<p class="small">Check the file: SHA-256 <code class="hash">6a36ca860b388b27ce61842888c21250f4bb72574ac1222102bb17269ba8cf82</code></p>
 <h2 class="sub">Stuck? Pick what you see</h2>
 <details><summary>Your browser blocked the download</summary>
 <p><b>Chrome</b> ("suspicious" or "not commonly downloaded"): press Ctrl+J to open your downloads, open the menu next to FloppaStreamChat.exe, choose <b>Keep</b> (it may say <b>Download suspicious file</b>) and confirm.</p>
@@ -90,8 +90,8 @@
 <p>YouTube and TikTok chats only exist while the stream is live; the app checks regularly and connects by itself. Kick chat works live and offline.</p>
 </details>
 <details id="check"><summary>Check that you got the real file</summary>
-<p>Open a command window in your Downloads folder and run <code>certutil -hashfile FloppaStreamChat.exe SHA256</code>. The result must be exactly this (version 0.5.16):</p>
-<p><code class="hash">1c66e6e096bd5831ddf584fa271d486f58442e7626be3877d9f8a37b310e0eb7</code></p>
+<p>Open a command window in your Downloads folder and run <code>certutil -hashfile FloppaStreamChat.exe SHA256</code>. The result must be exactly this (version 0.5.17):</p>
+<p><code class="hash">d517135a629e2aab99bbf88312e6225821e2ce8a4f1dab3c72a683644d94b004</code></p>
 <p>The app's own updater checks the same value before it installs an update.</p>
 </details>
 <p class="small">How to log in to Twitch, add YouTube, Kick and TikTok chat and use the shortcuts is on the <a href="/help/">help page</a>. Every version is in the <a href="/patch-notes/">patch notes</a>.</p>

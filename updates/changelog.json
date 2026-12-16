@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.17",
+  "date": "2026-12-16",
+  "notes": "0.5.17: Chrome connector set up from the app, kept up to date by it"
+ },
+ {
   "version": "0.5.16",
   "date": "2026-12-16",
   "notes": "0.5.16: Instagram viewers and joins through the Chrome connector (no extra login)"

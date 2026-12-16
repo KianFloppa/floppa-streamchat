@@ -1,15 +1,15 @@
 {
-  "version": "0.5.16",
-  "sha256": "1c66e6e096bd5831ddf584fa271d486f58442e7626be3877d9f8a37b310e0eb7",
+  "version": "0.5.17",
+  "sha256": "d517135a629e2aab99bbf88312e6225821e2ce8a4f1dab3c72a683644d94b004",
   "file": "FloppaStreamChat.exe",
-  "notes": "0.5.16: Instagram viewers and joins through the Chrome connector (no extra login)",
+  "notes": "0.5.17: Chrome connector set up from the app, kept up to date by it",
   "date": "2026-12-16",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "afb1e35edfbb641adc7b68c6b01ecbe223da790987d671864646466e8655a9d6"
+    "sha256": "acae1ff44a4015f53dd4b29845df49864f6009f1a397fdd120494f096d2d48fe"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "0898b3c8b9037d1159b6206ebc6d1d8950162c67b01a581b634ef7d2aa8035f4"
+    "sha256": "6a36ca860b388b27ce61842888c21250f4bb72574ac1222102bb17269ba8cf82"
   }
 }
