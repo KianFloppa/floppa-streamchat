@@ -45,6 +45,12 @@ pub struct Settings {
     /// TikTok chat from TikTok's own LIVE page instead of Euler Stream (option 2, Windows, no key).
     #[serde(default)]
     pub tiktok_page: bool,
+    /// Instagram Live viewers and joins from Instagram's own live page (Windows, ig_page.rs).
+    #[serde(default)]
+    pub ig_page: bool,
+    /// Show "joined" lines from Instagram's live page in the chat.
+    #[serde(default = "yes")]
+    pub ig_joins: bool,
 
     // Appearance
     pub font_size: f32,
@@ -154,6 +160,8 @@ impl Default for Settings {
             twitch_client_id: String::new(),
             euler_api_key: String::new(),
             tiktok_page: false,
+            ig_page: false,
+            ig_joins: true,
             font_size: 14.0,
             ui_scale: 1.0,
             show_timestamps: true,

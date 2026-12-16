@@ -318,6 +318,8 @@ pub enum Fix {
     OpenAccounts,
     /// The Instagram access token (Settings, Instagram Live).
     OpenInstagram,
+    /// Instagram's live page (viewers and joins) asks for a login: show it over the chat.
+    ShowInstagramPage,
 }
 
 /// Twitch's default colors for users who never picked one.

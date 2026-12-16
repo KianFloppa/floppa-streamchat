@@ -484,7 +484,7 @@ LIMITS = [
          "Anyone can paste a token from their own free Meta app instead (Settings, Instagram Live)."),
         ("Viewer count and who joined",
          "Meta's API gives the comments of a live, but not how many people watch or who joined.",
-         "Reading them from Instagram's own Live Producer page (like the TikTok page option) is being built for Windows."),
+         "On Windows, the app can read both from Instagram's own live page in the background (Settings, Instagram Live; log in to Instagram once there)."),
         ("Badges (paid hearts)",
          "Meta's API doesn't say which comments come with a badge.",
          "Badge comments show as normal comments."),

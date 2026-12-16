@@ -57,6 +57,9 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.15 (2026-12-16)
+- Instagram Live **viewers and joins** (Windows): Meta's API only gives the comments, so the app can now read the viewer count and who joined from Instagram's own live page, opened hidden in the background (no video, no pictures). Turn it on in Settings, Instagram Live; the first time, log in to Instagram once on that page. "Show who joined" can be turned off.
+
 ### 0.5.14 (2026-12-16)
 - TikTok: while you're not live, the minute-by-minute check no longer flashes "TikTok is not connected yet" above the chat. It stays on "Offline" until the stream starts.
 - Instagram: the log (Settings, About) now says which account is read and what Instagram answers, to find problems faster.

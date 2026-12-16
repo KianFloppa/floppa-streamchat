@@ -118,6 +118,9 @@ pub struct App {
     /// TikTok chat read from TikTok's own LIVE page (option 2, Windows)
     #[cfg(windows)]
     tiktok_pages: crate::tiktok_page::Pages,
+    /// Instagram Live viewers and joins from Instagram's own live page (Windows, ig_page.rs)
+    #[cfg(windows)]
+    ig_pages: crate::ig_page::Pages,
     page: Page,
     /// Floppa Studio on the same PC: connects by itself and says hello (studio.rs)
     studio: Arc<crate::studio::Link>,
@@ -236,6 +239,8 @@ impl App {
             settings_open: false,
             #[cfg(windows)]
             tiktok_pages: crate::tiktok_page::Pages::new(),
+            #[cfg(windows)]
+            ig_pages: crate::ig_page::Pages::new(),
             page: Page::Accounts,
             studio: crate::studio::Link::new(
                 settings.studio_link,
@@ -478,6 +483,13 @@ impl App {
             Fix::ShowTikTokPage => {
                 #[cfg(windows)]
                 self.tiktok_pages.show_source(source);
+            }
+            Fix::ShowInstagramPage => {
+                #[cfg(windows)]
+                {
+                    self.tiktok_pages.show(false);
+                    self.ig_pages.show_source(source);
+                }
             }
             Fix::OpenAccounts => {
                 self.page = Page::Accounts;
@@ -960,6 +972,23 @@ impl App {
     fn tab_bar(&mut self, ui: &mut Ui) {
         let bar = ui.available_rect_before_wrap();
         ui.painter().rect_filled(bar, 0.0, Color32::from_rgb(0x0E, 0x0E, 0x0E));
+        // while Instagram's page is shown (to log in), the bar is only about it
+        #[cfg(windows)]
+        if self.ig_pages.is_shown() {
+            ui.horizontal_centered(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let done = egui::Button::new(egui::RichText::new("Done").color(Color32::BLACK)).fill(Color32::from_rgb(0xF0, 0xA0, 0x20));
+                    if ui.add(done).on_hover_text("Hide the Instagram page and go back to the chat").clicked() {
+                        self.ig_pages.show(false);
+                    }
+                    ui.add(
+                        egui::Label::new(egui::RichText::new("Instagram's page: log in once (for viewers and joins), then press Done").color(Color32::from_rgb(0xFF, 0xB0, 0x40)))
+                            .truncate(),
+                    );
+                });
+            });
+            return;
+        }
         // while TikTok's page is shown, the bar is only about it (the tabs come back with Done)
         #[cfg(windows)]
         if self.tiktok_pages.is_shown() {
@@ -2354,6 +2383,32 @@ impl App {
             }
             ui.add_space(6.0);
         }
+        // viewers and joins: Meta's API has neither, Instagram's own live page shows both (ig_page.rs)
+        #[cfg(windows)]
+        {
+            let before = self.settings.ig_page;
+            ui.checkbox(&mut self.settings.ig_page, "Viewers and joins: read them from Instagram's own live page");
+            ui.label(
+                egui::RichText::new("Meta's API only gives the comments. With this on, the app opens your live page hidden in the background (no video, no pictures) and reads the viewer count and who joined. The first time it asks you to log in to Instagram once on that page.")
+                    .size(11.5)
+                    .color(THEME.system),
+            );
+            if self.settings.ig_page {
+                ui.horizontal(|ui| {
+                    ui.add_space(22.0);
+                    ui.checkbox(&mut self.settings.ig_joins, "Show who joined in the chat");
+                    if ui.button("Show the Instagram page").on_hover_text("To log in to Instagram once (for viewers and joins)").clicked() {
+                        self.settings_open = false;
+                        self.tiktok_pages.show(false);
+                        self.ig_pages.show(true);
+                    }
+                });
+            }
+            if before != self.settings.ig_page {
+                self.mark_dirty();
+            }
+            ui.add_space(6.0);
+        }
         egui::CollapsingHeader::new(if crate::ig_login::available() { "Or connect with a token" } else { "Connect" })
             .id_salt("ig_token_box")
             .default_open(!has_token && !crate::ig_login::available())
@@ -2915,6 +2970,9 @@ impl eframe::App for App {
             if self.tiktok_pages.is_shown() && (self.dialog.is_some() || self.settings_open || self.usercard.is_some() || self.rename.is_some()) {
                 self.tiktok_pages.show(false);
             }
+            if self.ig_pages.is_shown() && (self.dialog.is_some() || self.settings_open || self.usercard.is_some() || self.rename.is_some()) {
+                self.ig_pages.show(false);
+            }
             // TikTok chat from TikTok's own LIVE page (option 2): one hidden page per TikTok chat
             if let Some(h) = self.hwnd {
                 let want: Vec<Source> = if self.settings.tiktok_page {
@@ -2940,6 +2998,27 @@ impl eframe::App for App {
                 self.tiktok_pages.drain(&self.store, &self.tx, &ctx);
                 if !want.is_empty() {
                     // the pages are asked for new lines every 1.5 s, which needs a frame that often
+                    ctx.request_repaint_after(std::time::Duration::from_millis(1500));
+                }
+                // Instagram viewers and joins from Instagram's own live page (opt-in, Settings, Instagram Live)
+                let ig_want: Vec<Source> = if self.settings.ig_page {
+                    let mut v: Vec<Source> = Vec::new();
+                    for t in &self.tabs {
+                        for sp in &t.splits {
+                            for s in sp.sources.iter().filter(|s| s.platform == Platform::Instagram) {
+                                if !v.contains(s) {
+                                    v.push(s.clone());
+                                }
+                            }
+                        }
+                    }
+                    v
+                } else {
+                    Vec::new()
+                };
+                self.ig_pages.sync(h, &ig_want, area, &ctx, &self.tx);
+                self.ig_pages.drain(&self.tx, &ctx, self.settings.ig_joins);
+                if !ig_want.is_empty() {
                     ctx.request_repaint_after(std::time::Duration::from_millis(1500));
                 }
             }
