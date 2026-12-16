@@ -57,6 +57,9 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### Web version (2026-12-16, floppastreamchat.pages.dev/web/)
+- The app in the browser, nothing to install: Twitch, YouTube, Kick and TikTok chat in tabs and splits, Twitch login, usercards with mod tools (delete, timeouts, ban), highlights with a mention sound, an emote picker and platform icons. Kick comes through a small relay (worker `floppastreamchat-kick`, `relay/kick.js`), because Kick doesn't let other websites read its chat. Details: docs/WEB.md.
+
 ### 0.5.23 (2026-12-16)
 - Channel points: the right-click menu of a redemption says "Redemption completed" or "Points refunded" once it was handled (here, in another app or on Twitch) instead of offering Complete and Refund again.
 - Tray icon library updated (tray-icon 0.28); its old Linux GTK part, which the Windows app never used, is gone from the project (GitHub's security warning about `glib`).
