@@ -81,7 +81,13 @@ Without `APK_KEYSTORE` (the key is on the owner's PC) `release.sh` builds Window
 - Search engines (done 2026-12-12): Google Search Console verified with `updates/googlee3e2342532254b80.html` (written by the generator; never remove it) and `sitemap.xml` submitted; Bing Webmaster Tools verified with the `msvalidate.01` meta tag on the home page and `sitemap.xml` submitted; IndexNow pings changed pages on every push (`.github/workflows/indexnow.yml`).
 - Cloudflare Pages project `floppastreamchat` (created 2026-12-12 through the API, GitHub source `KianFloppa/floppa-streamchat`, branch `main`, output `updates`, Durable Object binding `PRESENCE` to the `kianfloppa-live` worker's namespace).
 
-## Status (2026-12-16, version 0.5.9)
+## Status (2026-12-16, version 0.5.10)
+
+Next for Instagram comments (Kian chose both, 2026-12-16): (1) "Log in with Instagram" with a Floppa StreamChat Meta app
+(OAuth through a Cloudflare function that keeps the app secret; works for the app's own testers at once, for everyone
+after Meta's App Review); (2) a fallback that reads the comments from instagram.com/<name>/live in a hidden WebView2
+page like the TikTok page option (needs a second account: the broadcasting account can't watch its own live). Open
+question for both: whether live_media comments work with an Instagram Login token at all; needs a real live to test.
 
 Done and released: Twitch, YouTube, Kick, TikTok (Euler Stream key or the TikTok page on Windows) and Instagram Live chat; OBS overlay (same look as the app) and the web overlay maker; mod tools like the official Twitch chat; sub emotes of your account; full-quality badges and emotes on hover; activity feed window; Twitch style (optional: cheer images, gift bombs as one line, colored notices; only changes those special messages); square platform icons (default since 0.5.4, existing users switched once by `settings_rev`); tray icon; Check for updates on the About page; channel points window; your own channel marked in its split; limitations page.
 

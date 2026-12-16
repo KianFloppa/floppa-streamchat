@@ -57,6 +57,9 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.10 (2026-12-16)
+- Settings, Instagram Live: short instead of a wall of text. On top what you do every time (Floppa Studio status, Stream URL and key with Paste, Go live and Stop), then one status line for the comments ("Connected" / "Not connected") with the token folded away, and the one-time setup (output name, connecting by itself, address and password) folded at the bottom.
+
 ### 0.5.9 (2026-12-16)
 - Fixed for good: the window opened a bit bigger or smaller and a bit shifted on every start when it was on a monitor with other scaling than the main screen. Moving it there made Windows rescale it (WM_DPICHANGED), and that changed size was saved again. Now the saved rectangle is set twice (once the window is on that monitor, the size stays exact), and for 2 seconds after start the window is put back if it moves by itself; nothing is saved during those 2 seconds, and holding the mouse button (moving it yourself) ends them.
 

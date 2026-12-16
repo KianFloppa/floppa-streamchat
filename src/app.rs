@@ -2300,131 +2300,36 @@ impl App {
     /// Instagram Live: Floppa Studio streams its vertical canvas to Instagram through an Aitum output; Instagram gives
     /// a new key every time, so this page sets it and starts the output in one click (obs-websocket, `set_output_target`).
     fn page_instagram(&mut self, ui: &mut Ui) {
+        // Short on purpose (Kian, 2026-12-16: "huge wall of text"): what you do every time stays open, the one-time
+        // setup and the details are folded away.
         let note = |ui: &mut Ui, t: &str| {
             ui.label(egui::RichText::new(t).size(11.5).color(THEME.system));
         };
+        let dot_line = |ui: &mut Ui, color: Color32, text: &str| {
+            ui.horizontal_wrapped(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(10.0, 14.0), Sense::hover());
+                ui.painter().circle_filled(r.center(), 4.0, color);
+                ui.label(egui::RichText::new(text).size(12.0));
+            });
+        };
+        let green = Color32::from_rgb(0x60, 0xD0, 0x80);
+        let yellow = Color32::from_rgb(0xF0, 0xC0, 0x40);
         ui.heading("Instagram Live");
-        note(ui, "Streams Floppa Studio's vertical canvas to Instagram Live next to your normal stream. Instagram needs a public \
-                  professional account with at least 1,000 followers and Live Producer on instagram.com, and it gives a new \
-                  stream key every time. This page puts the new key into Floppa Studio and starts the output in one click.");
-        ui.add_space(8.0);
-        ui.label(egui::RichText::new("Once").strong());
-        note(ui, "1. In Floppa Studio, open Settings > Multistream > Output and add a stream output for Instagram. Give it the \
-                  name below. Server and key can stay empty. It gets its own 9:16 canvas and Instagram's stream settings by itself.");
-        note(ui, "2. Floppa Studio on this PC: nothing to do, the two apps connect by themselves. Only without that: in Floppa \
-                  Studio open Tools > WebSocket Server Settings, turn on Enable WebSocket server, and copy the server password \
-                  into the field below.");
+
+        // ---- go live: paste URL and key from Live Producer, press Go live
         ui.add_space(4.0);
-        let mut changed = false;
-        changed |= ui
-            .checkbox(&mut self.settings.studio_link, "Connect to Floppa Studio on this PC by itself")
-            .on_hover_text(
-                "Floppa Studio leaves its WebSocket address and password in a file in your Windows user folder while it runs. \
-                 With this on, Floppa StreamChat reads it, so there is no password to copy, and Floppa Studio shows \
-                 \"StreamChat: connected\" in its bottom bar. Both apps keep working on their own. Does nothing without Floppa Studio.",
-            )
-            .changed();
+        ui.label(egui::RichText::new("Go live").strong());
         let state = self.studio.state();
         {
             use crate::studio::State;
             let (color, text) = match state {
-                State::Linked => (Color32::from_rgb(0x60, 0xD0, 0x80), "Floppa Studio: connected by itself. No password needed."),
-                State::Manual => (Color32::from_rgb(0x60, 0xD0, 0x80), "Floppa Studio: connected with the address and password below."),
-                State::NotConnected => (Color32::from_rgb(0xF0, 0xC0, 0x40), "Floppa Studio: not connected right now. It keeps trying."),
-                State::Idle if !self.settings.studio_link => (THEME.system, "Floppa Studio: connecting by itself is off. Go live uses the address and password below."),
-                State::Idle => (THEME.system, "Floppa Studio: not running on this PC (or its WebSocket server is off)."),
+                State::Linked | State::Manual => (green, "Floppa Studio connected"),
+                State::NotConnected => (yellow, "Floppa Studio not connected yet, it keeps trying"),
+                State::Idle if !self.settings.studio_link => (THEME.system, "Floppa Studio: connecting by itself is off (Setup below)"),
+                State::Idle => (THEME.system, "Floppa Studio is not running"),
             };
-            ui.horizontal_wrapped(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(10.0, 14.0), Sense::hover());
-                ui.painter().circle_filled(r.center(), 4.0, color);
-                ui.label(egui::RichText::new(text).size(11.5).color(THEME.system));
-            });
+            dot_line(ui, color, text);
         }
-        #[cfg(not(target_os = "android"))]
-        ui.horizontal_wrapped(|ui| {
-            let exe = crate::studio::installed_exe();
-            if let Some(exe) = &exe {
-                if ui.button("Open Floppa Studio").clicked() {
-                    if let Err(e) = crate::studio::open_app(exe) {
-                        let c = ui.ctx().clone();
-                        self.toast(&c, e);
-                    }
-                }
-            }
-            let site = if exe.is_some() { "Floppa Studio website (opens your browser)" } else { "Get Floppa Studio (opens your browser)" };
-            if ui.button(site).clicked() {
-                let _ = crate::platform::open_url(crate::studio::SITE);
-            }
-        });
-        ui.add_space(4.0);
-        egui::Grid::new("ig_grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-            ui.label("Output name");
-            changed |= ui.text_edit_singleline(&mut self.settings.ig_output).changed();
-            ui.end_row();
-        });
-        // typed address and password: the fallback, folded away while the link does the job
-        let by_itself = state == crate::studio::State::Linked;
-        egui::CollapsingHeader::new(if by_itself { "Address and password (not needed)" } else { "Address and password" })
-            .id_salt("ig_manual")
-            .default_open(!by_itself)
-            .show(ui, |ui| {
-                egui::Grid::new("ig_grid_manual").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-                    ui.label("WebSocket address");
-                    changed |= ui.text_edit_singleline(&mut self.settings.ig_obs_address).changed();
-                    ui.end_row();
-                    ui.label("WebSocket password");
-                    changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.ig_obs_password).password(true)).changed();
-                    ui.end_row();
-                });
-            });
-        if changed {
-            self.studio.on.store(self.settings.studio_link, std::sync::atomic::Ordering::Relaxed);
-            if let Ok(mut m) = self.studio.manual.lock() {
-                m.address = self.settings.ig_obs_address.clone();
-                m.password = self.settings.ig_obs_password.clone();
-            }
-            self.mark_dirty();
-        }
-        ui.add_space(10.0);
-        ui.label(egui::RichText::new("Comments in the chat").strong());
-        note(ui, "Instagram has no open chat, so comments come through Instagram's official API with your own free Meta app. \
-                  Once: on developers.facebook.com make an app (use case: manage messaging and content on Instagram), open \
-                  Instagram > API setup with Instagram business login, add your account, press Generate token, and paste it \
-                  here. Then add your account as an Instagram chat (the + of a tab). The token lasts 60 days; the app renews \
-                  it by itself while you use it.");
-        ui.horizontal(|ui| {
-            let r = ui.add(
-                egui::TextEdit::singleline(&mut self.settings.ig_token)
-                    .password(true)
-                    .hint_text("Instagram access token")
-                    .desired_width((ui.available_width() - 64.0).max(80.0)),
-            );
-            let mut token_changed = r.lost_focus();
-            #[cfg(not(target_os = "android"))]
-            if ui.button("Paste").clicked() {
-                if let Some(t) = arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()) {
-                    self.settings.ig_token = t.trim().to_string();
-                    token_changed = true;
-                }
-            }
-            if token_changed && self.settings.ig_token.trim() != self.applied_ig_token.trim() {
-                self.settings.ig_token = self.settings.ig_token.trim().to_string();
-                self.applied_ig_token = self.settings.ig_token.clone();
-                self.settings.ig_token_made = now_secs();
-                // restart Instagram readers with the new token
-                self.readers.retain(|s, _| s.platform != Platform::Instagram);
-                self.attention.retain(|s, _| s.platform != Platform::Instagram);
-                self.sync_sources();
-                self.mark_dirty();
-            }
-        });
-        if !self.settings.ig_token.trim().is_empty() {
-            note(ui, "Token saved on this PC only.");
-        }
-        ui.add_space(10.0);
-        ui.label(egui::RichText::new("Every time").strong());
-        note(ui, "3. On instagram.com open Live Producer, copy the Stream URL and the Stream key into these fields, press Go live \
-                  here, then press Go live in Live Producer once it shows your picture.");
         #[allow(unused_mut)]
         let mut paste = |target: &mut String| {
             #[cfg(not(target_os = "android"))]
@@ -2448,15 +2353,13 @@ impl App {
             }
             ui.end_row();
         });
-        note(ui, "The URL and key are only kept until you close the app.");
-        ui.add_space(8.0);
         let busy = self.ig_state.lock().map(|s| s.busy).unwrap_or(false);
         ui.horizontal(|ui| {
             let can_go = !busy && !self.ig_url.trim().is_empty() && !self.ig_key.trim().is_empty() && !self.settings.ig_output.trim().is_empty();
             if ui.add_enabled(can_go, egui::Button::new("Go live")).clicked() {
                 let data = serde_json::json!({"output": self.settings.ig_output.trim(), "server": self.ig_url.trim(),
                     "key": self.ig_key.trim(), "start": true});
-                self.ig_run("set_output_target", data, "Instagram output started in Floppa Studio. Now press Go live in Live Producer.");
+                self.ig_run("set_output_target", data, "Started in Floppa Studio. Now press Go live in Live Producer.");
             }
             if ui.add_enabled(!busy && !self.settings.ig_output.trim().is_empty(), egui::Button::new("Stop")).clicked() {
                 let data = serde_json::json!({"output": self.settings.ig_output.trim()});
@@ -2472,9 +2375,107 @@ impl App {
                 ui.label(egui::RichText::new(&s.message).color(color));
             }
         }
-        ui.add_space(6.0);
-        note(ui, "To end: end the live in Live Producer first, then press Stop here. Otherwise viewers see a frozen picture until \
-                  Instagram notices the stream is gone.");
+        note(ui, "URL and key from Live Producer (instagram.com, Create, Live video). With a persistent key there you paste \
+                  it only once. To end: End live video in Live Producer first, then Stop.");
+
+        // ---- comments in the chat
+        ui.add_space(12.0);
+        ui.label(egui::RichText::new("Comments in your chat").strong());
+        let has_token = !self.settings.ig_token.trim().is_empty();
+        if has_token {
+            dot_line(ui, green, "Connected. Add your account as an Instagram chat (the + of a tab).");
+        } else {
+            dot_line(ui, THEME.system, "Not connected");
+        }
+        egui::CollapsingHeader::new(if has_token { "Access token" } else { "Connect with an access token" })
+            .id_salt("ig_token_box")
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut self.settings.ig_token)
+                            .password(true)
+                            .hint_text("Instagram access token")
+                            .desired_width((ui.available_width() - 64.0).max(80.0)),
+                    );
+                    let mut token_changed = r.lost_focus();
+                    #[cfg(not(target_os = "android"))]
+                    if ui.button("Paste").clicked() {
+                        if let Some(t) = arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()) {
+                            self.settings.ig_token = t.trim().to_string();
+                            token_changed = true;
+                        }
+                    }
+                    if token_changed && self.settings.ig_token.trim() != self.applied_ig_token.trim() {
+                        self.settings.ig_token = self.settings.ig_token.trim().to_string();
+                        self.applied_ig_token = self.settings.ig_token.clone();
+                        self.settings.ig_token_made = now_secs();
+                        // restart Instagram readers with the new token
+                        self.readers.retain(|s, _| s.platform != Platform::Instagram);
+                        self.attention.retain(|s, _| s.platform != Platform::Instagram);
+                        self.sync_sources();
+                        self.mark_dirty();
+                    }
+                });
+                note(ui, "Where it comes from: developers.facebook.com, My Apps, Create app (use case: manage messaging and \
+                          content on Instagram), then Instagram, API setup with Instagram business login, add your account, \
+                          Generate token. Saved on this PC only, renewed by the app.");
+            });
+
+        // ---- one-time setup, folded
+        ui.add_space(12.0);
+        let mut changed = false;
+        egui::CollapsingHeader::new("Setup (once)").id_salt("ig_setup").default_open(false).show(ui, |ui| {
+            note(ui, "In Floppa Studio, add a stream output named like the field below (Settings, Multistream, Output). It \
+                      gets the 9:16 Instagram canvas and Instagram's settings by itself.");
+            egui::Grid::new("ig_grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+                ui.label("Output name");
+                changed |= ui.text_edit_singleline(&mut self.settings.ig_output).changed();
+                ui.end_row();
+            });
+            changed |= ui
+                .checkbox(&mut self.settings.studio_link, "Connect to Floppa Studio on this PC by itself")
+                .on_hover_text("Reads the address and password Floppa Studio leaves on this PC, so nothing has to be copied.")
+                .changed();
+            #[cfg(not(target_os = "android"))]
+            ui.horizontal_wrapped(|ui| {
+                let exe = crate::studio::installed_exe();
+                if let Some(exe) = &exe {
+                    if ui.button("Open Floppa Studio").clicked() {
+                        if let Err(e) = crate::studio::open_app(exe) {
+                            let c = ui.ctx().clone();
+                            self.toast(&c, e);
+                        }
+                    }
+                }
+                let site = if exe.is_some() { "Floppa Studio website" } else { "Get Floppa Studio" };
+                if ui.button(site).clicked() {
+                    let _ = crate::platform::open_url(crate::studio::SITE);
+                }
+            });
+            let by_itself = state == crate::studio::State::Linked;
+            egui::CollapsingHeader::new(if by_itself { "Address and password (not needed)" } else { "Address and password" })
+                .id_salt("ig_manual")
+                .default_open(false)
+                .show(ui, |ui| {
+                    egui::Grid::new("ig_grid_manual").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+                        ui.label("WebSocket address");
+                        changed |= ui.text_edit_singleline(&mut self.settings.ig_obs_address).changed();
+                        ui.end_row();
+                        ui.label("WebSocket password");
+                        changed |= ui.add(egui::TextEdit::singleline(&mut self.settings.ig_obs_password).password(true)).changed();
+                        ui.end_row();
+                    });
+                });
+        });
+        if changed {
+            self.studio.on.store(self.settings.studio_link, std::sync::atomic::Ordering::Relaxed);
+            if let Ok(mut m) = self.studio.manual.lock() {
+                m.address = self.settings.ig_obs_address.clone();
+                m.password = self.settings.ig_obs_password.clone();
+            }
+            self.mark_dirty();
+        }
     }
 
     /// Runs one Aitum request in Floppa Studio in the background and shows the result on the Instagram Live page.
