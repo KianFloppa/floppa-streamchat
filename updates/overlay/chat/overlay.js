@@ -13,7 +13,7 @@
  *
  * Link options (same numbers as ChatIS where they overlap):
  *   size=1-3  font=1-12  fontCustom=Name  shadow=0-3  stroke=0-4  fade=seconds (0 = never)
- *   tags=0 (no TW/TT tags)  badges=0  bots=0 (hide bots)  commands=0 (hide !commands)
+ *   tags=0 (no platform tags or icons)  tagtext=1 (TW/TT text instead of icons)  badges=0  bots=0 (hide bots)  commands=0 (hide !commands)
  *   caps=1 (upper case)  animate=1 (slide in)  max=lines  hide=name,name  demo=1
  * Everything shown comes from chat: text goes in with textContent and images only from https URLs.
  */
@@ -21,13 +21,15 @@
   "use strict";
   var q = new URLSearchParams(location.search);
   // any look option in the link = own look; the plain link = the app's look (sent by the app)
-  var OWN_KEYS = ["size", "font", "fontCustom", "shadow", "stroke", "fade", "tags", "badges", "bots", "commands", "caps", "animate", "max", "hide"];
+  var OWN_KEYS = ["size", "font", "fontCustom", "shadow", "stroke", "fade", "tags", "tagtext", "badges", "bots", "commands", "caps", "animate", "max", "hide"];
   var ownLook = OWN_KEYS.some(function (k) { return q.has(k); });
   var app = null; // the app's look once it arrived (same-as-the-app overlay)
   var appRow = 0;
   function num(k, d) { var v = parseInt(q.get(k), 10); return isNaN(v) ? d : v; }
   var fade = num("fade", 0), size = num("size", 3), font = num("font", 0), shadow = num("shadow", 0), stroke = num("stroke", 0);
   var showTags = num("tags", 1) !== 0, showBadges = num("badges", 1) !== 0, hideBots = num("bots", 1) === 0;
+  // tagtext=1: the TW / YT text tags even when the app sends platform icons
+  var tagText = num("tagtext", 0) === 1;
   var hideCommands = num("commands", 1) === 0, caps = num("caps", 0) === 1, animate = num("animate", 0) === 1;
   var MAX = Math.min(200, Math.max(5, num("max", 100)));
   var hidden = (q.get("hide") || "").toLowerCase().split(",").map(function (s) { return s.trim(); }).filter(Boolean);
@@ -101,9 +103,14 @@
     if (m.name && (hasBody || !m.sys)) {
       var info = el("span", "info");
       if (showTags && m.tag) {
-        var t = el("span", "tag", m.tag);
-        t.style.background = m.tagBg; t.style.color = m.tagFg;
-        info.appendChild(t);
+        var ti = safeUrl(m.tagIcon);
+        if (ti && !tagText) {
+          info.appendChild(img("badge tagicon", ti, m.tag));
+        } else {
+          var t = el("span", "tag", m.tag);
+          t.style.background = m.tagBg; t.style.color = m.tagFg;
+          info.appendChild(t);
+        }
       }
       if (showBadges) (m.badges || []).forEach(function (b) {
         var u = safeUrl(b.u);
@@ -209,9 +216,14 @@
       if (m.sys) line.appendChild(document.createElement("br"));
       if (st.ts && m.ts) line.appendChild(el("span", "ts", m.ts));
       if (st.tags && m.tag && !m.system) {
-        var t = el("span", "tagbox", m.tag);
-        t.style.background = m.tagBg; t.style.color = m.tagFg;
-        line.appendChild(t);
+        var ai = safeUrl(m.tagIcon);
+        if (ai) {
+          var tim = el("img", "abadge"); tim.src = ai; tim.alt = m.tag; line.appendChild(tim);
+        } else {
+          var t = el("span", "tagbox", m.tag);
+          t.style.background = m.tagBg; t.style.color = m.tagFg;
+          line.appendChild(t);
+        }
       }
       if (st.badges) (m.badges || []).forEach(function (b) {
         var u = safeUrl(b.u);

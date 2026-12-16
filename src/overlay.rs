@@ -46,6 +46,8 @@ pub struct Look<'a> {
     pub ts_format: &'static str,
     pub readable: bool,
     pub colors: &'a HashMap<String, egui::Color32>,
+    /// platform icons instead of the TW / YT text tags (the app's setting, on by default)
+    pub icons: bool,
 }
 
 impl Overlay {
@@ -202,6 +204,8 @@ fn message_json(m: &Message, look: &Look) -> Option<String> {
             "tag": m.source.platform.tag(),
             "tagBg": hex(m.source.platform.color()),
             "tagFg": hex(m.source.platform.tag_text()),
+            // the platform's icon (the overlay and Floppa Studio's native chat show it instead of the text tag)
+            "tagIcon": if look.icons { Some(m.source.platform.icon_url()) } else { None },
             "user": m.user_login,
             "uid": m.user_id,
             "name": m.display_name,
@@ -240,6 +244,7 @@ fn allow_images(data: &str) {
         .flatten()
         .filter_map(|p| p["e"].as_str())
         .chain(v["badges"].as_array().into_iter().flatten().filter_map(|b| b["u"].as_str()))
+        .chain(v["tagIcon"].as_str())
         .filter(|u| u.starts_with("https://"));
     let mut g = ALLOWED.lock().unwrap();
     let set = g.get_or_insert_with(Default::default);

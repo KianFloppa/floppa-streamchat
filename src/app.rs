@@ -1794,8 +1794,7 @@ impl App {
                 for m in &items {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(egui::RichText::new(m.time.format("%H:%M").to_string()).small().color(THEME.system));
-                        let tag = m.source.platform;
-                        ui.label(egui::RichText::new(tag.tag()).small().strong().background_color(tag.color()).color(tag.tag_text()));
+                        crate::split::platform_mark_ui(ui, &self.images, m.source.platform, 14.0, self.settings.platform_icons);
                         ui.label(egui::RichText::new(format!("#{}", m.source.name)).small().color(THEME.system));
                         if let crate::model::Highlight::Paid(c) = m.highlight {
                             let (r, _) = ui.allocate_exact_size(vec2(4.0, 14.0), Sense::hover());
@@ -1873,9 +1872,7 @@ impl App {
                     ui.horizontal(|ui| {
                     let c = crate::model::readable(msg.color, THEME.bg);
                     ui.label(egui::RichText::new(&name).color(c).size(18.0).strong());
-                    let (r, _) = ui.allocate_exact_size(vec2(26.0, 16.0), Sense::hover());
-                    ui.painter().rect_filled(r, 2.0, msg.source.platform.color());
-                    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, msg.source.platform.tag(), egui::FontId::new(10.0, egui::FontFamily::Name("bold".into())), msg.source.platform.tag_text());
+                    crate::split::platform_mark_ui(ui, &self.images, msg.source.platform, 18.0, self.settings.platform_icons);
                 });
                 if let Some(p) = &profile {
                     if let Some(n) = p.followers {
@@ -2309,6 +2306,7 @@ impl App {
             },
             readable: s.readable_colors,
             colors: &self.colors,
+            icons: s.platform_icons,
         }
     }
 
@@ -2964,7 +2962,7 @@ impl App {
         });
         ui.checkbox(&mut s.show_badges, "Show badges");
         ui.checkbox(&mut s.show_platform_tags, "Show TW / YT tags in merged chats");
-        ui.checkbox(&mut s.platform_icons, "Square platform icons instead of TW / YT text");
+        ui.checkbox(&mut s.platform_icons, "Platform icons (off: TW / YT / TT text tags), in the chat, the chat headers, the overlay and Floppa Studio's native chat");
         ui.checkbox(&mut s.bold_usernames, "Bold usernames");
         ui.checkbox(&mut s.readable_colors, "Make dark name colors readable");
         ui.checkbox(&mut s.alternate_rows, "Alternate message backgrounds");

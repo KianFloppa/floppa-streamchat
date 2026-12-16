@@ -668,6 +668,7 @@ impl Split {
             }
         }
         let tag_font = FontId::new(10.0, egui::FontFamily::Name("bold".into()));
+        let icons = sh.style.platform_icons;
         let count_font = FontId::new(11.5, egui::FontFamily::Name("bold".into()));
         for g in &groups {
             if x > max_x - 20.0 {
@@ -675,15 +676,9 @@ impl Split {
             }
             let mut any_live = false;
             for s in g {
-                let tg = ui.ctx().fonts_mut(|f| f.layout_no_wrap(s.platform.tag().into(), tag_font.clone(), s.platform.tag_text()));
-                let tr = Rect::from_min_size(pos2(x, cy - 8.0), vec2(tg.size().x + 8.0, 16.0));
-                // a chat that is not connected: its tag is dimmed and outlined
+                // a chat that is not connected: its mark is dimmed and outlined
                 let off = sh.attention.contains_key(*s);
-                tp.rect_filled(tr, 2.0, if off { s.platform.color().gamma_multiply(0.35) } else { s.platform.color() });
-                if off {
-                    tp.rect_stroke(tr, 2.0, Stroke::new(1.0, Color32::from_rgb(0xF0, 0xA0, 0x20)), egui::StrokeKind::Inside);
-                }
-                tp.galley(tr.center() - tg.size() / 2.0, tg, if off { Color32::from_gray(200) } else { s.platform.tag_text() });
+                let tr = platform_mark(&tp, sh.images, s.platform, pos2(x, cy), 16.0, icons, off);
                 x = tr.right() + 3.0;
                 if let Some(n) = sh.viewers.get(*s) {
                     let cg = ui.ctx().fonts_mut(|f| f.layout_no_wrap(fmt_count(*n), count_font.clone(), s.platform.text_color()));
@@ -726,7 +721,7 @@ impl Split {
             for s in &self.sources {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    ui.label(egui::RichText::new(format!(" {} ", s.platform.tag())).strong().size(11.0).color(s.platform.tag_text()).background_color(s.platform.color()));
+                    platform_mark_ui(ui, sh.images, s.platform, 16.0, icons);
                     let n = sh.viewers.get(s).copied();
                     // live without a count yet says "live", not "offline" (Kian 2026-12-14)
                     let live = sh.statuses.get(s).is_some_and(|st| st.1) || (s.platform == Platform::Twitch && sh.live.contains_key(&s.name));
@@ -1100,6 +1095,43 @@ pub fn paint_cross(p: &egui::Painter, r: Rect, c: Color32) {
 }
 
 /// 1234 -> "1,234"
+/// A platform's mark: its square icon (the default, Settings, Appearance "Platform icons") or, with icons off or
+/// while the icon is still loading, its text tag (TW, YT, KK, TT, IG). `left_mid`: the middle of its left edge.
+/// `off`: dimmed with an orange outline (a chat that isn't connected). Returns where it was drawn.
+pub fn platform_mark(p: &egui::Painter, images: &Images, platform: Platform, left_mid: egui::Pos2, h: f32, icons: bool, off: bool) -> Rect {
+    if icons {
+        let url: std::sync::Arc<str> = std::sync::Arc::from(platform.icon_url());
+        if let crate::images::Status::Ready(f) = images.get(&url) {
+            let r = Rect::from_min_size(pos2(left_mid.x, left_mid.y - h / 2.0), vec2(h, h));
+            let tint = if off { Color32::from_gray(90) } else { Color32::WHITE };
+            p.image(f.frames[0].id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
+            if off {
+                p.rect_stroke(r.expand(1.0), 2.0, Stroke::new(1.0, Color32::from_rgb(0xF0, 0xA0, 0x20)), egui::StrokeKind::Outside);
+            }
+            return r;
+        }
+    }
+    let font = FontId::new((h * 0.62).max(8.0), egui::FontFamily::Name("bold".into()));
+    let g = p.layout_no_wrap(platform.tag().into(), font, platform.tag_text());
+    let r = Rect::from_min_size(pos2(left_mid.x, left_mid.y - h / 2.0), vec2(g.size().x + 8.0, h));
+    p.rect_filled(r, 2.0, if off { platform.color().gamma_multiply(0.35) } else { platform.color() });
+    if off {
+        p.rect_stroke(r, 2.0, Stroke::new(1.0, Color32::from_rgb(0xF0, 0xA0, 0x20)), egui::StrokeKind::Inside);
+    }
+    p.galley(r.center() - g.size() / 2.0, g, if off { Color32::from_gray(200) } else { platform.tag_text() });
+    r
+}
+
+/// The same, as a widget in a row
+pub fn platform_mark_ui(ui: &mut Ui, images: &Images, platform: Platform, h: f32, icons: bool) -> egui::Response {
+    // the width depends on icon or text: measure with a painter that draws nothing, then draw for real
+    let probe = ui.painter().with_clip_rect(Rect::NOTHING);
+    let w = platform_mark(&probe, images, platform, pos2(0.0, 0.0), h, icons, false).width();
+    let (r, resp) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+    platform_mark(ui.painter(), images, platform, r.left_center(), h, icons, false);
+    resp
+}
+
 fn fmt_count(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();

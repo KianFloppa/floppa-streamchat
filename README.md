@@ -57,6 +57,9 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.21 (2026-12-16)
+- Platform icons everywhere by default: the chat headers (the row with the channel name), the viewer tooltip, the activity feed, the user card, the OBS overlay and Floppa Studio's native chat show the Twitch, YouTube, Kick, TikTok and Instagram icons instead of TW / YT / KK / TT / IG. Settings, Appearance, "Platform icons" off brings the text tags back everywhere; the text also shows while an icon is still loading. Overlay link option `tagtext=1` keeps text tags in one overlay.
+
 ### 0.5.20 (2026-12-16)
 - Floppa Studio's new native chat source ("StreamChat chat (native)", Floppa Studio 0.7.3) shows this app's chat without a browser source. The overlay server now also hands it the emote and badge pictures (`/img`: only pictures of messages it sent, from the app's cache, already decoded), so Floppa Studio never fetches them from the internet itself.
 
