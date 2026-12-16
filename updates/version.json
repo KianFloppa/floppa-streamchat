@@ -1,15 +1,15 @@
 {
-  "version": "0.5.4",
-  "sha256": "6e4d382a925a2dabe4126fa86b4bde5862ef9ddd9da4acf5ac043d005e0464b7",
+  "version": "0.5.5",
+  "sha256": "ab6a70cdfb239e217b2a349e4171c4867b0d102215408bf9cf0236888ba7ece4",
   "file": "FloppaStreamChat.exe",
-  "notes": "Channel points: a window for your rewards and redemption queue (make, pause, edit, complete and refund rewards in the app), your own channel looks different, redemptions in other channels, giant emotes and message effects are marked. Square platform icons are on by default. No more gap next to the send button. New page: what the platforms don't allow.",
+  "notes": "Works together with Floppa Studio: when both run on your PC they connect by themselves (no password to copy for Instagram Go live), Floppa Studio shows StreamChat as connected, and you can open each app from the other.",
   "date": "2026-12-16",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "98bfc242e00e220d6122aaf05f708766670fa8fcf0f99f03e3a041e879079623"
+    "sha256": "5cd8f53d7492648f3a30d36e93b0b07a6f69bd6f27ed4386e19566e06b6bccb3"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "78752e5b29d1231777a9cfefddbef886fb60c760a7dc394e75c5b4e28f9cd0d0"
+    "sha256": "6374a4d5942eb442b3db89a2e40d78e528f346f99bb81f71ae95f25f60536239"
   }
 }
