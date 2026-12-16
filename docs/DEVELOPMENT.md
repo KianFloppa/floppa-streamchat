@@ -108,7 +108,6 @@ Not tested on real hardware or with a real login yet (ask the owner for feedback
 Done 2026-12-16: glib (Dependabot) gone from Cargo.lock: it only came with tray-icon's Linux GTK part, and tray-icon is a Windows-only dependency (now 0.28 without default features). Actions on their Node 24 versions (checkout v7, upload-artifact v7, download-artifact v8).
 
 Open ideas / to do:
-- Show in the right-click menu when a redemption is already completed or refunded (`store.resolved_redemptions` has it).
 - Google Search Console: request indexing for `/overlay/` and `/limitations/` (the quota was used up on 2026-12-13).
 
 Owner's rules for this project: Windows is the most important build; work in short steps with frequent short updates; keep working on other things while a build runs; don't edit a script while it runs; never commit keys (`*.jks`, `*.pass` are in .gitignore; the Android key is on the owner's PC in Documents\CLAUDE AI CONSOLE\keys and in the GitHub secrets); new settings start off unless the owner says otherwise.

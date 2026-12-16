@@ -89,6 +89,8 @@ pub struct Shared<'a> {
     pub focused: bool,
     /// chats that are not connected and need the user
     pub attention: &'a HashMap<Source, (String, Fix)>,
+    /// channel point redemptions already completed (true) or refunded (false), by redemption id
+    pub resolved: &'a std::sync::RwLock<HashMap<String, bool>>,
     /// splits next to this one (the merge menu only offers what is possible)
     pub has_left: bool,
     pub has_right: bool,
@@ -517,10 +519,19 @@ impl Split {
                             ("Allow message", ModCmd::Automod { msg_id: msg_id.clone(), user: String::new(), allow: true }),
                             ("Deny message", ModCmd::Automod { msg_id: msg_id.clone(), user: String::new(), allow: false }),
                         ],
-                        Some(MsgAction::Redemption { reward_id, id }) => vec![
-                            ("Complete redemption", ModCmd::Redemption { reward_id: reward_id.clone(), id: id.clone(), fulfil: true }),
-                            ("Refund points", ModCmd::Redemption { reward_id: reward_id.clone(), id: id.clone(), fulfil: false }),
-                        ],
+                        Some(MsgAction::Redemption { reward_id, id }) => {
+                            // already done (here, in another app or on Twitch): say so instead of offering it again
+                            match sh.resolved.read().ok().and_then(|r| r.get(id).copied()) {
+                                Some(done) => {
+                                    ui.label(egui::RichText::new(if done { "Redemption completed" } else { "Points refunded" }).color(THEME.system));
+                                    Vec::new()
+                                }
+                                None => vec![
+                                    ("Complete redemption", ModCmd::Redemption { reward_id: reward_id.clone(), id: id.clone(), fulfil: true }),
+                                    ("Refund points", ModCmd::Redemption { reward_id: reward_id.clone(), id: id.clone(), fulfil: false }),
+                                ],
+                            }
+                        }
                         None => Vec::new(),
                     };
                     for (label, cmd) in opts {

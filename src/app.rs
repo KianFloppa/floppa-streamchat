@@ -1242,6 +1242,7 @@ impl App {
                 my_login: &my_login,
                 focused: n > 1 && i == self.focused,
                 attention: &self.attention,
+                resolved: &self.store.resolved_redemptions,
                 has_left: i > 0,
                 has_right: i + 1 < n,
             };
