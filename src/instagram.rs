@@ -181,7 +181,7 @@ fn find_account(token: &str, want: &str) -> Result<(String, String), ApiError> {
 }
 
 /// One comment from the API as a chat message (plain text; Instagram sends emoji as text).
-fn comment_message(source: &Source, store: &Store, c: &Value) -> Option<Message> {
+pub fn comment_message(source: &Source, store: &Store, c: &Value) -> Option<Message> {
     let text = c["text"].as_str()?.trim();
     if text.is_empty() {
         return None;

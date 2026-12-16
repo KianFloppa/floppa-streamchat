@@ -311,7 +311,7 @@ def features():
 <li><b>YouTube extras</b><span>Super Chats and Super Stickers with their color and amount, new members, gifted memberships, member badges, moderator and owner tags, and channel emojis.</span></li>
 <li><b>Kick chat</b><span>Add a Kick channel by name or link. No login needed. Kick emotes, 7TV emotes, subscriber and moderator badges, name colors, replies, subs, gifted subs and hosts. Deleted messages and bans are shown like on Twitch. Read-only.</span></li>
 <li><b>TikTok LIVE chat</b><span>Add a TikTok user as @name. Comments with their emotes and badges, gifts with their diamond value (one line per gift streak), subscriptions, follows and the viewer count. TikTok has no public chat access, so it is read through Euler Stream with your own free key (Settings, Accounts). Read-only.</span></li>
-<li id="instagram"><b>Instagram Live (Windows and Linux)</b><span>Comments of your own Instagram Live, through Instagram's official API with an access token from your own free Meta app (Settings, Instagram Live; the token renews itself while you use the app). The same page starts your stream: paste the stream URL and key from Instagram's Live Producer, press Go live, and <a href="{STUDIO}" rel="noopener">Floppa Studio</a>'s Instagram output starts. Read-only. Setup guide: <a href="https://github.com/KianFloppa/floppa-streamchat/blob/main/docs/INSTAGRAM.md" rel="noopener">docs/INSTAGRAM.md</a>.</span></li>
+<li id="instagram"><b>Instagram Live (Windows and Linux)</b><span>Comments of your own Instagram Live through Meta's official API: one Log in with Instagram, and it renews itself. Viewer count and who joined come from the free <a href="/help/#connector">Chrome connector</a>, with no extra login. Read-only. Going live happens in <a href="{STUDIO}" rel="noopener">Floppa Studio</a>'s Instagram output.</span></li>
 <li><b>Twitch without logging in</b><span>Join any channel anonymously. The last 200 messages load when you open a channel, so a split never starts empty.</span></li>
 </ul>
 <h2 class="sub" id="emotes">Emotes and looks</h2>
@@ -394,6 +394,16 @@ def help_page():
 <p>For YouTube, use your @handle (like @KianFloppa), your channel link, or the link of one live video. With a channel, the app waits until you go live and then connects by itself.</p>
 <p>For Kick, use the channel name (like kianfloppa) or its kick.com link. No login needed.</p>
 <p>For TikTok, use the @name or the tiktok.com link. TikTok chat needs a free Euler Stream key: create an account on eulerstream.com, copy your API key, and paste it in Settings, Accounts. The key stays on your PC.</p>
+<h2 class="sub" id="instagram">Instagram Live</h2>
+<p>Open Settings, Instagram Live and click <b>Log in with Instagram</b> (Meta's login opens in your browser; your Instagram has to be a creator or business account linked to a Facebook Page). Then add your Instagram name as a chat with the <b>+</b> of a tab. The comments of your lives show up by themselves, whatever stream key you use.</p>
+<h3 id="connector">Viewers and joins: the Chrome connector</h3>
+<p>Meta's API has no viewer count and no joins. The free <b>Floppa StreamChat Connector</b> reads them (and the comments) from your live in your own Chrome, where you are logged in to Instagram already, and sends them to the app on your PC (127.0.0.1 only, nothing goes anywhere else). It sends while your live is open in Chrome (Live Producer, or instagram.com/yourname/live).</p>
+<ol class="steps">
+<li>Download <a href="/connector/floppa-streamchat-connector.zip">floppa-streamchat-connector.zip</a> and unzip it into a folder you keep (for example Documents).</li>
+<li>In Chrome open <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>) and switch on <b>Developer mode</b> (top right).</li>
+<li>Click <b>Load unpacked</b> and pick the unzipped folder. Done: Settings, Instagram Live in the app says "Chrome connector: working" while you are live.</li>
+</ol>
+<p class="small">Source code of the connector: <a href="https://github.com/KianFloppa/floppa-streamchat/tree/main/extension" rel="noopener">extension/</a> (four small files).</p>
 <h2 class="sub" id="overlay">Chat overlay in OBS</h2>
 <p>Open Settings, OBS overlay. Choose the size, font, shadow and fade time, then click <b>Copy</b>. In OBS add a <b>Browser</b> source, paste the link as its URL, and set the width and height (for example 600 by 1000). The background is transparent. The overlay works while the app is open.</p>
 <p>When you change the look, copy the link again and paste it into the browser source. <b>Open preview in browser</b> shows sample messages so you can place it.</p>
@@ -484,7 +494,7 @@ LIMITS = [
          "Anyone can paste a token from their own free Meta app instead (Settings, Instagram Live)."),
         ("Viewer count and who joined",
          "Meta's API gives the comments of a live, but not how many people watch or who joined.",
-         "On Windows, the app can read both from Instagram's own live page in the background (Settings, Instagram Live; log in to Instagram once there)."),
+         "The free Chrome connector reads both from your live in your own Chrome and sends them to the app, with no extra login."),
         ("Badges (paid hearts)",
          "Meta's API doesn't say which comments come with a badge.",
          "Badge comments show as normal comments."),
@@ -809,6 +819,20 @@ def sitemap_and_more():
 """)
 
 
+def connector_zip():
+    """The Chrome connector (extension/) as a zip for the help page; fixed dates so it only changes when a file does."""
+    import zipfile
+    src = ROOT / "extension"
+    out = OUT / "connector" / "floppa-streamchat-connector.zip"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(src.iterdir()):
+            if f.is_file():
+                info = zipfile.ZipInfo(f"floppa-streamchat-connector/{f.name}", date_time=(2026, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                z.writestr(info, f.read_bytes())
+
+
 def main():
     (OUT / "assets").mkdir(exist_ok=True)
     for f in sorted(SRC.iterdir()):  # site.css and the scripts
@@ -818,6 +842,7 @@ def main():
             target.write_bytes(data)
     icons()
     og_image()
+    connector_zip()
     for build in (home, overlay_maker, download, features, help_page, limitations, patch_notes, stats, privacy, legal, contact, not_found):
         build()
     for path, doc in PAGES.items():

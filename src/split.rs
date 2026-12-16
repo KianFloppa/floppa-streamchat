@@ -589,7 +589,6 @@ impl Split {
                     Fix::ShowTikTokPage => buttons.push(("Show the TikTok page".into(), Some(SplitAction::Fix(s.clone(), Fix::ShowTikTokPage)))),
                     Fix::OpenAccounts => buttons.push(("Open Settings, Accounts".into(), Some(SplitAction::Fix(s.clone(), Fix::OpenAccounts)))),
                     Fix::OpenInstagram => buttons.push(("Open Settings, Instagram Live".into(), Some(SplitAction::Fix(s.clone(), Fix::OpenInstagram)))),
-                    Fix::ShowInstagramPage => buttons.push(("Show the Instagram page".into(), Some(SplitAction::Fix(s.clone(), Fix::ShowInstagramPage)))),
                 }
                 return Some(Note { source: s.clone(), text: text.clone(), buttons });
             }

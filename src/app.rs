@@ -118,9 +118,9 @@ pub struct App {
     /// TikTok chat read from TikTok's own LIVE page (option 2, Windows)
     #[cfg(windows)]
     tiktok_pages: crate::tiktok_page::Pages,
-    /// Instagram Live viewers and joins from Instagram's own live page (Windows, ig_page.rs)
-    #[cfg(windows)]
-    ig_pages: crate::ig_page::Pages,
+    /// Chrome connector for Instagram Live (connector.rs): when it was last heard, ids already shown
+    ig_connector_heard: Option<std::time::Instant>,
+    ig_connector_seen: std::collections::HashSet<String>,
     page: Page,
     /// Floppa Studio on the same PC: connects by itself and says hello (studio.rs)
     studio: Arc<crate::studio::Link>,
@@ -239,8 +239,8 @@ impl App {
             settings_open: false,
             #[cfg(windows)]
             tiktok_pages: crate::tiktok_page::Pages::new(),
-            #[cfg(windows)]
-            ig_pages: crate::ig_page::Pages::new(),
+            ig_connector_heard: None,
+            ig_connector_seen: Default::default(),
             page: Page::Accounts,
             studio: crate::studio::Link::new(
                 settings.studio_link,
@@ -303,6 +303,8 @@ impl App {
         {
             crate::studio::write_app_path();
             crate::studio::start(app.studio.clone(), app.ctx.clone());
+            // the Chrome connector for Instagram Live (viewers, joins, comments; connector.rs)
+            crate::connector::start(app.tx.clone(), app.ctx.clone());
         }
         if app.settings.first_start {
             app.open_dialog(DialogTarget::NewSplit(0));
@@ -484,13 +486,7 @@ impl App {
                 #[cfg(windows)]
                 self.tiktok_pages.show_source(source);
             }
-            Fix::ShowInstagramPage => {
-                #[cfg(windows)]
-                {
-                    self.tiktok_pages.show(false);
-                    self.ig_pages.show_source(source);
-                }
-            }
+
             Fix::OpenAccounts => {
                 self.page = Page::Accounts;
                 self.settings_open = true;
@@ -630,12 +626,7 @@ impl App {
                     Some((text, fix)) => {
                         // once per chat and run: a short note, the notice above the chat stays until it is fixed
                         if self.attention_told.insert(source.clone()) {
-                            let short = if fix == Fix::ShowInstagramPage {
-                                format!("Instagram {}: viewers and joins need an Instagram login once (see the note above the chat)", source.label())
-                            } else {
-                                format!("{} {} is not connected yet: see the note above the chat", source.platform.name(), source.label())
-                            };
-                            self.toast(ctx, short);
+                            self.toast(ctx, format!("{} {} is not connected yet: see the note above the chat", source.platform.name(), source.label()));
                         }
                         self.attention.insert(source, (text, fix));
                     }
@@ -643,6 +634,7 @@ impl App {
                         self.attention.remove(&source);
                     }
                 },
+                Event::IgConnector(v) => self.ig_connector(v),
                 Event::Viewers { source, viewers } => match viewers {
                     Some(n) => {
                         self.viewers.insert(source, n);
@@ -977,23 +969,6 @@ impl App {
     fn tab_bar(&mut self, ui: &mut Ui) {
         let bar = ui.available_rect_before_wrap();
         ui.painter().rect_filled(bar, 0.0, Color32::from_rgb(0x0E, 0x0E, 0x0E));
-        // while Instagram's page is shown (to log in), the bar is only about it
-        #[cfg(windows)]
-        if self.ig_pages.is_shown() {
-            ui.horizontal_centered(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let done = egui::Button::new(egui::RichText::new("Done").color(Color32::BLACK)).fill(Color32::from_rgb(0xF0, 0xA0, 0x20));
-                    if ui.add(done).on_hover_text("Hide the Instagram page and go back to the chat").clicked() {
-                        self.ig_pages.show(false);
-                    }
-                    ui.add(
-                        egui::Label::new(egui::RichText::new("Instagram's page: log in once (for viewers and joins), then press Done").color(Color32::from_rgb(0xFF, 0xB0, 0x40)))
-                            .truncate(),
-                    );
-                });
-            });
-            return;
-        }
         // while TikTok's page is shown, the bar is only about it (the tabs come back with Done)
         #[cfg(windows)]
         if self.tiktok_pages.is_shown() {
@@ -2331,6 +2306,104 @@ impl App {
 
     /// Instagram Live: Floppa Studio streams its vertical canvas to Instagram through an Aitum output; Instagram gives
     /// a new key every time, so this page sets it and starts the output in one click (obs-websocket, `set_output_target`).
+    /// What the Chrome connector read from Instagram's live page: viewers for the Instagram chat, joins as quiet
+    /// lines, and comments when Meta's API isn't connected (otherwise those come from instagram.rs already).
+    fn ig_connector(&mut self, v: serde_json::Value) {
+        self.ig_connector_heard = Some(std::time::Instant::now());
+        let mut sources: Vec<Source> = Vec::new();
+        for t in &self.tabs {
+            for sp in &t.splits {
+                for s in sp.sources.iter().filter(|s| s.platform == Platform::Instagram) {
+                    if !sources.contains(s) {
+                        sources.push(s.clone());
+                    }
+                }
+            }
+        }
+        let Some(source) = sources.first().cloned() else { return };
+        if self.ig_connector_seen.len() > 5000 {
+            self.ig_connector_seen.clear();
+        }
+        let ended = matches!(v["status"].as_str(), Some("stopped" | "post_live" | "interrupted"));
+        if ended {
+            self.viewers.remove(&source);
+        } else if let Some(n) = v["viewers"].as_u64() {
+            self.viewers.insert(source.clone(), n);
+        }
+        let mut add = |app: &mut Self, m: crate::model::Message| {
+            let _ = app.tx.send(Event::Message(Arc::new(m)));
+        };
+        if self.settings.ig_joins {
+            for j in v["joins"].as_array().into_iter().flatten() {
+                let id = j["id"].as_str().unwrap_or("");
+                if id.is_empty() || !self.ig_connector_seen.insert(format!("j{id}")) {
+                    continue;
+                }
+                let name = j["name"].as_str().unwrap_or("").trim();
+                let text = j["text"].as_str().unwrap_or("").trim();
+                let line = if text.is_empty() {
+                    format!("{name} joined")
+                } else if name.is_empty() || text.to_lowercase().contains(&name.to_lowercase()) {
+                    text.to_string()
+                } else {
+                    format!("{name} {text}")
+                };
+                if line.is_empty() {
+                    continue;
+                }
+                let mut m = crate::model::Message::new(source.clone());
+                m.user_login = name.to_string();
+                m.color = crate::model::default_color(name);
+                m.system_text = Some(line);
+                add(self, m);
+            }
+        }
+        // comments only when Meta's API isn't connected: with it, instagram.rs shows them already
+        if self.settings.ig_token.trim().is_empty() {
+            for c in v["comments"].as_array().into_iter().flatten() {
+                let id = c["id"].as_str().unwrap_or("");
+                if id.is_empty() || !self.ig_connector_seen.insert(format!("c{id}")) {
+                    continue;
+                }
+                let api_like = serde_json::json!({"id": id, "text": c["text"], "username": c["name"]});
+                if let Some(m) = crate::instagram::comment_message(&source, &self.store, &api_like) {
+                    add(self, m);
+                }
+            }
+        }
+    }
+
+    /// Settings, Instagram Live: the Chrome connector (viewers, joins, comments without another login)
+    fn connector_section(&mut self, ui: &mut Ui) {
+        if cfg!(target_os = "android") {
+            return;
+        }
+        ui.add_space(4.0);
+        ui.label(egui::RichText::new("Viewers and joins").strong());
+        let heard = self.ig_connector_heard.map(|t| t.elapsed().as_secs());
+        ui.label(
+            egui::RichText::new(match heard {
+                Some(s) if s < 30 => "Chrome connector: working".to_string(),
+                Some(s) => format!("Chrome connector: last heard {} min ago (it sends while your live is open in Chrome)", s / 60),
+                None => "Chrome connector: not heard yet. It sends while your live (Live Producer) is open in Chrome.".to_string(),
+            })
+            .size(12.0)
+            .color(if heard.is_some_and(|s| s < 30) { Color32::from_rgb(0x3C, 0xC8, 0x6E) } else { THEME.system }),
+        );
+        ui.label(
+            egui::RichText::new("Meta's API only gives the comments. The free Floppa StreamChat Connector for Chrome reads the viewer count, who joined and the comments from your live in your own Chrome (where you are logged in already) and sends them to this app on your PC. No extra login.")
+                .size(11.5)
+                .color(THEME.system),
+        );
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("How to add the connector").clicked() {
+                let _ = crate::platform::open_url("https://floppastreamchat.pages.dev/help/#connector");
+            }
+            ui.checkbox(&mut self.settings.ig_joins, "Show who joined in the chat");
+        });
+        ui.add_space(6.0);
+    }
+
     fn page_instagram(&mut self, ui: &mut Ui) {
         // Only the comments (Kian, 2026-12-16): going live happens in Floppa Studio (its Instagram output takes the
         // stream key), so this page has no Go live, no WebSocket address and no setup any more.
@@ -2388,32 +2461,7 @@ impl App {
             }
             ui.add_space(6.0);
         }
-        // viewers and joins: Meta's API has neither, Instagram's own live page shows both (ig_page.rs)
-        #[cfg(windows)]
-        {
-            let before = self.settings.ig_page;
-            ui.checkbox(&mut self.settings.ig_page, "Viewers and joins: read them from Instagram's own live page");
-            ui.label(
-                egui::RichText::new("Meta's API only gives the comments. With this on, the app opens your live page hidden in the background (no video, no pictures) and reads the viewer count and who joined. The first time it asks you to log in to Instagram once on that page.")
-                    .size(11.5)
-                    .color(THEME.system),
-            );
-            if self.settings.ig_page {
-                ui.horizontal(|ui| {
-                    ui.add_space(22.0);
-                    ui.checkbox(&mut self.settings.ig_joins, "Show who joined in the chat");
-                    if ui.button("Show the Instagram page").on_hover_text("To log in to Instagram once (for viewers and joins)").clicked() {
-                        self.settings_open = false;
-                        self.tiktok_pages.show(false);
-                        self.ig_pages.show(true);
-                    }
-                });
-            }
-            if before != self.settings.ig_page {
-                self.mark_dirty();
-            }
-            ui.add_space(6.0);
-        }
+        self.connector_section(ui);
         egui::CollapsingHeader::new(if crate::ig_login::available() { "Or connect with a token" } else { "Connect" })
             .id_salt("ig_token_box")
             .default_open(!has_token && !crate::ig_login::available())
@@ -2975,9 +3023,7 @@ impl eframe::App for App {
             if self.tiktok_pages.is_shown() && (self.dialog.is_some() || self.settings_open || self.usercard.is_some() || self.rename.is_some()) {
                 self.tiktok_pages.show(false);
             }
-            if self.ig_pages.is_shown() && (self.dialog.is_some() || self.settings_open || self.usercard.is_some() || self.rename.is_some()) {
-                self.ig_pages.show(false);
-            }
+
             // TikTok chat from TikTok's own LIVE page (option 2): one hidden page per TikTok chat
             if let Some(h) = self.hwnd {
                 let want: Vec<Source> = if self.settings.tiktok_page {
@@ -3003,27 +3049,6 @@ impl eframe::App for App {
                 self.tiktok_pages.drain(&self.store, &self.tx, &ctx);
                 if !want.is_empty() {
                     // the pages are asked for new lines every 1.5 s, which needs a frame that often
-                    ctx.request_repaint_after(std::time::Duration::from_millis(1500));
-                }
-                // Instagram viewers and joins from Instagram's own live page (opt-in, Settings, Instagram Live)
-                let ig_want: Vec<Source> = if self.settings.ig_page {
-                    let mut v: Vec<Source> = Vec::new();
-                    for t in &self.tabs {
-                        for sp in &t.splits {
-                            for s in sp.sources.iter().filter(|s| s.platform == Platform::Instagram) {
-                                if !v.contains(s) {
-                                    v.push(s.clone());
-                                }
-                            }
-                        }
-                    }
-                    v
-                } else {
-                    Vec::new()
-                };
-                self.ig_pages.sync(h, &ig_want, area, &ctx, &self.tx);
-                self.ig_pages.drain(&self.tx, &ctx, self.settings.ig_joins);
-                if !ig_want.is_empty() {
                     ctx.request_repaint_after(std::time::Duration::from_millis(1500));
                 }
             }

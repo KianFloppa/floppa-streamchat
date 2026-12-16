@@ -281,6 +281,8 @@ pub enum Event {
     Status { source: Source, text: String, live: bool },
     /// Current viewer count of a live source (None = offline / unknown).
     Viewers { source: Source, viewers: Option<u64> },
+    /// What the Chrome extension read from Instagram's live page (connector.rs): viewers, joins, comments
+    IgConnector(serde_json::Value),
     /// A chat that is not connected and needs the user (Some: what to tell them and what fixes it), or that is fine again (None).
     Attention { source: Source, need: Option<(String, Fix)> },
     /// The update was downloaded and checked in the background: "Restart now" can swap it in.
@@ -318,8 +320,6 @@ pub enum Fix {
     OpenAccounts,
     /// The Instagram access token (Settings, Instagram Live).
     OpenInstagram,
-    /// Instagram's live page (viewers and joins) asks for a login: show it over the chat.
-    ShowInstagramPage,
 }
 
 /// Twitch's default colors for users who never picked one.

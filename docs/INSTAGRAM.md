@@ -23,12 +23,16 @@ and `functions/api/ig/pickup.js` (Cloudflare Pages Functions of floppastreamchat
   and future" chosen, /me/accounts gave 0 Pages and debug_token lists no ids, so the callback looks through
   /me/businesses (owned_instagram_accounts, instagram_accounts, owned_pages). On failure the page shows Meta's
   answers (granted permissions, errors) to see the cause.
-- Viewers and joins (0.5.15, Windows, opt-in `ig_page`): Meta's API has neither. `src/ig_page.rs` opens
-  instagram.com/<name>/live/ hidden in WebView2 (cookies in %LOCALAPPDATA%\FloppaStreamChat\instagram-page, login
-  once on the shown page) and `src/ig_page.js` listens to the page's own answers: heartbeat_and_get_viewer_count
-  (viewer_count, total_unique_viewer_count, broadcast_status) and get_comment (system_comments = joins). The page
-  works for the broadcasting account itself (checked 2026-12-16: viewer count and "X, Y and 5 others joined" shown,
-  only the video doesn't play). Video, pictures and fonts are refused. Offline: reloaded every minute.
+- Viewers and joins (0.5.16): the **Chrome connector** (`extension/`, MV3; help page #connector; zip built by
+  tools/build_site.py into updates/connector/). Meta's API has neither, and Instagram shows live pages only to
+  logged-in people. 0.5.15 tried a hidden WebView2 page instead, but that needed a second Instagram login in a bare
+  window without saved passwords (Kian 2026-12-16: "this kind of sucks"), so it was replaced: the streamer is logged
+  in in their own Chrome anyway. `hook.js` (page world) listens to the page's own answers from
+  `/api/v1/live/<id>/...` (heartbeat_and_get_viewer_count: viewer_count, total_unique_viewer_count,
+  broadcast_status; get_comment: comments, system_comments = joins), `relay.js` hands them to `bg.js`, which posts
+  them to `http://127.0.0.1:17565/instagram` (`src/connector.rs`: needs the header X-Floppa-Connector, refuses web
+  page origins, max 256 KB). The app shows viewers for the first Instagram chat, joins as quiet lines (Settings,
+  "Show who joined"), and the comments only when Meta's API isn't connected (else instagram.rs has them).
 - The reader tells tokens apart: "EAA..." (Facebook Login) goes to graph.facebook.com, "IG..." (a pasted Instagram
   Login token) to graph.instagram.com and gets refreshed weekly.
 - Cloudflare Pages project `floppastreamchat`: KV `floppastreamchat-ig-login` bound as `IG_LOGIN`, variable

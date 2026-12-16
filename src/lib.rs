@@ -7,6 +7,7 @@ mod fonts;
 mod ig_login;
 mod images;
 mod instagram;
+mod connector;
 mod kick;
 mod layout;
 mod log;
@@ -27,8 +28,7 @@ mod update;
 mod tiktok;
 #[cfg(windows)]
 mod tiktok_page;
-#[cfg(windows)]
-mod ig_page;
+
 mod youtube;
 
 

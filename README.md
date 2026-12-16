@@ -57,6 +57,9 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.16 (2026-12-16)
+- Instagram Live viewers and joins now come from the free **Floppa StreamChat Connector for Chrome**: it reads them (and the comments) from your live in your own Chrome, where you're logged in already, and sends them to the app on your PC. No extra login and no extra window. Setup: Help page, Instagram Live. The hidden Instagram page from 0.5.15 is gone.
+
 ### 0.5.15 (2026-12-16)
 - Instagram Live **viewers and joins** (Windows): Meta's API only gives the comments, so the app can now read the viewer count and who joined from Instagram's own live page, opened hidden in the background (no video, no pictures). Turn it on in Settings, Instagram Live; the first time, log in to Instagram once on that page. "Show who joined" can be turned off.
 
