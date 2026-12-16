@@ -268,6 +268,7 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
         let (uid, account) = match find_account(&token, &source.name) {
             Ok(v) => v,
             Err(ApiError::Token(m)) => {
+                crate::log::log(format!("instagram {}: account lookup refused: {m}", source.name));
                 status(format!("Not connected: Instagram refused the token ({m})"), false);
                 attention(Some(("Instagram refused the access token: log in again (Settings, Instagram Live).".into(), Fix::OpenInstagram)));
                 return;
@@ -297,11 +298,13 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
         };
         backoff = 5;
         attention(None);
+        crate::log::log(format!("instagram {}: reading account {uid} (@{account})", source.name));
         if !account.is_empty() && account != source.name {
             system(format!("Instagram: this token belongs to @{account}, so its live comments are shown here."));
         }
         let mut seen: HashSet<String> = HashSet::new();
         let mut live_id = String::new();
+        let mut offline_logged = false;
         loop {
             if stop.load(Ordering::Relaxed) {
                 return;
@@ -315,7 +318,9 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
                         Some(l) => {
                             let id = l["id"].as_str().unwrap_or_default().to_string();
                             if id != live_id {
+                                crate::log::log(format!("instagram {}: live {id} found, {} comments", source.name, l["comments"]["data"].as_array().map(|a| a.len()).unwrap_or(0)));
                                 live_id = id;
+                                offline_logged = false;
                                 seen.clear();
                                 system(format!("Instagram chat connected (@{})", if account.is_empty() { &source.name } else { &account }));
                             }
@@ -331,6 +336,10 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
                             }
                         }
                         None => {
+                            if !offline_logged {
+                                offline_logged = true;
+                                crate::log::log(format!("instagram {}: no live right now (answer: {})", source.name, v.to_string().chars().take(200).collect::<String>()));
+                            }
                             if !live_id.is_empty() {
                                 live_id.clear();
                                 system("Instagram live ended".into());
@@ -346,6 +355,7 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
                     }
                 }
                 Err(ApiError::Token(m)) => {
+                    crate::log::log(format!("instagram {}: token refused: {m}", source.name));
                     status(format!("Not connected: Instagram refused the token ({m})"), false);
                     attention(Some(("Instagram refused the access token: log in again (Settings, Instagram Live).".into(), Fix::OpenInstagram)));
                     return;
@@ -364,6 +374,7 @@ fn run(source: Source, mut token: String, token_age: u64, store: Arc<Store>, eve
                     }
                 }
                 Err(ApiError::Other(e)) => {
+                    crate::log::log(format!("instagram {}: live_media error: {e}", source.name));
                     status(format!("Could not reach Instagram ({e}). Retrying in {backoff}s."), !live_id.is_empty());
                     if sleep_unless(&stop, Duration::from_secs(backoff)) {
                         return;

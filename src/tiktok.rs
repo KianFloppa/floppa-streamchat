@@ -109,8 +109,13 @@ fn run(source: Source, key: String, store: Arc<Store>, events: Sender<Event>, ct
     }
     let mut announced = false;
     let mut backoff = 5u64;
+    // a re-check while known offline keeps saying "Offline": "Checking if live..." every minute flashed the
+    // "not connected yet" note above the chat (Kian 2026-12-16)
+    let mut known_offline = false;
     while !stop.load(Ordering::Relaxed) {
-        status("Checking if live...".into(), false);
+        if !known_offline {
+            status("Checking if live...".into(), false);
+        }
         let mut ws = match connect(&source.name, &key) {
             Ok(ws) => {
                 attention(None);
@@ -147,6 +152,7 @@ fn run(source: Source, key: String, store: Arc<Store>, events: Sender<Event>, ct
                     if w.is_none() {
                         attention(Some((format!("TikTok @{}: {text}", source.name), model::Fix::OpenAccounts)));
                     }
+                    known_offline = code == 4404;
                     status(text, false);
                     wait = w;
                     break;
@@ -155,6 +161,7 @@ fn run(source: Source, key: String, store: Arc<Store>, events: Sender<Event>, ct
                 Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => continue,
                 Err(e) => {
                     crate::log::log(format!("tiktok {}: read error {e}", source.name));
+                    known_offline = false;
                     status("Connection lost. Reconnecting...".into(), false);
                     wait = Some(5);
                     break;

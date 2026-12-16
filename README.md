@@ -57,6 +57,10 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.14 (2026-12-16)
+- TikTok: while you're not live, the minute-by-minute check no longer flashes "TikTok is not connected yet" above the chat. It stays on "Offline" until the stream starts.
+- Instagram: the log (Settings, About) now says which account is read and what Instagram answers, to find problems faster.
+
 ### 0.5.13 (2026-12-16)
 - Log in with Instagram also finds Instagram accounts that you pick directly in Meta's login (not only ones linked to a Facebook Page). Such a login is renewed by itself every week, so it doesn't run out.
 - If the login fails, the app shows why at once instead of waiting. Reloading the login tab afterwards no longer breaks anything.
