@@ -1724,6 +1724,8 @@ impl App {
             "kind": kind,
             "platform": m.source.platform.tag(),
             "color": hex(m.source.platform.color()),
+            // the platform's icon instead of the text tag (Settings, Appearance, "Platform icons")
+            "icon": if self.settings.platform_icons { Some(m.source.platform.icon_url()) } else { None },
             "name": name,
             "title": title,
             "text": m.text,
@@ -1735,6 +1737,7 @@ impl App {
     fn test_alert(&self) {
         let json = serde_json::json!({
             "kind": "sub", "platform": "TW", "color": "#9146ff", "name": "FloppaFan",
+            "icon": if self.settings.platform_icons { Some(crate::model::Platform::Twitch.icon_url()) } else { None },
             "title": "FloppaFan subscribed at Tier 1. They've subscribed for 3 months!", "text": "Test alert from Floppa StreamChat",
         });
         crate::connector::alert(json.to_string());

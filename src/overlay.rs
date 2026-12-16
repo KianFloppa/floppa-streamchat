@@ -284,7 +284,10 @@ fn unescape(s: &str) -> String {
 /// GET /img?u=<address>: an emote or badge for Floppa Studio's native chat source, as images::frames_for_overlay
 fn image(out: &mut TcpStream, query: &str) {
     let url = query.split('&').find_map(|kv| kv.strip_prefix("u=")).map(unescape).unwrap_or_default();
-    let allowed = ALLOWED.lock().unwrap().as_ref().is_some_and(|s| s.contains(&url));
+    // the platform icons are always allowed (the alerts in Floppa Studio show them too)
+    use crate::model::Platform;
+    let icon = [Platform::Twitch, Platform::YouTube, Platform::Kick, Platform::TikTok, Platform::Instagram].iter().any(|p| p.icon_url() == url);
+    let allowed = icon || ALLOWED.lock().unwrap().as_ref().is_some_and(|s| s.contains(&url));
     let body = if allowed { crate::images::frames_for_overlay(&url) } else { None };
     match body {
         Some(b) => {
