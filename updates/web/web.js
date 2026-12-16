@@ -263,6 +263,8 @@
       var head = ci >= 0 ? rest.slice(0, ci) : rest;
       var trailing = ci >= 0 ? rest.slice(ci + 2) : "";
       var hp = head.split(" ");
+      // a one-word message may come without ":" ("PRIVMSG #chan !hint"): the last parameter is the text
+      if (ci < 0 && hp.length > 2) { trailing = hp.slice(2).join(" "); hp = hp.slice(0, 2); }
       var cmd = hp[0];
       var ch = (hp[1] || "").replace(/^#/, "");
       if (cmd === "ROOMSTATE" && t["room-id"]) {
