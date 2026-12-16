@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.3",
+  "date": "2026-12-16",
+  "notes": "Send button, square platform icons fixed, TikTok note no longer flashes while offline, quiet update check in the tray. Android gets all new features."
+ },
+ {
   "version": "0.5.2",
   "date": "2026-12-16",
   "notes": "Tray icon (Show, Check for updates, Quit), optional: closing keeps the app in the tray. Check for updates on the About page."
