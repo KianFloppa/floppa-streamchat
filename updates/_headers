@@ -37,12 +37,11 @@
   Referrer-Policy: no-referrer
 
 # The browser version of the app (/web/): Twitch chat, login and API, Euler Stream (TikTok), emote and badge services,
-# recent messages, and the site's own relays for YouTube and Kick. Not indexed while it is being built.
+# recent messages, the site's own YouTube relay and the Kick relay worker (floppastreamchat-kick). Public since 0.5.24.
 /web/*
   ! Content-Security-Policy
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https:; connect-src 'self' wss://irc-ws.chat.twitch.tv https://id.twitch.tv https://api.twitch.tv wss://ws.eulerstream.com https://api.ivr.fi https://api.betterttv.net https://api.frankerfacez.com https://7tv.io https://recent-messages.robotty.de wss://floppastreamchat-kick.eggers-kian.workers.dev; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
   Cache-Control: no-cache
-  X-Robots-Tag: noindex
   Referrer-Policy: no-referrer
 
 /assets/*

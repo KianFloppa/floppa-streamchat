@@ -108,3 +108,4 @@ a { color: var(--link); }
 .pick { border: 0; background: transparent; padding: 3px; border-radius: 4px; cursor: pointer; width: 40px; height: 40px; }
 .pick:hover, .pick:focus-visible { background: #2c2c2c; outline: none; }
 .pick img { max-width: 34px; max-height: 32px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

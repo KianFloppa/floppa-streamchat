@@ -73,7 +73,7 @@ def asset_v(name):
 
 # ---------------------------------------------------------------- page frame
 
-NAV = [("/overlay/", "Chat overlay"), ("/features/", "Features"), ("/help/", "Help"), ("/patch-notes/", "Patch notes"), ("/stats/", "Stats")]
+NAV = [("/web/", "Web version"), ("/overlay/", "Chat overlay"), ("/features/", "Features"), ("/help/", "Help"), ("/patch-notes/", "Patch notes"), ("/stats/", "Stats")]
 
 
 def header(path):
@@ -192,7 +192,7 @@ def home():
 <div class="hero-text">
 <h1>All your stream chats. One&nbsp;window.</h1>
 <p class="lede">Floppa StreamChat shows your Twitch, YouTube, Kick and TikTok live chats together, the way Chatterino shows Twitch: every emote from Twitch, BetterTTV, FrankerFaceZ and 7TV, badges, replies, highlights and mod tools. Written in Rust, so it stays light next to your game and your stream.</p>
-<div class="hero-cta"><a class="btn-dl" href="/download/">Download for Windows</a> <a class="btn-line" href="/download/#linux">Linux</a> <a class="btn-line" href="/download/#android">Android</a> <a class="btn-src" href="{GITHUB}" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>Source code</a></div>
+<div class="hero-cta"><a class="btn-dl" href="/download/">Download for Windows</a> <a class="btn-line" href="/download/#linux">Linux</a> <a class="btn-line" href="/download/#android">Android</a> <a class="btn-line" href="/web/">Use it in your browser</a> <a class="btn-src" href="{GITHUB}" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>Source code</a></div>
 <div class="open"><span>Open source, MIT license</span><span>No ads</span><span>Reading chat needs no login</span></div>
 <p class="meta">Version {VER}, updated {UPDATED}. Log in to Twitch only to send messages.</p>
 </div>
@@ -774,6 +774,11 @@ def sitemap_and_more():
             state[path] = {"hash": h, "lastmod": TODAY.isoformat()}
         img = f"<image:image><image:loc>{HOST}/assets/og.png</image:loc></image:image>" if path == "/" else ""
         urls.append(f"<url><loc>{HOST}{path}</loc><lastmod>{state[path]['lastmod']}</lastmod>{img}</url>")
+    # the browser version (its own page, not built by page()): listed too, dated by its files
+    web_hash = hashlib.sha256(b"".join((ROOT / "src" / "web" / n).read_bytes() for n in ("index.html", "web.css", "web.js"))).hexdigest()
+    if state.get("/web/", {}).get("hash") != web_hash:
+        state["/web/"] = {"hash": web_hash, "lastmod": TODAY.isoformat()}
+    urls.append(f"<url><loc>{HOST}/web/</loc><lastmod>{state['/web/']['lastmod']}</lastmod></url>")
     state_p.write_text(json.dumps(state, indent=1, sort_keys=True) + "\n")
     write("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
           'xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n' + "\n".join(urls) + "\n</urlset>\n")
@@ -790,6 +795,7 @@ def sitemap_and_more():
 ## Pages
 - [Home]({HOST}/): what Floppa StreamChat does
 - [Download]({HOST}/download/): the download, SHA-256, and what to do about SmartScreen warnings
+- [Web version]({HOST}/web/): the app in the browser, nothing to install: Twitch, YouTube, Kick and TikTok chat in tabs and splits, Twitch login, usercards with mod tools, highlights, emote picker
 - [Features]({HOST}/features/): everything the app does
 - [Help]({HOST}/help/): adding chats, logging in to Twitch, shortcuts
 - [Limitations]({HOST}/limitations/): what Twitch and TikTok don't let chat apps do (channel points balance, redeeming, bonus chest, drops)

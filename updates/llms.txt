@@ -5,6 +5,7 @@
 ## Pages
 - [Home](https://floppastreamchat.pages.dev/): what Floppa StreamChat does
 - [Download](https://floppastreamchat.pages.dev/download/): the download, SHA-256, and what to do about SmartScreen warnings
+- [Web version](https://floppastreamchat.pages.dev/web/): the app in the browser, nothing to install: Twitch, YouTube, Kick and TikTok chat in tabs and splits, Twitch login, usercards with mod tools, highlights, emote picker
 - [Features](https://floppastreamchat.pages.dev/features/): everything the app does
 - [Help](https://floppastreamchat.pages.dev/help/): adding chats, logging in to Twitch, shortcuts
 - [Limitations](https://floppastreamchat.pages.dev/limitations/): what Twitch and TikTok don't let chat apps do (channel points balance, redeeming, bonus chest, drops)

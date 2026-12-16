@@ -43,3 +43,27 @@ Step 1 is up on the preview https://web.floppastreamchat.pages.dev/web/ and was 
   highlights/sounds, emote picker, the link from the main site.
 - Files: `src/web/` (index.html, web.css, web.js), copied to `updates/web/` by `tools/build_site.py`; CSP for
   `/web/*` in `updates/_headers`.
+
+## Finished (2026-12-16, Floppa StreamChat 0.5.24): public at /web/
+
+- Kick: the worker `floppastreamchat-kick` (source `relay/kick.js`, deployed with the Cloudflare API: script upload with
+  a Durable Object binding ROOMS, class KickRoom, migration v1 new_sqlite_classes; workers.dev
+  floppastreamchat-kick.eggers-kian.workers.dev). One Durable Object per channel holds one Centrifugo socket to Kick
+  (Origin kick.com, like src/kick.rs) and sends `{info}`, `{status}` and `{ev, data}` to every web tab watching that
+  channel; it disconnects from Kick when the last tab leaves, refreshes live state and viewers every 2 minutes, and
+  only accepts the web app's own pages (Origin floppastreamchat.pages.dev or a preview). Tested 2026-12-16 with a live
+  channel (joaoferreira, 108k viewers) in headless Chrome: Twitch xqc and Kick merged in one split.
+- Platform icons by default (like the app 0.5.21), text tags as the option and while an icon fails.
+- Usercards (the other session's, above) plus mod tools for channels you moderate: Delete message, Timeout 1 min /
+  10 min / 1 hour, Ban, Unban through Helix (scopes moderator:manage:chat_messages and moderator:manage:banned_users;
+  logins from before need to log in again for them).
+- Highlights: own words (Settings), the mention sound (src/web/ping.ogg: Android notification sound "Ariel", Apache 2.0,
+  the same as FINALS DATA's and Floppa Studio's), at most every 2 seconds, never for history.
+- Emote picker (Emotes button, Ctrl+E): your Twitch emotes (Helix /chat/emotes/user, user:read:emotes), the channel's and
+  the global BTTV / FFZ / 7TV emotes, with search.
+- Public: no more noindex, canonical and OG tags, in the sitemap and llms.txt, "Web version" in the site menu and
+  "Use it in your browser" on the home page.
+- Kian to check once: the Twitch app (client id mlrc7ldr84h49lmanwnjdutqdeb5zr, dev.twitch.tv console) needs
+  https://floppastreamchat.pages.dev/web/ as an OAuth Redirect URL, or Log in with Twitch stops on Twitch's page.
+- Not in the web version (the app has them): Instagram, channel points, tray, OBS overlay server, Kick sending.
+
