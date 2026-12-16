@@ -97,7 +97,11 @@
   // A message: {id, key ("tw:name"), p ("tw"|"yt"|"tt"), name, user, uid, color, badges:[{u}|{l,c}], parts:[{t}|{e,n,z}|{l}],
   // me, sys, notice, mention, first, time}
   var listeners = {}; // source key -> [fn(msg | {del} | {clear} | {clearUser} | {status})]
-  function emit(key, ev) { (listeners[key] || []).forEach(function (fn) { fn(ev); }); }
+  var lastStatus = {}; // source key -> last {status, live}, shown when a split opens later
+  function emit(key, ev) {
+    if (ev.status != null) lastStatus[key] = ev;
+    (listeners[key] || []).forEach(function (fn) { fn(ev); });
+  }
   function listen(key, fn) { (listeners[key] = listeners[key] || []).push(fn); return function () { listeners[key] = (listeners[key] || []).filter(function (f) { return f !== fn; }); }; }
 
   function defaultColor(name) {
@@ -254,7 +258,7 @@
       if (cmd === "ROOMSTATE" && t["room-id"] && rooms[ch] !== t["room-id"]) {
         rooms[ch] = t["room-id"];
         loadChannel(ch, t["room-id"]);
-        emit("tw:" + ch, { status: "Connected" });
+        emit("tw:" + ch, { status: "Connected", live: true });
       } else if (cmd === "PRIVMSG") {
         emit("tw:" + ch, build(ch, t, trailing, nick));
       } else if (cmd === "USERNOTICE") {
@@ -604,10 +608,20 @@
       empty.appendChild(b);
       msgs.appendChild(empty);
     }
+    function showStatus() {
+      var parts = [], live = false;
+      srcs.forEach(function (s) {
+        var st = lastStatus[s.p + ":" + s.name];
+        if (st) { parts.push((multi ? label(s) + ": " : "") + st.status); live = live || !!st.live; }
+      });
+      stat.textContent = parts.join("  |  ");
+      stat.classList.toggle("live", live);
+    }
+    showStatus();
     var offs = srcs.map(function (s) {
       var key = s.p + ":" + s.name;
       return listen(key, function (ev) {
-        if (ev.status != null) { stat.textContent = ev.status; stat.classList.toggle("live", !!ev.live); return; }
+        if (ev.status != null) { showStatus(); return; }
         if (ev.del) { msgs.querySelectorAll(".msg").forEach(function (r) { if (r.dataset.id === ev.del) r.classList.add("deleted"); }); return; }
         if (ev.clearUser) { msgs.querySelectorAll(".msg").forEach(function (r) { if (r.dataset.uid === ev.clearUser) r.classList.add("deleted"); }); return; }
         if (ev.clear) { msgs.appendChild(el("div", "msg sys", "Chat was cleared by a moderator")); return; }

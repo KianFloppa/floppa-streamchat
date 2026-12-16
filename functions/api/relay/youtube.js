@@ -76,6 +76,16 @@ export async function onRequestGet({ request }) {
       const p = jsonAfter(html, "ytInitialPlayerResponse = ");
       const d = p && p.videoDetails;
       if (d && d.videoId && (d.isLive || d.isUpcoming || d.isLiveContent)) return json({ video: d.videoId, title: d.title || "" }, 200, 30);
+      // YouTube often answers the player part with "confirm you're not a bot", but the page data still names the video
+      // a /live page shows: currentVideoEndpoint. It is only there when the channel is live (or has an upcoming stream).
+      const data = jsonAfter(html, 'var ytInitialData = ') || jsonAfter(html, 'window["ytInitialData"] = ');
+      const cur = data && data.currentVideoEndpoint && data.currentVideoEndpoint.watchEndpoint;
+      if (cur && VIDEO.test(cur.videoId || "")) {
+        const runs = (((((data.contents || {}).twoColumnWatchNextResults || {}).results || {}).results || {}).contents || [])
+          .map((c) => c.videoPrimaryInfoRenderer).filter(Boolean)[0];
+        const title = runs && runs.title && (runs.title.runs || []).map((r) => r.text).join("");
+        return json({ video: cur.videoId, title: title || "" }, 200, 30);
+      }
       const canon = after(html, '<link rel="canonical" href="https://www.youtube.com/watch?v=');
       if (canon && VIDEO.test(canon)) return json({ video: canon, title: "" }, 200, 30);
       return json({ video: null }, 200, 30);

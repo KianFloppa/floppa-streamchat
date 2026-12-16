@@ -1,3 +1,4 @@
+[hidden] { display: none !important; }
 /* Floppa StreamChat Web: the app's look (src/layout.rs THEME) in the browser. */
 :root {
   --bg: #121212; --bg-alt: #191919; --bar: #0e0e0e; --text: #e6e6e6; --system: #8c8c8c; --link: #66a3ff;
