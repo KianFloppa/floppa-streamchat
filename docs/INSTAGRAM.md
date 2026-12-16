@@ -7,7 +7,8 @@ The easy way: one button in Settings, Instagram Live. Code: `src/ig_login.rs` (a
 
 1. Make Floppa StreamChat's Meta app (developers.facebook.com, use case "Manage messaging and content on Instagram",
    Instagram API with Instagram Login), add the redirect URI `https://floppastreamchat.pages.dev/api/ig/callback`.
-2. Cloudflare Pages project `floppastreamchat`: KV namespace bound as `IG_LOGIN`, secrets `IG_APP_ID` and
+2. Cloudflare Pages project `floppastreamchat`: KV namespace `floppastreamchat-ig-login` bound as `IG_LOGIN` (done
+   2026-12-16, production and preview), secrets `IG_APP_ID` and
    `IG_APP_SECRET`.
 3. Put the app ID into `APP_ID` in src/ig_login.rs (the button shows only then) and release.
 4. Until Meta's App Review approves `instagram_business_basic` and `instagram_business_manage_comments`, only accounts
