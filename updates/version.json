@@ -1,15 +1,15 @@
 {
-  "version": "0.5.11",
-  "sha256": "3b9ce263557e30215bb5f673a4e80ed4f134989e9e52d2be79adf2a4decc785b",
+  "version": "0.5.12",
+  "sha256": "3037879ecd3dbff6f1d3d72db74172a5e44534b021efc57885ecdef25b2d409f",
   "file": "FloppaStreamChat.exe",
-  "notes": "Instagram Live settings are only about the comments now, with buttons that open the right Meta pages. Going live happens in Floppa Studio.",
+  "notes": "0.5.12: Log in with Instagram (Facebook Login for Business, Page token)",
   "date": "2026-12-16",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "65e77b8aa8ba86692064718268ff405f9568ce9a6db9df4369964984f46c64c1"
+    "sha256": "13ee7433598ed7cdf1c5bab1bad3347a4bbf6ab1f02f133f9690acea886b4760"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "fafe5f9ab9754f41c4d015eb402db02498a5f2a01ba48850ca9dabf0b70d1dc8"
+    "sha256": "67d2c108f3867da77d3f3555cee94677232b29da6fa851a4f6238b9159174eea"
   }
 }
