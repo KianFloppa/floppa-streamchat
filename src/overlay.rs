@@ -160,12 +160,21 @@ fn message_json(m: &Message, look: &Look) -> Option<String> {
             Elem::Glue => json!({"g": 1}),
         });
     }
+    // badges that weren't loaded when the message came in are looked up again (same as the app)
     let badges: Vec<_> = m
         .badges
         .iter()
-        .map(|b| match &b.url {
-            Some(u) => json!({"u": &**u}),
-            None => json!({"l": b.label, "c": hex(b.color)}),
+        .filter_map(|b| {
+            let found = match (&b.url, &b.key) {
+                (None, Some(key)) => crate::twitch::lookup_badge(&m.source.name, key),
+                _ => None,
+            };
+            let b = found.as_ref().unwrap_or(b);
+            match &b.url {
+                Some(u) => Some(json!({"u": &**u})),
+                None if b.label.is_empty() => None,
+                None => Some(json!({"l": b.label, "c": hex(b.color)})),
+            }
         })
         .collect();
     let me = m.elems.iter().any(|e| matches!(e, Elem::Colored(..)));

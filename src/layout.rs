@@ -286,6 +286,15 @@ impl Entry {
             }
             if style.show_badges {
                 for b in &msg.badges {
+                    // a Twitch badge that wasn't loaded yet when the message came in: look it up again
+                    let found = match (&b.url, &b.key) {
+                        (None, Some(key)) => crate::twitch::lookup_badge(&msg.source.name, key),
+                        _ => None,
+                    };
+                    let b = found.as_ref().unwrap_or(b);
+                    if b.url.is_none() && b.label.is_empty() {
+                        continue;
+                    }
                     let mut piece = match &b.url {
                         Some(url) => {
                             let bs = (row_h * 0.95).round().max(14.0);

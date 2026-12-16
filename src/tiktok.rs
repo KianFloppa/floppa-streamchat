@@ -215,7 +215,7 @@ fn user_fields(msg: &mut Message, user: &Value) {
 fn badges(user: &Value, identity: &Value) -> Vec<Badge> {
     let mut out = Vec::new();
     let flag = |k: &str| identity[k].as_bool().unwrap_or(false);
-    let mut push = |label: &str, color: Color32, tip: &str| out.push(Badge { url: None, label: label.into(), color, tooltip: tip.into() });
+    let mut push = |label: &str, color: Color32, tip: &str| out.push(Badge { key: None, url: None, label: label.into(), color, tooltip: tip.into() });
     if flag("isAnchor") {
         push("HOST", Color32::from_rgb(0xFE, 0x2C, 0x55), "Streamer");
     }
@@ -229,7 +229,7 @@ fn badges(user: &Value, identity: &Value) -> Vec<Badge> {
     for b in user["badgeList"].as_array().into_iter().flatten().take(3) {
         if let Some(url) = first_url(&b["image"]["image"]) {
             let tip = b["text"]["defaultPattern"].as_str().or(b["str"]["str"].as_str()).unwrap_or("Badge").to_string();
-            out.push(Badge { url: Some(url), label: String::new(), color: Color32::TRANSPARENT, tooltip: tip });
+            out.push(Badge { key: None, url: Some(url), label: String::new(), color: Color32::TRANSPARENT, tooltip: tip });
         }
     }
     out

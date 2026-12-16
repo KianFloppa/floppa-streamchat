@@ -166,7 +166,7 @@ impl Default for Settings {
             total_viewers: true,
             tray_icon: true,
             close_to_tray: false,
-            twitch_style: false,
+            twitch_style: true, // on for new users (owner, 2026-12-16); a settings file without the field keeps it off
             slow_background: true,
             separator_lines: false,
             animate_emotes: true,

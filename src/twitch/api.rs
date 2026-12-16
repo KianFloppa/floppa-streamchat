@@ -135,6 +135,7 @@ pub fn builtin_badges(store: &Store) {
     let mut map = store.global_badges.write().unwrap();
     for (key, uuid, title) in list {
         map.entry(key.to_string()).or_insert(Badge {
+            key: None,
             url: Some(Arc::from(format!("https://static-cdn.jtvnw.net/badges/v1/{uuid}/{}", net::img_scale()))),
             label: String::new(),
             color: Color32::TRANSPARENT,
@@ -158,6 +159,7 @@ fn parse_badges(v: &Value) -> HashMap<String, Badge> {
             out.insert(
                 format!("{set_id}/{id}"),
                 Badge {
+                    key: None,
                     url: url.map(Arc::from),
                     label: String::new(),
                     color: Color32::TRANSPARENT,

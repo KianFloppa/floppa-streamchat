@@ -161,6 +161,10 @@ pub struct Emote {
 
 #[derive(Clone, Debug)]
 pub struct Badge {
+    /// Twitch: "set/version" (for example "subscriber/12") of a badge whose image wasn't known yet when the message
+    /// came in. It is looked up again when the message is measured, so badges that load a moment later (the channel's
+    /// sub badges, which load right after joining) still show up. None for everything else.
+    pub key: Option<Arc<str>>,
     pub url: Option<Arc<str>>,
     pub label: String,
     pub color: Color32,
@@ -262,6 +266,9 @@ pub type MessageRef = Arc<Message>;
 /// Events from the network threads to the UI thread.
 pub enum Event {
     Message(MessageRef),
+    /// Twitch badges (global or a channel's own) finished loading: messages are measured again, so badges that were
+    /// still unknown when the message came in (see `Badge::key`) show their images.
+    BadgesLoaded,
     /// Recent messages loaded when a chat is opened (oldest first).
     History { source: Source, msgs: Vec<MessageRef> },
     /// One message was deleted (Twitch CLEARMSG / YouTube removal).

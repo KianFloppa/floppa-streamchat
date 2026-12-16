@@ -252,7 +252,7 @@ fn author(r: &Value, msg: &mut Message) {
         let b = &b["liveChatAuthorBadgeRenderer"];
         let tooltip = b["tooltip"].as_str().unwrap_or_default().to_string();
         if let Some(url) = thumb(&b["customThumbnail"]) {
-            msg.badges.push(Badge { url: Some(Arc::from(url)), label: String::new(), color: Color32::TRANSPARENT, tooltip });
+            msg.badges.push(Badge { key: None, url: Some(Arc::from(url)), label: String::new(), color: Color32::TRANSPARENT, tooltip });
             msg.color = Color32::from_rgb(0x2b, 0xa6, 0x40);
             continue;
         }
@@ -267,7 +267,7 @@ fn author(r: &Value, msg: &mut Message) {
         } else if label == "MOD" {
             msg.color = Color32::from_rgb(0x5e, 0x84, 0xf1);
         }
-        msg.badges.push(Badge { url: None, label: label.into(), color, tooltip });
+        msg.badges.push(Badge { key: None, url: None, label: label.into(), color, tooltip });
     }
 }
 

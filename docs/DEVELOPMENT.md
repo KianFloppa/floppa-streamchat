@@ -79,13 +79,16 @@ Without `APK_KEYSTORE` (the key is on the owner's PC) `release.sh` builds Window
 - Search engines (done 2026-12-12): Google Search Console verified with `updates/googlee3e2342532254b80.html` (written by the generator; never remove it) and `sitemap.xml` submitted; Bing Webmaster Tools verified with the `msvalidate.01` meta tag on the home page and `sitemap.xml` submitted; IndexNow pings changed pages on every push (`.github/workflows/indexnow.yml`).
 - Cloudflare Pages project `floppastreamchat` (created 2026-12-12 through the API, GitHub source `KianFloppa/floppa-streamchat`, branch `main`, output `updates`, Durable Object binding `PRESENCE` to the `kianfloppa-live` worker's namespace).
 
-## Status (2026-12-16, version 0.5.5)
+## Status (2026-12-16, version 0.5.6)
 
 Done and released: Twitch, YouTube, Kick, TikTok (Euler Stream key or the TikTok page on Windows) and Instagram Live chat; OBS overlay (same look as the app) and the web overlay maker; mod tools like the official Twitch chat; sub emotes of your account; full-quality badges and emotes on hover; activity feed window; Twitch style (optional: cheer images, gift bombs as one line, colored notices; only changes those special messages); square platform icons (default since 0.5.4, existing users switched once by `settings_rev`); tray icon; Check for updates on the About page; channel points window; your own channel marked in its split; limitations page.
 
 Released in 0.5.5 (tested on Linux against a fake Floppa Studio, `cargo test studio`): the Floppa Studio link (src/studio.rs: app-path.txt, connect by itself from Floppa Studio's link file, `streamchat_hello` every 5 s, "Open / Get Floppa Studio" on the Instagram Live page, the About page and in the tray). The Windows parts (app-path.txt, tray item) were only compiled by reading, never on Windows: the cloud Windows build is the first real compile. Open on Floppa Studio's side: write its own `%APPDATA%\FloppaStudio\app-path.txt` at start so "Open Floppa Studio" also finds a copy outside the standard folders (StreamChat already reads that file).
 
+0.5.6: late-loading badges are looked up again (src/twitch/mod.rs `lookup_badge`, `Event::BadgesLoaded`), the usercard shows no mod buttons on yourself or the channel owner, Twitch style is on for new installs.
+
 Not tested on real hardware or with a real login yet (ask the owner for feedback):
+- the real sub badges on your own messages after 0.5.6 (owner reported "SUB" in 0.5.5)
 - the Floppa Studio link on a PC with a real Floppa Studio (bottom bar should say "StreamChat: connected" within 5 s; Go live without a typed password)
 - the Windows tray (Show, quiet Check for updates, close to tray)
 - everything that needs a Twitch login with the new scopes: sub emotes, mod tools, AutoMod, EventSub follows, the channel points window and redemptions (log out and in once in Settings, Accounts)

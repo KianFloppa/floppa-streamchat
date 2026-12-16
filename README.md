@@ -57,6 +57,11 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 
 ## Changelog
 
+### 0.5.6 (2026-12-16)
+- Badges that load late: a Twitch badge whose image wasn't known when its message came in (the channel's sub badges load a moment after joining; your own messages took their badges at that moment) keeps its key (`Badge::key`) and is looked up again when the message is measured (`twitch::lookup_badge`, channel first, then global). `Event::BadgesLoaded` re-measures after channel or global badges load. Same in the OBS overlay. Unknown badges without an image stay hidden instead of being dropped, so they show once known. Test: `cargo test badge_tests`.
+- Usercard: on yourself it says "This is you" (and "the owner of this channel" in your own channel) instead of timeout, ban, warn, shoutout, mod and VIP buttons; on the channel owner, moderators see "can't be moderated".
+- Twitch style is on for new installs (existing settings keep their choice).
+
 ### 0.5.5 (2026-12-16)
 - Floppa Studio link (src/studio.rs): when Floppa Studio runs on the same PC, StreamChat connects by itself with the address and password Floppa Studio leaves in `%APPDATA%\FloppaStudio\streamchat-link.json` (only `ws://127.0.0.1` / `localhost` is taken), so Instagram Go live needs no copied password, and it calls `streamchat_hello` every 5 s so Floppa Studio's bottom bar shows "StreamChat: connected". Settings, Instagram Live: "Connect to Floppa Studio on this PC by itself" (on) with a status dot; the typed address and password stay as the fallback.
 - `%LOCALAPPDATA%\FloppaStreamChat\app-path.txt` is written at every start (Windows), so Floppa Studio's "Open Floppa StreamChat" works.

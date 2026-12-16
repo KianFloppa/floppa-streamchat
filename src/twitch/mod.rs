@@ -27,6 +27,7 @@ pub struct Twitch {
 
 impl Twitch {
     pub fn start(store: Arc<Store>, events: Sender<Event>, ctx: egui::Context) -> Self {
+        let _ = BADGE_STORE.set(store.clone());
         let (tx, rx) = channel();
         std::thread::Builder::new()
             .name("twitch-irc".into())
@@ -115,6 +116,19 @@ pub fn parse_line(line: &str) -> Option<IrcMsg<'_>> {
 
 // ---------------------------------------------------------------- message building
 
+/// The shared store, for looking badges up again while measuring (`lookup_badge`).
+static BADGE_STORE: std::sync::OnceLock<Arc<Store>> = std::sync::OnceLock::new();
+
+/// A Twitch badge by "set/version" for a channel: the channel's own badge first (custom sub and bits badges), then
+/// Twitch's global one. Used for badges that weren't loaded yet when their message came in.
+pub fn lookup_badge(channel: &str, key: &str) -> Option<Badge> {
+    let store = BADGE_STORE.get()?;
+    if let Some(b) = store.channel_badges.read().unwrap().get(channel).and_then(|m| m.get(key)) {
+        return Some(b.clone());
+    }
+    store.global_badges.read().unwrap().get(key).filter(|b| b.url.is_some()).cloned()
+}
+
 fn badges_for(store: &Store, channel: &str, tag: &str) -> Vec<Badge> {
     let mut out = Vec::new();
     if tag.is_empty() {
@@ -136,13 +150,16 @@ fn badges_for(store: &Store, channel: &str, tag: &str) -> Vec<Badge> {
                 continue;
             }
         }
+        // Not known yet (the channel's badges load a moment after joining, Twitch's global list needs a login):
+        // a placeholder that remembers the badge, so it shows its real image once that has loaded. Without an image
+        // only these three show a short text; other unknown badges stay hidden until their image is known.
         let (label, color) = match set {
             "subscriber" | "founder" => ("SUB", Color32::from_rgb(0x82, 0x48, 0xd8)),
             "bits" => ("BITS", Color32::from_rgb(0x9c, 0x5c, 0xd6)),
             "sub-gifter" => ("GIFT", Color32::from_rgb(0x2f, 0x7f, 0x8f)),
-            _ => continue,
+            _ => ("", Color32::TRANSPARENT),
         };
-        out.push(Badge { url: None, label: label.into(), color, tooltip: b.replace('/', " ") });
+        out.push(Badge { key: Some(Arc::from(b)), url: None, label: label.into(), color, tooltip: b.replace('/', " ") });
     }
     out
 }
@@ -609,6 +626,7 @@ fn run(rx: Receiver<Cmd>, store: Arc<Store>, events: Sender<Event>, ctx: egui::C
                                     }
                                     api::load_channel_emotes(&store, &ch, &rid);
                                     api::load_channel_badges(&store, &ch, &rid);
+                                    let _ = ev.send(Event::BadgesLoaded);
                                     if store.load_history.load(std::sync::atomic::Ordering::Relaxed) {
                                         load_history(&store, &ch, &ev);
                                     }
@@ -721,5 +739,30 @@ mod parse_tests {
         let m = parse_line(":tmi.twitch.tv ROOMSTATE #kaicenat").unwrap();
         assert_eq!(m.params, vec!["#kaicenat"]);
         assert_eq!(m.trailing, None);
+    }
+}
+
+#[cfg(test)]
+mod badge_tests {
+    use super::*;
+
+    /// A sub badge that wasn't loaded yet shows "SUB", remembers its key, and finds the channel's real badge once
+    /// the channel's badges have loaded (what happened to your own messages right after joining).
+    #[test]
+    fn late_channel_badges_are_found() {
+        let store = Arc::new(Store::default());
+        let _ = BADGE_STORE.set(store.clone());
+        let b = badges_for(&store, "latechan", "broadcaster/1,subscriber/12,some-new-badge/1");
+        assert_eq!(b.len(), 3);
+        assert_eq!(b[1].label, "SUB");
+        assert_eq!(b[1].key.as_deref(), Some("subscriber/12"));
+        // unknown badges get no text (they stay hidden until their image is known)
+        assert_eq!(b[2].label, "");
+        assert!(lookup_badge("latechan", "subscriber/12").is_none());
+        let real = Badge { key: None, url: Some(Arc::from("https://example.com/sub12")), label: String::new(), color: Color32::TRANSPARENT, tooltip: "1-Year Subscriber".into() };
+        store.channel_badges.write().unwrap().insert("latechan".into(), HashMap::from([("subscriber/12".to_string(), real)]));
+        let found = lookup_badge("latechan", "subscriber/12").expect("found after loading");
+        assert_eq!(found.url.as_deref(), Some("https://example.com/sub12"));
+        assert!(lookup_badge("otherchan", "subscriber/12").is_none());
     }
 }

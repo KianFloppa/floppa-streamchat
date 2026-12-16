@@ -139,7 +139,7 @@ fn badges(identity: &Value, info: &ChannelInfo) -> Vec<Badge> {
         if kind == "subscriber" {
             let months = b["count"].as_u64().unwrap_or(1);
             if let Some((_, url)) = info.sub_badges.iter().rev().find(|(m, _)| *m <= months) {
-                out.push(Badge { url: Some(url.clone()), label: String::new(), color: Color32::TRANSPARENT, tooltip: format!("Subscriber ({months} months)") });
+                out.push(Badge { key: None, url: Some(url.clone()), label: String::new(), color: Color32::TRANSPARENT, tooltip: format!("Subscriber ({months} months)") });
                 continue;
             }
         }
@@ -155,7 +155,7 @@ fn badges(identity: &Value, info: &ChannelInfo) -> Vec<Badge> {
             "staff" => ("STAFF", Color32::from_rgb(0x30, 0x30, 0x30)),
             _ => continue,
         };
-        out.push(Badge { url: None, label: label.into(), color, tooltip: text });
+        out.push(Badge { key: None, url: None, label: label.into(), color, tooltip: text });
     }
     out
 }

@@ -187,10 +187,12 @@ impl App {
         {
             let store = store.clone();
             let ctx = ctx.clone();
+            let tx = tx.clone();
             std::thread::spawn(move || {
                 api::load_user_emotes(&store);
                 api::load_global_emotes(&store);
                 api::load_global_badges(&store);
+                let _ = tx.send(Event::BadgesLoaded);
                 ctx.request_repaint();
             });
         }
@@ -649,6 +651,8 @@ impl App {
                     }
                 }
                 Event::RoomId { .. } => {}
+                // measure again: placeholders ("SUB") become the channel's real badges
+                Event::BadgesLoaded => self.style_gen += 2,
                 Event::NeedCjkFont => {
                     if !self.cjk {
                         self.cjk = true;
@@ -667,8 +671,10 @@ impl App {
                             self.twitch.relogin();
                             let store = self.store.clone();
                             let c = ctx.clone();
+                            let tx = self.tx.clone();
                             std::thread::spawn(move || {
                                 api::load_global_badges(&store);
+                                let _ = tx.send(Event::BadgesLoaded);
                                 api::load_user_emotes(&store);
                                 c.request_repaint();
                             });
@@ -1714,6 +1720,15 @@ impl App {
         let is_mod = msg.source.platform == Platform::Twitch && self.mod_channels.contains(&msg.source.name);
         let is_owner = msg.source.platform == Platform::Twitch
             && self.settings.account.as_ref().is_some_and(|a| self.store.room_ids.read().unwrap().get(&msg.source.name) == Some(&a.user_id));
+        // nobody can time out, ban, warn or mod themselves or the channel's owner: no buttons for that
+        let my_id = self.settings.account.as_ref().map(|a| a.user_id.clone());
+        let my_login = self.settings.account.as_ref().map(|a| a.login.to_lowercase());
+        let target_is_me = msg.source.platform == Platform::Twitch
+            && ((!msg.user_id.is_empty() && my_id.as_deref() == Some(msg.user_id.as_str()))
+                || my_login.as_deref() == Some(msg.user_login.to_lowercase().as_str()));
+        let target_is_owner = msg.source.platform == Platform::Twitch
+            && !msg.user_id.is_empty()
+            && self.store.room_ids.read().unwrap().get(&msg.source.name) == Some(&msg.user_id);
         let style_gen = self.style_gen + 1000;
         let profile = card.profile.lock().unwrap().clone();
         let avatar = profile.as_ref().and_then(|p| p.avatar.clone()).and_then(|u| match self.images.get(&u) {
@@ -1776,7 +1791,11 @@ impl App {
                         }
                     }
                 });
-                if is_mod {
+                if target_is_me && (is_mod || is_owner) {
+                    ui.label(egui::RichText::new(if is_owner { "This is you, the owner of this channel." } else { "This is you." }).color(THEME.system));
+                } else if target_is_owner && is_mod {
+                    ui.label(egui::RichText::new("The owner of this channel: can't be moderated.").color(THEME.system));
+                } else if is_mod {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(egui::RichText::new("Moderate:").color(THEME.system));
                         for (label, secs) in [("1m", 60), ("10m", 600), ("1h", 3600), ("1d", 86400)] {
@@ -1798,7 +1817,7 @@ impl App {
                         }
                     });
                 }
-                if is_owner {
+                if is_owner && !target_is_me {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(egui::RichText::new("Your channel:").color(THEME.system));
                         for (label, cmd) in [
