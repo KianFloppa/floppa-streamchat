@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.27",
+  "date": "2026-12-17",
+  "notes": "0.5.27: Fixed sending to Kick from the app"
+ },
+ {
   "version": "0.5.26",
   "date": "2026-12-17",
   "notes": "0.5.26: Send to chooser (Twitch, Kick, YouTube or all), Log in with YouTube, Accounts page redone"

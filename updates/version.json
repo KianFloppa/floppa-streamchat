@@ -1,15 +1,15 @@
 {
-  "version": "0.5.26",
-  "sha256": "5d4fea182f55f36293fb537740a1d66901f863ca8335911079950f2b8899e751",
+  "version": "0.5.27",
+  "sha256": "6d326b1f91fd8dffa21c9545a29d2c5efd37ee578a272dc87279422a16158b58",
   "file": "FloppaStreamChat.exe",
-  "notes": "0.5.26: Send to chooser (Twitch, Kick, YouTube or all), Log in with YouTube, Accounts page redone",
+  "notes": "0.5.27: Fixed sending to Kick from the app",
   "date": "2026-12-17",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "68696e730657c5903917b4f230f3b150c3f75fc0bf108f021a228eedcd55e688"
+    "sha256": "56c017f70f1c9752d7faabb339e4324a717dce994e89656b2292d69a009a5149"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "88beb5837e1e1f8d1f7f1ff82fd6829e9eecdd6e1821fe8f77be089b5978d0b7"
+    "sha256": "cc5d7b394e2aa2076806175142fc596acee4706fdccb72620a820148854f4620"
   }
 }
