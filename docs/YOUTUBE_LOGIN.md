@@ -12,6 +12,9 @@ Tokens live in settings.json (app) or localStorage (web version) only.
 
 ## Setup (once)
 
+Done 2026-12-17: client created, Client ID in wrangler.toml, secret saved by Kian, audience "In production".
+
+
 1. Google Cloud project "Default Gemini Project" (gen-lang-client-0549696946, YouTube Data API v3 already on):
    Google Auth Platform, Clients, Create client, type Web application, name "Floppa StreamChat (YouTube login)",
    redirect URI `https://floppastreamchat.pages.dev/api/yt/callback`.
