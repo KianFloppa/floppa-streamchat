@@ -1,15 +1,15 @@
 {
-  "version": "0.5.24",
-  "sha256": "c842d64dc268dc814b3e85853f016c3b453ddfba02daf41d81768498f085e938",
+  "version": "0.5.25",
+  "sha256": "a11d651ef705d3aa7cdec2441bd557c4296d027ee109a3fbbc39cd450c80e38a",
   "file": "FloppaStreamChat.exe",
-  "notes": "0.5.24: sending to Kick (Log in with Kick)",
+  "notes": "0.5.25: Kick chat through the relay when Kick blocks the PC (HTTP 403)",
   "date": "2026-12-17",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "0b3bc2d0b8d9a2c153d6c2384698acc0958dc30df10d97f7b3a1339b549c0940"
+    "sha256": "20a9fbce6cf89e1ad58b8a943e8c05000fa6045ae0cfda4d63558cf76a4c0b03"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "d9e9ebda520b24d4ab008185458667dbe61b6af39b7e0034769db5d6da2f8eb3"
+    "sha256": "de63549985d3dd41bbf27cbfbe9d61766424e50845fc8275969b39558b9c0077"
   }
 }
