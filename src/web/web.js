@@ -31,6 +31,7 @@
       selected: d.selected | 0,
       account: d.account || null,
       kick: d.kick || null,
+      yt: d.yt || null,
       set: Object.assign({ font: 14, ts: true, badges: true, tags: true, icons: true, euler: "", highlights: "", sound: false }, d.set || {}),
     };
   }
@@ -166,6 +167,81 @@
       });
     }
     return fresh.then(lookup).then(function () { return post(true); });
+  }
+
+  // ------------------------------------------------------------------ YouTube login and sending
+
+  var YT_API = "/api/yt/";
+  var ytVideos = {}; // YouTube source name -> live video the reader is on
+  var ytChats = {}; // video -> live chat id
+  function ytLogin() {
+    getJson(YT_API + "start?from=web").then(function (v) {
+      if (v && v.state && typeof v.url === "string" && v.url.indexOf("https://accounts.google.com/") === 0) {
+        sessionStorage.setItem("fsc-yt-state", v.state);
+        location.href = v.url;
+      } else toast("Log in with YouTube is not set up yet. Try again later.");
+    });
+  }
+  function ytLogout() {
+    state.yt = null;
+    save(); renderAccount(); renderAll();
+  }
+  function finishYtLogin() {
+    var m = /^#yt=([0-9a-f]{64})$/.exec(location.hash);
+    if (!m) return Promise.resolve();
+    history.replaceState(null, "", location.pathname + location.search);
+    if (m[1] !== sessionStorage.getItem("fsc-yt-state")) return Promise.resolve();
+    sessionStorage.removeItem("fsc-yt-state");
+    return getJson(YT_API + "pickup?state=" + m[1]).then(function (v) {
+      if (v && v.token) {
+        state.yt = { token: v.token, refresh: v.refresh || "", expires: v.expires || 0, login: v.login || "" };
+        save();
+      } else if (v && v.error) toast(v.error);
+    });
+  }
+  function ytRefresh() {
+    if (!state.yt || !state.yt.refresh) return Promise.reject(new Error("Log in with YouTube again (Settings)"));
+    return fetch(YT_API + "refresh", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ refresh: state.yt.refresh }) })
+      .then(function (r) { return r.json().then(function (v) { return { ok: r.ok, v: v }; }); })
+      .then(function (x) {
+        if (!x.ok || !x.v.token) {
+          state.yt = null; save(); renderAll();
+          throw new Error("YouTube ended the login. Log in with YouTube again in Settings.");
+        }
+        state.yt = { token: x.v.token, refresh: x.v.refresh || state.yt.refresh, expires: x.v.expires || 0, login: state.yt.login };
+        save();
+      });
+  }
+  function gErr(v) { return v && v.error && v.error.message ? " (" + String(v.error.message).slice(0, 140) + ")" : ""; }
+  function ytSend(name, text) {
+    var video = ytVideos[name];
+    if (!video) return Promise.reject(new Error("This YouTube channel isn't live right now"));
+    var fresh = state.yt.expires && state.yt.expires < Date.now() / 1000 + 60 ? ytRefresh() : Promise.resolve();
+    function chatId(retry) {
+      if (ytChats[video]) return Promise.resolve(ytChats[video]);
+      return fetch("https://www.googleapis.com/youtube/v3/videos?part=liveStreamingDetails&id=" + encodeURIComponent(video), { headers: { authorization: "Bearer " + state.yt.token } })
+        .then(function (r) {
+          if (r.status === 401 && retry) return ytRefresh().then(function () { return chatId(false); });
+          return r.json().then(function (v) {
+            var id = v && v.items && v.items[0] && v.items[0].liveStreamingDetails && v.items[0].liveStreamingDetails.activeLiveChatId;
+            if (!id) throw new Error("This YouTube stream has no live chat right now" + gErr(v));
+            ytChats[video] = id;
+            return id;
+          });
+        });
+    }
+    function post(id, retry) {
+      return fetch("https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet", {
+        method: "POST",
+        headers: { authorization: "Bearer " + state.yt.token, "content-type": "application/json" },
+        body: JSON.stringify({ snippet: { liveChatId: id, type: "textMessageEvent", textMessageDetails: { messageText: text } } }),
+      }).then(function (r) {
+        if (r.ok) return;
+        if (r.status === 401 && retry) return ytRefresh().then(function () { return post(id, false); });
+        return r.json().catch(function () { return {}; }).then(function (v) { throw new Error("YouTube did not take the message" + gErr(v)); });
+      });
+    }
+    return fresh.then(function () { return chatId(true); }).then(function (id) { return post(id, true); });
   }
 
   // ------------------------------------------------------------------ message model and listeners
@@ -494,6 +570,7 @@
         var f = await getJson("/api/relay/youtube?find=" + encodeURIComponent(target));
         if (!alive.on) return;
         if (!f || f.error || !f.video) { status(f && f.error ? "YouTube: " + f.error : "Offline. Checking again every minute."); await sleep(60000); continue; }
+        ytVideos[target] = f.video;
         var o = await getJson("/api/relay/youtube?open=" + encodeURIComponent(f.video));
         if (!o || o.error || !o.cont) { status(o && o.error ? "YouTube: " + o.error : "Live chat not available"); await sleep(60000); continue; }
         emit(key, { status: "Live" + (f.title ? ": " + f.title : ""), live: true });
@@ -1041,38 +1118,74 @@
         if (!frame) frame = requestAnimationFrame(flush);
       });
     });
-    // sending: Twitch channels of this split when logged in with Twitch, Kick channels when logged in with Kick.
-    // With both, the platform button in front of the message box switches where it goes.
-    var twCh = state.account ? srcs.filter(function (s) { return s.p === "tw"; }).map(function (s) { return s.name; }) : [];
-    var kkCh = state.kick ? srcs.filter(function (s) { return s.p === "kk"; }).map(function (s) { return s.name; }) : [];
-    if (twCh.length || kkCh.length) {
+    // sending: every chat of this split on a platform you're logged in to. With more than one, the "Send to"
+    // button in front of the message box picks one of them or all at once (Alt+S switches).
+    var targets = [];
+    function firstOf(p) { var x = srcs.filter(function (s) { return s.p === p; })[0]; return x && x.name; }
+    if (state.account && firstOf("tw")) targets.push({ p: "tw", name: firstOf("tw"), label: "Twitch" });
+    if (state.kick && firstOf("kk")) targets.push({ p: "kk", name: firstOf("kk"), label: "Kick" });
+    if (state.yt && firstOf("yt")) targets.push({ p: "yt", name: firstOf("yt"), label: "YouTube" });
+    if (targets.length) {
       form.hidden = false;
       var input = form.querySelector("input"), emoteBtn = form.querySelector(".emote-btn"), to = form.querySelector(".send-to");
-      var target = twCh.length && !(kkCh.length && split.sendKick) ? "tw" : "kk";
+      var choice = split.sendTo || "";
+      if (choice !== "all" && !targets.some(function (t) { return t.p === choice; })) choice = targets[0].p;
+      if (choice === "all" && targets.length < 2) choice = targets[0].p;
+      var current = function () { return choice === "all" ? targets : targets.filter(function (t) { return t.p === choice; }); };
+      var menu = null;
+      var closeMenu = function () { if (menu) { menu.remove(); menu = null; } };
       var showTarget = function () {
-        input.placeholder = target === "kk" ? "Send a message to " + kkCh[0] + " on Kick" : "Send a message" + (twCh.length > 1 || kkCh.length ? " to #" + twCh[0] : "");
-        emoteBtn.hidden = target !== "tw";
-        to.hidden = !(twCh.length && kkCh.length);
+        var cur = current();
+        input.placeholder = cur.length > 1 ? "Send a message to " + cur.map(function (t) { return t.label; }).join(", ")
+          : cur[0].p === "kk" ? "Send a message to " + cur[0].name + " on Kick"
+          : cur[0].p === "yt" ? "Send a message to the YouTube live chat"
+          : "Send a message to #" + cur[0].name;
+        emoteBtn.hidden = !cur.some(function (t) { return t.p === "tw"; });
+        to.hidden = targets.length < 2;
         to.textContent = "";
-        to.appendChild(platformMark(target));
-        to.title = "Sending to " + (target === "kk" ? "Kick" : "Twitch") + ". Click to switch.";
+        cur.forEach(function (t) { to.appendChild(platformMark(t.p)); });
+        to.appendChild(el("span", "send-to-label", cur.length > 1 ? "All" : cur[0].label));
+        to.title = "Where this message goes. Click to choose (Alt+S switches).";
       };
+      var pick = function (c) { choice = c; split.sendTo = c; save(); closeMenu(); showTarget(); input.focus(); };
       showTarget();
-      to.addEventListener("click", function () {
-        target = target === "kk" ? "tw" : "kk";
-        split.sendKick = target === "kk";
-        save(); showTarget(); input.focus();
+      to.addEventListener("click", function (e) {
+        e.stopPropagation();
+        if (menu) { closeMenu(); return; }
+        menu = el("div", "send-menu");
+        menu.appendChild(el("div", "send-menu-head", "Send messages to"));
+        targets.concat([{ p: "all", label: "All chats at once" }]).forEach(function (t) {
+          var b = el("button", "send-menu-item" + (choice === t.p ? " on" : ""));
+          b.type = "button";
+          if (t.p !== "all") b.appendChild(platformMark(t.p));
+          b.appendChild(el("span", "", t.p === "all" ? t.label : t.label + " (" + t.name + ")"));
+          b.addEventListener("click", function () { pick(t.p); });
+          menu.appendChild(b);
+        });
+        form.appendChild(menu);
+        document.addEventListener("click", closeMenu, { once: true });
       });
-      emoteBtn.addEventListener("click", function () { if (twCh.length) openPicker(twCh[0], input); });
+      input.addEventListener("keydown", function (e) {
+        if (e.altKey && (e.key === "s" || e.key === "S") && targets.length > 1) {
+          e.preventDefault();
+          var order = targets.map(function (t) { return t.p; }).concat(["all"]);
+          pick(order[(order.indexOf(choice) + 1) % order.length]);
+        }
+      });
+      emoteBtn.addEventListener("click", function () { var tw = firstOf("tw"); if (tw) openPicker(tw, input); });
       form.addEventListener("submit", function (e) {
         e.preventDefault();
         var v = input.value.trim();
         if (!v) return;
-        if (target === "kk") {
-          input.value = "";
-          kickSend(kkCh[0], v).catch(function (err) { toast(err.message); if (!input.value) input.value = v; });
-        } else if (twitch.send(twCh[0], v)) input.value = "";
-        else toast("Not connected to Twitch yet");
+        var cur = current();
+        // Twitch commands (/ban, /timeout, ...) only go to Twitch
+        if (cur.length > 1 && v.charAt(0) === "/") cur = cur.filter(function (t) { return t.p === "tw"; });
+        input.value = "";
+        cur.forEach(function (t) {
+          if (t.p === "tw") { if (!twitch.send(t.name, v)) toast("Not connected to Twitch yet"); }
+          else if (t.p === "kk") kickSend(t.name, v).catch(function (err) { toast(err.message); });
+          else ytSend(t.name, v).catch(function (err) { toast(err.message); });
+        });
       });
     }
     node.querySelector(".split-add").addEventListener("click", function () { openAdd(index); });
@@ -1337,6 +1450,23 @@
       krow.appendChild(kin);
     }
     kbox.appendChild(krow);
+    var ybox = $("yt-box");
+    ybox.textContent = "";
+    var yrow = el("div", "account");
+    if (state.yt) {
+      yrow.appendChild(el("span", "", "Logged in as " + (state.yt.login || "your YouTube channel")));
+      var yout = el("button", "btn ghost small", "Log out");
+      yout.type = "button";
+      yout.addEventListener("click", ytLogout);
+      yrow.appendChild(yout);
+    } else {
+      yrow.appendChild(el("span", "", "Reading YouTube chat works without logging in. Log in to send messages."));
+      var yin = el("button", "btn yt", "Log in with YouTube");
+      yin.type = "button";
+      yin.addEventListener("click", ytLogin);
+      yrow.appendChild(yin);
+    }
+    ybox.appendChild(yrow);
   }
   function openSettings() {
     renderAccount();
@@ -1394,7 +1524,7 @@
   // ------------------------------------------------------------------ start
 
   applyLook();
-  Promise.all([finishLogin(), finishKickLogin()]).then(function () {
+  Promise.all([finishLogin(), finishKickLogin(), finishYtLogin()]).then(function () {
     checkToken();
     syncConnections();
     renderAll();

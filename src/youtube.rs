@@ -413,6 +413,7 @@ fn run(source: Source, store: Arc<Store>, events: Sender<Event>, ctx: egui::Cont
                 continue;
             }
         };
+        store.yt_live_video.write().unwrap().insert(source.name.clone(), video.clone());
         if video != last_video {
             let label = if title.is_empty() { format!("Live chat connected ({video})") } else { format!("Live: {title}") };
             let _ = events.send(Event::Message(Arc::new(Message::system(source.clone(), label))));

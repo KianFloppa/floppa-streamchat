@@ -1,4 +1,4 @@
-//! "Log in with Kick" and sending to Kick chat (docs/KICK_LOGIN.md).
+//! "Log in with Kick" / "Log in with YouTube" and sending to their chats (docs/KICK_LOGIN.md, docs/YOUTUBE_LOGIN.md).
 //!
 //! Kick's official API uses OAuth 2.1 with PKCE, and the token swap needs the app secret, which only the site's
 //! functions know (functions/api/kick/). The app asks /api/kick/start for a login address (the server keeps the PKCE
@@ -10,7 +10,33 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const SITE: &str = "https://floppastreamchat.pages.dev/api/kick";
+/// Which login: the site's functions live under /api/kick/ and /api/yt/.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Provider {
+    Kick,
+    YouTube,
+}
+
+impl Provider {
+    fn site(self) -> &'static str {
+        match self {
+            Provider::Kick => "https://floppastreamchat.pages.dev/api/kick",
+            Provider::YouTube => "https://floppastreamchat.pages.dev/api/yt",
+        }
+    }
+    fn login_host(self) -> &'static str {
+        match self {
+            Provider::Kick => "https://id.kick.com/",
+            Provider::YouTube => "https://accounts.google.com/",
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Provider::Kick => "Kick",
+            Provider::YouTube => "YouTube",
+        }
+    }
+}
 
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Creds {
@@ -50,13 +76,13 @@ fn creds_from(v: &serde_json::Value, login: &str) -> Option<Creds> {
 }
 
 /// Opens Kick's login in the browser and waits for the result in the background
-pub fn start(slot: Arc<Mutex<Login>>, ctx: egui::Context) {
+pub fn start(p: Provider, slot: Arc<Mutex<Login>>, ctx: egui::Context) {
     set(&slot, Login::Waiting);
     std::thread::spawn(move || {
-        let v = match crate::net::get_json(&format!("{SITE}/start?from=app"), &[]) {
+        let v = match crate::net::get_json(&format!("{}/start?from=app", p.site()), &[]) {
             Ok(v) => v,
             Err(e) => {
-                let msg = if e.contains("503") { "Log in with Kick is not set up on the Floppa StreamChat server yet.".to_string() } else { format!("Could not reach floppastreamchat.pages.dev ({e})") };
+                let msg = if e.contains("503") { format!("Log in with {} is not set up on the Floppa StreamChat server yet.", p.name()) } else { format!("Could not reach floppastreamchat.pages.dev ({e})") };
                 set(&slot, Login::Failed(msg));
                 ctx.request_repaint();
                 return;
@@ -67,7 +93,7 @@ pub fn start(slot: Arc<Mutex<Login>>, ctx: egui::Context) {
             ctx.request_repaint();
             return;
         };
-        if !url.starts_with("https://id.kick.com/") {
+        if !url.starts_with(p.login_host()) {
             set(&slot, Login::Failed("The server sent an unexpected login address".into()));
             ctx.request_repaint();
             return;
@@ -83,7 +109,7 @@ pub fn start(slot: Arc<Mutex<Login>>, ctx: egui::Context) {
             if !matches!(*slot.lock().unwrap_or_else(|e| e.into_inner()), Login::Waiting) {
                 return;
             }
-            let Ok(mut r) = crate::net::agent().get(&format!("{SITE}/pickup?state={state}")).call() else { continue };
+            let Ok(mut r) = crate::net::agent().get(&format!("{}/pickup?state={state}", p.site())).call() else { continue };
             if r.status() != 200 {
                 continue;
             }
@@ -93,32 +119,32 @@ pub fn start(slot: Arc<Mutex<Login>>, ctx: egui::Context) {
             } else if let Some(c) = creds_from(&v, "") {
                 set(&slot, Login::Done(c));
             } else {
-                set(&slot, Login::Failed("Kick sent no token".into()));
+                set(&slot, Login::Failed(format!("{} sent no token", p.name())));
             }
             ctx.request_repaint();
             return;
         }
-        set(&slot, Login::Failed("The Kick login took longer than 10 minutes. Try again.".into()));
+        set(&slot, Login::Failed(format!("The {} login took longer than 10 minutes. Try again.", p.name())));
         ctx.request_repaint();
     });
 }
 
 /// New tokens from the refresh token (they last a few hours)
-pub fn refresh(c: &Creds) -> Result<Creds, String> {
+pub fn refresh(p: Provider, c: &Creds) -> Result<Creds, String> {
     if c.refresh.is_empty() {
-        return Err("Log in with Kick again (Settings, Accounts)".into());
+        return Err(format!("Log in with {} again (Settings, Accounts)", p.name()));
     }
     let mut r = crate::net::agent()
-        .post(&format!("{SITE}/refresh"))
+        .post(&format!("{}/refresh", p.site()))
         .header("Content-Type", "application/json")
         .send(serde_json::json!({ "refresh": c.refresh }).to_string().as_bytes())
         .map_err(|e| e.to_string())?;
     let status = r.status().as_u16();
     let v: serde_json::Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
     if status != 200 {
-        return Err(format!("Kick login ran out, log in with Kick again ({})", v["error"].as_str().unwrap_or("")));
+        return Err(format!("{0} login ran out, log in with {0} again ({1})", p.name(), v["error"].as_str().unwrap_or("")));
     }
-    creds_from(&v, &c.login).ok_or_else(|| "Kick sent no token".to_string())
+    creds_from(&v, &c.login).ok_or_else(|| format!("{} sent no token", p.name()))
 }
 
 /// Kick user id of a channel (the chat API wants the broadcaster's id), cached
@@ -155,7 +181,7 @@ pub fn send(creds: &Creds, slug: &str, text: &str, reply_to: Option<&str>) -> Re
     let mut fresh = None;
     let mut c = creds.clone();
     if c.expires != 0 && c.expires < now() + 60 {
-        c = refresh(&c)?;
+        c = refresh(Provider::Kick, &c)?;
         fresh = Some(c.clone());
     }
     let id = broadcaster_id(slug, &c.token)?;
@@ -177,7 +203,7 @@ pub fn send(creds: &Creds, slug: &str, text: &str, reply_to: Option<&str>) -> Re
             return Ok(fresh);
         }
         if status == 401 && attempt == 0 {
-            c = refresh(&c)?;
+            c = refresh(Provider::Kick, &c)?;
             fresh = Some(c.clone());
             continue;
         }
@@ -189,4 +215,79 @@ pub fn send(creds: &Creds, slug: &str, text: &str, reply_to: Option<&str>) -> Re
         });
     }
     Err("Kick did not take the message".into())
+}
+
+/// YouTube: the live chat id of a live video (videos.list, 1 quota unit), cached per video
+fn yt_chat_id(video: &str, token: &str) -> Result<String, String> {
+    static CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(id) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(video) {
+        return Ok(id.clone());
+    }
+    let mut r = crate::net::agent()
+        .get(&format!("https://www.googleapis.com/youtube/v3/videos?part=liveStreamingDetails&id={}", crate::net::urlenc(video)))
+        .header("Authorization", &format!("Bearer {token}"))
+        .header("Accept", "application/json")
+        .call()
+        .map_err(|e| e.to_string())?;
+    let status = r.status().as_u16();
+    let v: serde_json::Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+    if status == 401 {
+        return Err("401".into());
+    }
+    if status != 200 {
+        return Err(format!("YouTube answered {status}{}", google_error(&v)));
+    }
+    let id = v["items"][0]["liveStreamingDetails"]["activeLiveChatId"].as_str().ok_or("This YouTube stream has no live chat right now")?.to_string();
+    cache.lock().unwrap_or_else(|e| e.into_inner()).insert(video.to_string(), id.clone());
+    Ok(id)
+}
+
+fn google_error(v: &serde_json::Value) -> String {
+    v["error"]["message"].as_str().map(|m| format!(" ({})", m.chars().take(160).collect::<String>())).unwrap_or_default()
+}
+
+/// Sends a message to a YouTube live chat as the logged-in account (liveChatMessages.insert, 50 quota units of the
+/// project's 10,000 a day). `video` is the live video the chat reader found. Returns new tokens when refreshed.
+pub fn send_youtube(creds: &Creds, video: &str, text: &str) -> Result<Option<Creds>, String> {
+    let mut fresh = None;
+    let mut c = creds.clone();
+    if c.expires != 0 && c.expires < now() + 60 {
+        c = refresh(Provider::YouTube, &c)?;
+        fresh = Some(c.clone());
+    }
+    let chat = match yt_chat_id(video, &c.token) {
+        Err(e) if e == "401" => {
+            c = refresh(Provider::YouTube, &c)?;
+            fresh = Some(c.clone());
+            yt_chat_id(video, &c.token)?
+        }
+        r => r?,
+    };
+    let body = serde_json::json!({ "snippet": { "liveChatId": chat, "type": "textMessageEvent", "textMessageDetails": { "messageText": text } } });
+    for attempt in 0..2 {
+        let mut r = crate::net::agent()
+            .post("https://www.googleapis.com/youtube/v3/liveChat/messages?part=snippet")
+            .header("Authorization", &format!("Bearer {}", c.token))
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json")
+            .send(body.to_string().as_bytes())
+            .map_err(|e| e.to_string())?;
+        let status = r.status().as_u16();
+        let v: serde_json::Value = r.body_mut().read_json().unwrap_or(serde_json::Value::Null);
+        if (200..300).contains(&status) {
+            return Ok(fresh);
+        }
+        if status == 401 && attempt == 0 {
+            c = refresh(Provider::YouTube, &c)?;
+            fresh = Some(c.clone());
+            continue;
+        }
+        return Err(match status {
+            403 => format!("YouTube did not allow the message{}", google_error(&v)),
+            429 => "YouTube: too many messages, wait a moment".into(),
+            _ => format!("YouTube answered {status}{}", google_error(&v)),
+        });
+    }
+    Err("YouTube did not take the message".into())
 }

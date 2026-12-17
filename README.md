@@ -60,6 +60,11 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 ### Web version (2026-12-16, floppastreamchat.pages.dev/web/)
 - The app in the browser, nothing to install: Twitch, YouTube, Kick and TikTok chat in tabs and splits, Twitch login, usercards with mod tools (delete, timeouts, ban), highlights with a mention sound, an emote picker and platform icons. Kick comes through a small relay (worker `floppastreamchat-kick`, `relay/kick.js`), because Kick doesn't let other websites read its chat. Details: docs/WEB.md.
 
+### 0.5.26 (2026-12-17)
+- **Send to** chooser: in a split with chats on several platforms you're logged in to, the button in front of the message box shows where a message goes and opens a list: Twitch, Kick, YouTube, or **All chats at once**. Alt+S switches. Twitch commands like /ban only go to Twitch.
+- **Log in with YouTube**: send messages to YouTube live chats (Settings, Accounts). Same in the web version.
+- Settings, Accounts redone: one card per platform (Twitch, Kick, YouTube, TikTok, Instagram) with icon, status and its button; the Twitch extras (own application, token) are folded away under "Other ways to log in".
+
 ### 0.5.25 (2026-12-17)
 - Kick chat works on PCs where Kick's website refuses the app ("Could not reach Kick (HTTP 403)", Kick's bot protection): the app then reads the chat through Floppa StreamChat's own Kick relay, the same one the web version uses. Sending looks up the channel through Kick's official API with your Kick login.
 

@@ -50,6 +50,9 @@
     <h3>Kick account</h3>
     <div id="kick-box"></div>
     <p class="note">The login happens on Kick's own page. Kick only hands out tokens to our server (it needs the app's secret), so the login passes through floppastreamchat.pages.dev once and is then kept in this browser only; nothing is stored on the server. Log out removes it.</p>
+    <h3>YouTube account</h3>
+    <div id="yt-box"></div>
+    <p class="note">The login happens on Google's own page and works like the Kick login: it passes through floppastreamchat.pages.dev once and is then kept in this browser only. Each message uses YouTube's own API.</p>
     <h3>Look</h3>
     <label class="inline">Font size <input type="range" id="set-font" min="11" max="22" step="1"> <span id="set-font-val"></span></label>
     <label class="check"><input type="checkbox" id="set-ts"> Timestamps</label>

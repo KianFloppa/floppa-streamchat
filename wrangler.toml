@@ -20,6 +20,8 @@ IG_APP_ID = "1966011194812478"
 # login answers "not set up". Its Client Secret is the dashboard secret KICK_CLIENT_SECRET. Kick's hand-over entries
 # use the same IG_LOGIN store (keys "kv:" and "ks:").
 KICK_CLIENT_ID = "01MA0TVZCTY8KERDKKMJEZ3KMQ"
+# "Log in with YouTube" (docs/YOUTUBE_LOGIN.md): Google OAuth client ID; its secret is the dashboard secret YT_CLIENT_SECRET.
+YT_CLIENT_ID = ""
 
 [[kv_namespaces]]
 binding = "IG_LOGIN"

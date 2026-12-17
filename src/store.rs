@@ -36,6 +36,8 @@ pub struct Store {
     pub own_redemptions_live: std::sync::atomic::AtomicBool,
     /// Redemption id -> true when completed, false when refunded.
     pub resolved_redemptions: RwLock<HashMap<String, bool>>,
+    /// YouTube source name -> the live video its chat reader is on (sending needs the video's live chat id)
+    pub yt_live_video: RwLock<HashMap<String, String>>,
 }
 
 impl Store {

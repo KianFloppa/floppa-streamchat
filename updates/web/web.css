@@ -64,6 +64,16 @@ a { color: var(--link); }
 .btn.ghost { background: #262626; color: var(--text); }
 .btn.twitch { background: #9146ff; color: #fff; }
 .btn.kick { background: #53fc18; color: #101010; }
+.btn.yt { background: #e51a1a; color: #fff; }
+.input { position: relative; }
+.send-to { gap: 4px; color: var(--text); font: inherit; font-size: 12.5px; }
+.send-to-label { margin-left: 2px; }
+.send-menu { position: absolute; left: 6px; bottom: calc(100% + 4px); background: #1e1e1e; border: 1px solid #3a3a3a; border-radius: 6px; padding: 6px; min-width: 200px; z-index: 20; box-shadow: 0 6px 20px rgba(0,0,0,.5); }
+.send-menu-head { color: var(--sys, #999); font-size: 11.5px; padding: 2px 6px 6px; }
+.send-menu-item { display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: 0; color: var(--text); font: inherit; font-size: 13px; padding: 6px; border-radius: 4px; cursor: pointer; text-align: left; }
+.send-menu-item:hover { background: #2c2c2c; }
+.send-menu-item.on { background: #0b4f6c; }
+.send-menu-item .picon { width: 16px; height: 16px; margin: 0; }
 .send-to { display: flex; align-items: center; justify-content: center; min-width: 30px; background: #222; border: 1px solid #333; border-radius: 3px; cursor: pointer; padding: 0 5px; }
 .send-to:hover { border-color: var(--accent); }
 .send-to[hidden] { display: none; }

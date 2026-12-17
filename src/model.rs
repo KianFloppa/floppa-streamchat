@@ -285,6 +285,8 @@ pub enum Event {
     IgConnector(serde_json::Value),
     /// Kick tokens were refreshed while sending (kick_login.rs): keep the new ones
     KickCreds(crate::kick_login::Creds),
+    /// YouTube tokens were refreshed while sending
+    YtCreds(crate::kick_login::Creds),
     /// A chat that is not connected and needs the user (Some: what to tell them and what fixes it), or that is fine again (None).
     Attention { source: Source, need: Option<(String, Fix)> },
     /// The update was downloaded and checked in the background: "Restart now" can swap it in.

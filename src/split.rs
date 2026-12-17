@@ -13,6 +13,16 @@ pub struct Completion {
     result: String,
 }
 
+/// Where a split's message box sends (splits with chats on several platforms you're logged in to).
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum SendTo {
+    /// Twitch first, then Kick, then YouTube
+    #[default]
+    Auto,
+    One(Platform),
+    All,
+}
+
 pub struct Split {
     pub id: u64,
     pub weight: f32,
@@ -26,8 +36,9 @@ pub struct Split {
     pub offset: f32,
     pub input: String,
     pub reply_to: Option<(String, String)>,
-    /// Splits with Twitch and Kick: the message box sends to Kick (click the platform mark left of it to switch)
-    pub send_kick: bool,
+    /// Splits with chats on more than one platform you're logged in to: where the message box sends
+    /// (the "Send to" chooser in front of it)
+    pub send_to: SendTo,
     pub search: Option<String>,
     pub focus_search: bool,
     pub focus_input: bool,
@@ -87,6 +98,8 @@ pub struct Shared<'a> {
     pub logged_in: bool,
     /// logged in with Kick (kick_login.rs): Kick chats get a message box
     pub kick_logged_in: bool,
+    /// logged in with YouTube: YouTube chats get a message box
+    pub yt_logged_in: bool,
     pub mod_in: &'a dyn Fn(&str) -> bool,
     /// The logged-in Twitch login ("" when logged out): your own channel looks different.
     pub my_login: &'a str,
@@ -121,7 +134,7 @@ impl Split {
             fling: 0.0,
             input: String::new(),
             reply_to: None,
-            send_kick: false,
+            send_to: SendTo::Auto,
             search: None,
             focus_search: false,
             focus_input: false,
@@ -162,15 +175,43 @@ impl Split {
         self.sources.iter().find(|s| s.platform == Platform::Kick).map(|s| s.name.as_str())
     }
 
-    /// Where the message box sends to: Twitch, or Kick when logged in with Kick and the split has no Twitch chat
-    /// (or Kick was picked).
+    pub fn youtube_channel(&self) -> Option<&str> {
+        self.sources.iter().find(|s| s.platform == Platform::YouTube).map(|s| s.name.as_str())
+    }
+
+    /// The chats of this split you can send to (logged in on that platform): Twitch, Kick, YouTube.
+    fn send_targets(&self, sh: &Shared) -> Vec<(Platform, String)> {
+        let mut v = Vec::new();
+        if let Some(t) = self.twitch_channel().filter(|_| sh.logged_in) {
+            v.push((Platform::Twitch, t.to_string()));
+        }
+        if let Some(k) = self.kick_channel().filter(|_| sh.kick_logged_in) {
+            v.push((Platform::Kick, k.to_string()));
+        }
+        if let Some(y) = self.youtube_channel().filter(|_| sh.yt_logged_in) {
+            v.push((Platform::YouTube, y.to_string()));
+        }
+        v
+    }
+
+    /// Where the message box sends to (the first one when "All chats" is picked). A Twitch chat while logged out
+    /// still gets the box, with the hint to log in.
     fn send_target(&self, sh: &Shared) -> Option<(Platform, String)> {
-        let kick = self.kick_channel().filter(|_| sh.kick_logged_in);
-        match (self.twitch_channel(), kick) {
-            (Some(_), Some(k)) if self.send_kick => Some((Platform::Kick, k.to_string())),
-            (Some(t), _) => Some((Platform::Twitch, t.to_string())),
-            (None, Some(k)) => Some((Platform::Kick, k.to_string())),
-            _ => None,
+        let t = self.send_targets(sh);
+        let picked = match self.send_to {
+            SendTo::One(p) => t.iter().find(|(q, _)| *q == p).or(t.first()),
+            _ => t.first(),
+        };
+        picked.cloned().or_else(|| self.twitch_channel().map(|c| (Platform::Twitch, c.to_string())))
+    }
+
+    /// Every chat the next message goes to.
+    fn send_all_targets(&self, sh: &Shared) -> Vec<(Platform, String)> {
+        let t = self.send_targets(sh);
+        if self.send_to == SendTo::All && t.len() > 1 {
+            t
+        } else {
+            self.send_target(sh).into_iter().collect()
         }
     }
 
@@ -565,14 +606,14 @@ impl Split {
                 let kick_reply = m.source.platform == Platform::Kick && sh.kick_logged_in && self.kick_channel() == Some(m.source.name.as_str());
                 if kick_reply && !m.server_id.is_empty() && ui.button("Reply").clicked() {
                     self.reply_to = Some((m.server_id.clone(), m.display_name.split(" (").next().unwrap_or("").to_string()));
-                    self.send_kick = true;
+                    self.send_to = SendTo::One(Platform::Kick);
                     self.focus_input = true;
                     ui.close();
                 }
                 if m.source.platform == Platform::Twitch && !m.server_id.is_empty() && sh.logged_in {
                     if ui.button("Reply").clicked() {
                         self.reply_to = Some((m.server_id.clone(), m.display_name.split(" (").next().unwrap_or("").to_string()));
-                        self.send_kick = false;
+                        self.send_to = SendTo::One(Platform::Twitch);
                         self.focus_input = true;
                         ui.close();
                     }
@@ -952,7 +993,8 @@ impl Split {
         let has_focus = ui.ctx().memory(|m| m.has_focus(id));
         let channel = self.twitch_channel().unwrap_or("").to_string();
         let (target, target_ch) = self.send_target(sh).unwrap_or((Platform::Twitch, channel.clone()));
-        let both = self.twitch_channel().is_some() && self.kick_channel().is_some() && sh.kick_logged_in;
+        let targets = self.send_targets(sh);
+        let all = self.send_to == SendTo::All && targets.len() > 1;
         if has_focus {
             // Tab completion for names and emotes.
             if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Tab)) {
@@ -986,26 +1028,64 @@ impl Split {
             ui.horizontal_centered(|ui| {
                 let len = self.input.chars().count();
                 let counter = if len > 0 { format!("{len}") } else { String::new() };
-                // Twitch and Kick in one split: the platform mark in front picks where the message goes.
-                if both {
-                    let probe = ui.painter().with_clip_rect(Rect::NOTHING);
-                    let w = platform_mark(&probe, sh.images, target, pos2(0.0, 0.0), 16.0, true, false).width();
-                    let (mr, mresp) = ui.allocate_exact_size(vec2(w + 4.0, 24.0), Sense::click());
-                    if mresp.hovered() {
-                        ui.painter().rect_filled(mr, 3.0, Color32::from_gray(50));
+                // Chats on more than one platform you're logged in to: the "Send to" chooser in front of the box
+                // (one platform, or all of them at once). Alt+S cycles through the choices.
+                if targets.len() > 1 {
+                    let shown: Vec<Platform> = if all { targets.iter().map(|t| t.0).collect() } else { vec![target] };
+                    let label = if all { "All".to_string() } else { target.name().to_string() };
+                    let galley = ui.painter().layout_no_wrap(label.clone(), egui::FontId::proportional(12.5), Color32::from_gray(220));
+                    let icons_w = shown.len() as f32 * 18.0;
+                    let (mr, mresp) = ui.allocate_exact_size(vec2(icons_w + galley.size().x + 14.0, 24.0), Sense::click());
+                    let bg = if mresp.hovered() { Color32::from_gray(58) } else { Color32::from_gray(40) };
+                    ui.painter().rect_filled(mr, 4.0, bg);
+                    let mut x = mr.left() + 5.0;
+                    for p in &shown {
+                        platform_mark(ui.painter(), sh.images, *p, pos2(x, mr.center().y), 15.0, true, false);
+                        x += 18.0;
                     }
-                    platform_mark(ui.painter(), sh.images, target, mr.left_center() + vec2(2.0, 0.0), 16.0, true, false);
-                    let other = if target == Platform::Kick { "Twitch" } else { "Kick" };
-                    if mresp.on_hover_text(format!("Sending to {}. Click to send to {other} instead.", target.name())).clicked() {
-                        self.send_kick = target != Platform::Kick;
+                    ui.painter().galley(pos2(x + 1.0, mr.center().y - galley.size().y / 2.0), galley, Color32::from_gray(220));
+                    let cycle = has_focus && ui.input_mut(|i| i.consume_key(Modifiers::ALT, Key::S));
+                    let mresp = mresp.on_hover_text("Where this message goes. Click to choose (Alt+S switches).");
+                    if cycle {
+                        // Twitch, Kick, YouTube, All, Twitch, ...
+                        let order: Vec<SendTo> = targets.iter().map(|t| SendTo::One(t.0)).chain([SendTo::All]).collect();
+                        let cur = if all { SendTo::All } else { SendTo::One(target) };
+                        let i = order.iter().position(|o| *o == cur).unwrap_or(0);
+                        self.send_to = order[(i + 1) % order.len()];
                         self.reply_to = None;
-                        self.focus_input = true;
                     }
+                    egui::Popup::menu(&mresp).show(|ui| {
+                        ui.set_min_width(170.0);
+                        ui.label(egui::RichText::new("Send messages to").size(11.5).color(THEME.system));
+                        for (p, ch) in &targets {
+                            let picked = !all && *p == target;
+                            let r = ui.horizontal(|ui| {
+                                platform_mark_ui(ui, sh.images, *p, 15.0, true);
+                                ui.selectable_label(picked, format!("{} ({ch})", p.name()))
+                            });
+                            if r.inner.clicked() {
+                                self.send_to = SendTo::One(*p);
+                                self.reply_to = None;
+                                self.focus_input = true;
+                            }
+                        }
+                        ui.separator();
+                        if ui.selectable_label(all, "All chats at once").clicked() {
+                            self.send_to = SendTo::All;
+                            self.reply_to = None;
+                            self.focus_input = true;
+                        }
+                    });
                 }
-                let hint = match target {
-                    Platform::Kick => format!("Send message to {target_ch} on Kick"),
-                    _ if sh.logged_in => format!("Send message to #{channel}"),
-                    _ => "Log in to Twitch to chat (Settings)".to_string(),
+                let hint = if all {
+                    format!("Send message to {}", targets.iter().map(|t| t.0.name()).collect::<Vec<_>>().join(", "))
+                } else {
+                    match target {
+                        Platform::Kick => format!("Send message to {target_ch} on Kick"),
+                        Platform::YouTube => "Send message to the YouTube live chat".to_string(),
+                        _ if sh.logged_in => format!("Send message to #{channel}"),
+                        _ => "Log in to Twitch to chat (Settings)".to_string(),
+                    }
                 };
                 let te = egui::TextEdit::singleline(&mut self.input)
                     .id(id)
@@ -1074,7 +1154,16 @@ impl Split {
         if send {
             let text = self.input.trim().to_string();
             if !text.is_empty() {
-                actions.push(SplitAction::Send { platform: target, channel: target_ch, text: text.clone(), reply_to: self.reply_to.take().map(|r| r.0) });
+                let reply = self.reply_to.take().map(|r| r.0);
+                let mut dests = self.send_all_targets(sh);
+                // Twitch commands (/ban, /timeout, ...) only make sense on Twitch
+                if dests.len() > 1 && text.starts_with('/') {
+                    dests.retain(|d| d.0 == Platform::Twitch);
+                }
+                for (p, ch) in dests {
+                    let reply_to = if p == target { reply.clone() } else { None };
+                    actions.push(SplitAction::Send { platform: p, channel: ch, text: text.clone(), reply_to });
+                }
                 self.history.push(text);
                 if self.history.len() > 100 {
                     self.history.remove(0);

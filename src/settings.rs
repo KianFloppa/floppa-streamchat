@@ -147,6 +147,15 @@ pub struct Settings {
     pub kick_expires: u64,
     #[serde(default)]
     pub kick_login: String,
+    /// "Log in with YouTube" (kick_login.rs, Provider::YouTube): Google tokens for sending to YouTube live chats.
+    #[serde(default)]
+    pub yt_token: String,
+    #[serde(default)]
+    pub yt_refresh: String,
+    #[serde(default)]
+    pub yt_expires: u64,
+    #[serde(default)]
+    pub yt_login: String,
 
     pub window_size: Option<[f32; 2]>,
     /// Windows: window rectangle in screen pixels [x, y, width, height].
@@ -220,6 +229,10 @@ impl Default for Settings {
             kick_refresh: String::new(),
             kick_expires: 0,
             kick_login: String::new(),
+            yt_token: String::new(),
+            yt_refresh: String::new(),
+            yt_expires: 0,
+            yt_login: String::new(),
             window_size: None,
             window_rect_px: None,
             window_pos: None,

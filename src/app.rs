@@ -79,6 +79,8 @@ pub struct App {
     ig_login: std::sync::Arc<std::sync::Mutex<crate::ig_login::Login>>,
     /// "Log in with Kick" in the browser (kick_login.rs)
     kick_login: std::sync::Arc<std::sync::Mutex<crate::kick_login::Login>>,
+    /// "Log in with YouTube" in the browser (kick_login.rs, Provider::YouTube)
+    yt_login: std::sync::Arc<std::sync::Mutex<crate::kick_login::Login>>,
     overlay: crate::overlay::Overlay,
     overlay_error: Option<String>,
     scope_hint_shown: bool,
@@ -212,6 +214,7 @@ impl App {
             applied_ig_token: settings.ig_token.clone(),
             ig_login: Default::default(),
             kick_login: Default::default(),
+            yt_login: Default::default(),
             overlay: crate::overlay::Overlay::default(),
             overlay_error: None,
             scope_hint_shown: false,
@@ -243,7 +246,8 @@ impl App {
             live: HashMap::new(),
             dialog: None,
             usercard: None,
-            settings_open: false,
+            // screenshot tests: open Settings right away
+            settings_open: std::env::var_os("FLOPPA_TEST_SETTINGS").is_some(),
             #[cfg(windows)]
             tiktok_pages: crate::tiktok_page::Pages::new(),
             ig_connector_heard: None,
@@ -657,6 +661,10 @@ impl App {
                 Event::IgConnector(v) => self.ig_connector(v),
                 Event::KickCreds(c) => {
                     self.set_kick_creds(&c);
+                    self.mark_dirty();
+                }
+                Event::YtCreds(c) => {
+                    self.set_yt_creds(&c);
                     self.mark_dirty();
                 }
                 Event::Viewers { source, viewers } => match viewers {
@@ -1246,6 +1254,7 @@ impl App {
                 pause_on_hover: self.settings.pause_on_hover,
                 logged_in: self.settings.account.is_some(),
                 kick_logged_in: !self.settings.kick_token.is_empty(),
+                yt_logged_in: !self.settings.yt_token.is_empty(),
                 mod_in: &mod_in,
                 my_login: &my_login,
                 focused: n > 1 && i == self.focused,
@@ -1349,6 +1358,26 @@ impl App {
                     match crate::kick_login::send(&creds, &channel, &text, reply_to.as_deref()) {
                         Ok(Some(fresh)) => {
                             let _ = tx.send(Event::KickCreds(fresh));
+                        }
+                        Ok(None) => {}
+                        Err(e) => {
+                            let _ = tx.send(Event::Toast(e));
+                        }
+                    }
+                    c.request_repaint();
+                });
+            }
+            SplitAction::Send { platform: Platform::YouTube, channel, text, .. } => {
+                let video = self.store.yt_live_video.read().unwrap().get(&channel).cloned();
+                let (creds, tx, c) = (self.yt_creds(), self.tx.clone(), ctx.clone());
+                std::thread::spawn(move || {
+                    let Some(video) = video else {
+                        let _ = tx.send(Event::Toast("This YouTube channel isn't live right now".into()));
+                        return;
+                    };
+                    match crate::kick_login::send_youtube(&creds, &video, &text) {
+                        Ok(Some(fresh)) => {
+                            let _ = tx.send(Event::YtCreds(fresh));
                         }
                         Ok(None) => {}
                         Err(e) => {
@@ -2852,21 +2881,89 @@ impl App {
         });
     }
 
+    /// Settings, Accounts: one card per platform, all in the same layout (icon, name, status, button).
     fn page_accounts(&mut self, ui: &mut Ui) {
-        if let Some(acc) = &self.settings.account {
-            if !crate::twitch::auth::missing_scopes(acc).is_empty() {
-                ui.label(
-                    egui::RichText::new("Log out and log in once more: Twitch then allows your sub emotes and the new moderator and streamer tools.")
-                        .color(Color32::from_rgb(0xFF, 0xB0, 0x40)),
-                );
-                ui.add_space(6.0);
+        ui.label(egui::RichText::new("Reading chat never needs a login. Log in on a platform to send messages there; in a split with several of them, the Send to button in front of the message box picks where a message goes (or all at once).").color(THEME.system).size(12.0));
+        ui.add_space(8.0);
+        // Twitch
+        let tw_status = match &self.settings.account {
+            Some(a) => format!("Logged in as {}. Send, reply and moderate.", a.login),
+            None => "Not logged in. Reading works anyway.".to_string(),
+        };
+        let tw_on = self.settings.account.is_some();
+        self.account_card(ui, Platform::Twitch, &tw_status, tw_on, |app, ui| {
+            if let Some(acc) = &app.settings.account {
+                if !crate::twitch::auth::missing_scopes(acc).is_empty() {
+                    ui.label(
+                        egui::RichText::new("Log out and log in once more: Twitch then allows your sub emotes and the new moderator and streamer tools.")
+                            .color(Color32::from_rgb(0xFF, 0xB0, 0x40))
+                            .size(12.0),
+                    );
+                }
             }
-        }
-        ui.heading("Twitch account");
-        ui.add_space(4.0);
-        if let Some(a) = self.settings.account.clone() {
-            ui.label(format!("Logged in as {}", a.login));
-            ui.label(egui::RichText::new("You can send messages, reply, and use moderation buttons in channels you moderate.").color(THEME.system));
+            app.twitch_account(ui);
+        });
+        // Kick
+        let kk_on = !self.settings.kick_token.is_empty();
+        let kk_status = if kk_on {
+            format!("Logged in as {}. Send messages to Kick chats.", if self.settings.kick_login.is_empty() { "your Kick account" } else { &self.settings.kick_login })
+        } else {
+            "Not logged in. Reading works anyway.".to_string()
+        };
+        self.account_card(ui, Platform::Kick, &kk_status, kk_on, |app, ui| app.oauth_account(ui, crate::kick_login::Provider::Kick));
+        // YouTube
+        let yt_on = !self.settings.yt_token.is_empty();
+        let yt_status = if yt_on {
+            format!("Logged in as {}. Send messages to YouTube live chats.", if self.settings.yt_login.is_empty() { "your YouTube channel" } else { &self.settings.yt_login })
+        } else {
+            "Not logged in. Reading works anyway.".to_string()
+        };
+        self.account_card(ui, Platform::YouTube, &yt_status, yt_on, |app, ui| app.oauth_account(ui, crate::kick_login::Provider::YouTube));
+        // TikTok and Instagram: read only, set up on their own page
+        let tt_on = !self.settings.euler_api_key.trim().is_empty() || self.settings.tiktok_page;
+        let tt_status = if tt_on { "Read only. Set up." } else { "Read only. Needs a short setup to read TikTok LIVE chat." };
+        self.account_card(ui, Platform::TikTok, tt_status, tt_on, |app, ui| {
+            if ui.button("Open TikTok setup").clicked() {
+                app.page = Page::Instagram;
+            }
+        });
+        let ig_on = !self.settings.ig_token.trim().is_empty();
+        let ig_status = if ig_on { "Read only. Comments of your lives are connected." } else { "Read only. Not connected yet." };
+        self.account_card(ui, Platform::Instagram, ig_status, ig_on, |app, ui| {
+            if ui.button("Open Instagram setup").clicked() {
+                app.page = Page::Instagram;
+            }
+        });
+    }
+
+    /// One platform card on the Accounts page: icon, name, a status line (green dot when connected) and its controls.
+    fn account_card(&mut self, ui: &mut Ui, platform: Platform, status: &str, on: bool, body: impl FnOnce(&mut Self, &mut Ui)) {
+        // the frame's margin and border come on top of the content width
+        ui.set_max_width(ui.available_width());
+        egui::Frame::new()
+            .fill(Color32::from_rgb(0x1E, 0x1E, 0x1E))
+            .stroke(egui::Stroke::new(1.0, Color32::from_gray(48)))
+            .corner_radius(6)
+            .inner_margin(egui::Margin::same(10))
+            .show(ui, |ui| {
+                ui.set_width((ui.available_width() - 2.0).max(200.0));
+                ui.horizontal(|ui| {
+                    crate::split::platform_mark_ui(ui, &self.images, platform, 20.0, true);
+                    ui.label(egui::RichText::new(platform.name()).strong().size(15.0));
+                    let dot = if on { Color32::from_rgb(0x3C, 0xC8, 0x5A) } else { Color32::from_gray(90) };
+                    let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                    ui.painter().circle_filled(r.center(), 4.0, dot);
+                });
+                ui.label(egui::RichText::new(status).color(THEME.system).size(12.5));
+                ui.add_space(4.0);
+                body(self, ui);
+            });
+        ui.add_space(8.0);
+    }
+
+    /// Twitch login and logout (inside the Twitch card).
+    fn twitch_account(&mut self, ui: &mut Ui) {
+        if self.settings.account.is_some() {
             if ui.button("Log out").clicked() {
                 self.settings.account = None;
                 *self.store.account.write().unwrap() = None;
@@ -2875,8 +2972,6 @@ impl App {
                 self.live.clear();
             }
         } else {
-            ui.label("Reading chat works without logging in. Log in to send messages.");
-            ui.add_space(8.0);
             let builtin = !auth::BUILTIN_CLIENT_ID.is_empty();
             ui.horizontal(|ui| {
                 let cid = auth::client_id(&self.settings.twitch_client_id);
@@ -2891,47 +2986,37 @@ impl App {
                     ui.label("Waiting for the browser...");
                 }
             });
-            ui.label(egui::RichText::new("The login happens on Twitch's own page; the app never sees your password.").color(THEME.system).size(12.0));
-            ui.add_space(6.0);
-            let header = if builtin { "Advanced: use your own Twitch application" } else { "Client ID of your Twitch application" };
-            egui::CollapsingHeader::new(header).default_open(!builtin).show(ui, |ui| {
+            let header = if builtin { "Other ways to log in" } else { "Client ID of your Twitch application" };
+            egui::CollapsingHeader::new(header).id_salt("twitch-other-login").default_open(!builtin).show(ui, |ui| {
+                let w = (ui.available_width() - 90.0).max(120.0);
                 ui.label(egui::RichText::new(format!(
-                    "Register an application on dev.twitch.tv with the OAuth redirect URL {} (category Chat Bot, client type Public) and paste its Client ID here. Steps: Help page on floppastreamchat.pages.dev.",
+                    "Your own Twitch application: register one on dev.twitch.tv with the OAuth redirect URL {} (category Chat Bot, client type Public) and paste its Client ID here.",
                     auth::REDIRECT_URI
                 ))
                 .color(THEME.system)
                 .size(12.0));
                 ui.horizontal(|ui| {
                     ui.label("Client ID");
-                    ui.add(egui::TextEdit::singleline(&mut self.settings.twitch_client_id).desired_width(260.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.settings.twitch_client_id).desired_width(w));
                 });
                 if ui.link("Open dev.twitch.tv").clicked() {
                     let _ = crate::platform::open_url("https://dev.twitch.tv/console/apps/create");
                 }
-            });
-            ui.add_space(10.0);
-            ui.label(egui::RichText::new("Or paste an OAuth token").strong());
-            ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.token_input).password(true).hint_text("oauth:...").desired_width(260.0));
-                if ui.add_enabled(!self.token_input.trim().is_empty() && !self.login_busy, egui::Button::new("Use token")).clicked() {
-                    self.login_busy = true;
-                    let (tok, tx, c) = (self.token_input.clone(), self.tx.clone(), ui.ctx().clone());
-                    std::thread::spawn(move || {
-                        let _ = tx.send(Event::Login(auth::validate(&tok)));
-                        c.request_repaint();
-                    });
-                }
+                ui.add_space(8.0);
+                ui.label(egui::RichText::new("Or paste an OAuth token").strong());
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut self.token_input).password(true).hint_text("oauth:...").desired_width(w));
+                    if ui.add_enabled(!self.token_input.trim().is_empty() && !self.login_busy, egui::Button::new("Use token")).clicked() {
+                        self.login_busy = true;
+                        let (tok, tx, c) = (self.token_input.clone(), self.tx.clone(), ui.ctx().clone());
+                        std::thread::spawn(move || {
+                            let _ = tx.send(Event::Login(auth::validate(&tok)));
+                            c.request_repaint();
+                        });
+                    }
+                });
             });
         }
-        ui.add_space(14.0);
-        ui.heading("Kick account");
-        ui.add_space(4.0);
-        self.kick_account(ui);
-        ui.add_space(14.0);
-        ui.heading("YouTube");
-        ui.label(egui::RichText::new("YouTube chat is read-only and needs no login. Kick and YouTube chats connect whenever the channel is live.").color(THEME.system));
-        ui.add_space(14.0);
-        ui.label(egui::RichText::new("TikTok and Instagram Live have their own page: Settings, TikTok & Instagram.").color(THEME.system));
     }
 
     fn kick_creds(&self) -> crate::kick_login::Creds {
@@ -2950,38 +3035,53 @@ impl App {
         self.settings.kick_login = c.login.clone();
     }
 
-    /// Settings, Accounts: "Log in with Kick" (reading Kick chat needs no login; sending does)
-    fn kick_account(&mut self, ui: &mut Ui) {
-        let login = self.kick_login.lock().map(|l| l.clone()).unwrap_or_default();
-        if let crate::kick_login::Login::Done(c) = &login {
-            self.set_kick_creds(c);
+    fn yt_creds(&self) -> crate::kick_login::Creds {
+        crate::kick_login::Creds {
+            token: self.settings.yt_token.clone(),
+            refresh: self.settings.yt_refresh.clone(),
+            expires: self.settings.yt_expires,
+            login: self.settings.yt_login.clone(),
+        }
+    }
+
+    fn set_yt_creds(&mut self, c: &crate::kick_login::Creds) {
+        self.settings.yt_token = c.token.clone();
+        self.settings.yt_refresh = c.refresh.clone();
+        self.settings.yt_expires = c.expires;
+        self.settings.yt_login = c.login.clone();
+    }
+
+    /// Log in / log out buttons for Kick and YouTube (inside their cards).
+    fn oauth_account(&mut self, ui: &mut Ui, p: crate::kick_login::Provider) {
+        use crate::kick_login::{Login, Provider};
+        let slot = if p == Provider::Kick { self.kick_login.clone() } else { self.yt_login.clone() };
+        let login = slot.lock().map(|l| l.clone()).unwrap_or_default();
+        if let Login::Done(c) = &login {
+            if p == Provider::Kick { self.set_kick_creds(c) } else { self.set_yt_creds(c) }
             self.mark_dirty();
-            if let Ok(mut l) = self.kick_login.lock() {
-                *l = crate::kick_login::Login::Idle;
+            if let Ok(mut l) = slot.lock() {
+                *l = Login::Idle;
             }
         }
-        if !self.settings.kick_token.is_empty() {
-            let name = if self.settings.kick_login.is_empty() { "your Kick account".to_string() } else { self.settings.kick_login.clone() };
-            ui.label(format!("Logged in as {name}"));
-            ui.label(egui::RichText::new("Kick chats get a message box. In a split with Twitch and Kick, click the platform mark in front of the message box to switch where it sends.").color(THEME.system));
+        let logged_in = if p == Provider::Kick { !self.settings.kick_token.is_empty() } else { !self.settings.yt_token.is_empty() };
+        if logged_in {
             if ui.button("Log out").clicked() {
-                self.set_kick_creds(&Default::default());
+                if p == Provider::Kick { self.set_kick_creds(&Default::default()) } else { self.set_yt_creds(&Default::default()) }
                 self.mark_dirty();
             }
             return;
         }
-        ui.label(egui::RichText::new("Reading Kick chat needs no login. Log in to send messages to Kick chats.").color(THEME.system));
         ui.horizontal(|ui| {
-            let waiting = matches!(login, crate::kick_login::Login::Waiting);
-            if ui.add_enabled(!waiting, egui::Button::new("Log in with Kick")).clicked() {
-                crate::kick_login::start(self.kick_login.clone(), ui.ctx().clone());
+            let waiting = matches!(login, Login::Waiting);
+            if ui.add_enabled(!waiting, egui::Button::new(format!("Log in with {}", p.name()))).clicked() {
+                crate::kick_login::start(p, slot.clone(), ui.ctx().clone());
             }
             if waiting {
                 ui.spinner();
                 ui.label(egui::RichText::new("Finish the login in your browser").size(11.5).color(THEME.system));
             }
         });
-        if let crate::kick_login::Login::Failed(e) = &login {
+        if let Login::Failed(e) = &login {
             ui.label(egui::RichText::new(e).size(11.5).color(Color32::from_rgb(0xFF, 0x80, 0x80)));
         }
     }
