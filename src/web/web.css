@@ -63,6 +63,11 @@ a { color: var(--link); }
 .btn.small { padding: 4px 10px; }
 .btn.ghost { background: #262626; color: var(--text); }
 .btn.twitch { background: #9146ff; color: #fff; }
+.btn.kick { background: #53fc18; color: #101010; }
+.send-to { display: flex; align-items: center; justify-content: center; min-width: 30px; background: #222; border: 1px solid #333; border-radius: 3px; cursor: pointer; padding: 0 5px; }
+.send-to:hover { border-color: var(--accent); }
+.send-to[hidden] { display: none; }
+.send-to .picon { width: 16px; height: 16px; }
 .dlg { background: #1e1e1e; color: var(--text); border: 1px solid #333; border-radius: 6px; padding: 18px 20px; width: min(440px, 94vw); max-height: 90vh; }
 .dlg.wide { width: min(560px, 94vw); }
 .dlg::backdrop { background: rgba(0, 0, 0, 0.6); }

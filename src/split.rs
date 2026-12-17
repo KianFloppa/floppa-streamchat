@@ -26,6 +26,8 @@ pub struct Split {
     pub offset: f32,
     pub input: String,
     pub reply_to: Option<(String, String)>,
+    /// Splits with Twitch and Kick: the message box sends to Kick (click the platform mark left of it to switch)
+    pub send_kick: bool,
     pub search: Option<String>,
     pub focus_search: bool,
     pub focus_input: bool,
@@ -53,7 +55,7 @@ pub enum SplitAction {
     MergeRight,
     /// All splits of this tab become one merged split.
     MergeAll,
-    Send { channel: String, text: String, reply_to: Option<String> },
+    Send { platform: Platform, channel: String, text: String, reply_to: Option<String> },
     Delete(MessageRef),
     EmotePicker,
     ReloadEmotes,
@@ -83,6 +85,8 @@ pub struct Shared<'a> {
     pub separator: bool,
     pub pause_on_hover: bool,
     pub logged_in: bool,
+    /// logged in with Kick (kick_login.rs): Kick chats get a message box
+    pub kick_logged_in: bool,
     pub mod_in: &'a dyn Fn(&str) -> bool,
     /// The logged-in Twitch login ("" when logged out): your own channel looks different.
     pub my_login: &'a str,
@@ -117,6 +121,7 @@ impl Split {
             fling: 0.0,
             input: String::new(),
             reply_to: None,
+            send_kick: false,
             search: None,
             focus_search: false,
             focus_input: false,
@@ -151,6 +156,22 @@ impl Split {
 
     pub fn twitch_channel(&self) -> Option<&str> {
         self.sources.iter().find(|s| s.platform == Platform::Twitch).map(|s| s.name.as_str())
+    }
+
+    pub fn kick_channel(&self) -> Option<&str> {
+        self.sources.iter().find(|s| s.platform == Platform::Kick).map(|s| s.name.as_str())
+    }
+
+    /// Where the message box sends to: Twitch, or Kick when logged in with Kick and the split has no Twitch chat
+    /// (or Kick was picked).
+    fn send_target(&self, sh: &Shared) -> Option<(Platform, String)> {
+        let kick = self.kick_channel().filter(|_| sh.kick_logged_in);
+        match (self.twitch_channel(), kick) {
+            (Some(_), Some(k)) if self.send_kick => Some((Platform::Kick, k.to_string())),
+            (Some(t), _) => Some((Platform::Twitch, t.to_string())),
+            (None, Some(k)) => Some((Platform::Kick, k.to_string())),
+            _ => None,
+        }
     }
 
     pub fn push(&mut self, msg: MessageRef, limit: usize) {
@@ -212,7 +233,7 @@ impl Split {
     pub fn show(&mut self, ui: &mut Ui, rect: Rect, sh: &Shared) -> Vec<SplitAction> {
         let mut actions = Vec::new();
         let header_h = 28.0;
-        let can_send = self.twitch_channel().is_some();
+        let can_send = self.send_target(sh).is_some();
         let input_h = if can_send { 34.0 } else { 0.0 };
         let search_h = if self.search.is_some() { 30.0 } else { 0.0 };
         let reply_h = if self.reply_to.is_some() && can_send { 22.0 } else { 0.0 };
@@ -541,9 +562,17 @@ impl Split {
                         }
                     }
                 }
+                let kick_reply = m.source.platform == Platform::Kick && sh.kick_logged_in && self.kick_channel() == Some(m.source.name.as_str());
+                if kick_reply && !m.server_id.is_empty() && ui.button("Reply").clicked() {
+                    self.reply_to = Some((m.server_id.clone(), m.display_name.split(" (").next().unwrap_or("").to_string()));
+                    self.send_kick = true;
+                    self.focus_input = true;
+                    ui.close();
+                }
                 if m.source.platform == Platform::Twitch && !m.server_id.is_empty() && sh.logged_in {
                     if ui.button("Reply").clicked() {
                         self.reply_to = Some((m.server_id.clone(), m.display_name.split(" (").next().unwrap_or("").to_string()));
+                        self.send_kick = false;
                         self.focus_input = true;
                         ui.close();
                     }
@@ -922,6 +951,8 @@ impl Split {
         let id = egui::Id::unique(("input", self.id));
         let has_focus = ui.ctx().memory(|m| m.has_focus(id));
         let channel = self.twitch_channel().unwrap_or("").to_string();
+        let (target, target_ch) = self.send_target(sh).unwrap_or((Platform::Twitch, channel.clone()));
+        let both = self.twitch_channel().is_some() && self.kick_channel().is_some() && sh.kick_logged_in;
         if has_focus {
             // Tab completion for names and emotes.
             if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Tab)) {
@@ -955,7 +986,27 @@ impl Split {
             ui.horizontal_centered(|ui| {
                 let len = self.input.chars().count();
                 let counter = if len > 0 { format!("{len}") } else { String::new() };
-                let hint = if sh.logged_in { format!("Send message to #{channel}") } else { "Log in to Twitch to chat (Settings)".to_string() };
+                // Twitch and Kick in one split: the platform mark in front picks where the message goes.
+                if both {
+                    let probe = ui.painter().with_clip_rect(Rect::NOTHING);
+                    let w = platform_mark(&probe, sh.images, target, pos2(0.0, 0.0), 16.0, true, false).width();
+                    let (mr, mresp) = ui.allocate_exact_size(vec2(w + 4.0, 24.0), Sense::click());
+                    if mresp.hovered() {
+                        ui.painter().rect_filled(mr, 3.0, Color32::from_gray(50));
+                    }
+                    platform_mark(ui.painter(), sh.images, target, mr.left_center() + vec2(2.0, 0.0), 16.0, true, false);
+                    let other = if target == Platform::Kick { "Twitch" } else { "Kick" };
+                    if mresp.on_hover_text(format!("Sending to {}. Click to send to {other} instead.", target.name())).clicked() {
+                        self.send_kick = target != Platform::Kick;
+                        self.reply_to = None;
+                        self.focus_input = true;
+                    }
+                }
+                let hint = match target {
+                    Platform::Kick => format!("Send message to {target_ch} on Kick"),
+                    _ if sh.logged_in => format!("Send message to #{channel}"),
+                    _ => "Log in to Twitch to chat (Settings)".to_string(),
+                };
                 let te = egui::TextEdit::singleline(&mut self.input)
                     .id(id)
                     .hint_text(hint)
@@ -1023,7 +1074,7 @@ impl Split {
         if send {
             let text = self.input.trim().to_string();
             if !text.is_empty() {
-                actions.push(SplitAction::Send { channel, text: text.clone(), reply_to: self.reply_to.take().map(|r| r.0) });
+                actions.push(SplitAction::Send { platform: target, channel: target_ch, text: text.clone(), reply_to: self.reply_to.take().map(|r| r.0) });
                 self.history.push(text);
                 if self.history.len() > 100 {
                     self.history.remove(0);

@@ -47,6 +47,9 @@
     <h3>Twitch account</h3>
     <div id="account-box"></div>
     <p class="note">The login happens on Twitch's own page. The token Twitch gives back stays in this browser only; it never goes through our server. Log out removes it.</p>
+    <h3>Kick account</h3>
+    <div id="kick-box"></div>
+    <p class="note">The login happens on Kick's own page. Kick only hands out tokens to our server (it needs the app's secret), so the login passes through floppastreamchat.pages.dev once and is then kept in this browser only; nothing is stored on the server. Log out removes it.</p>
     <h3>Look</h3>
     <label class="inline">Font size <input type="range" id="set-font" min="11" max="22" step="1"> <span id="set-font-val"></span></label>
     <label class="check"><input type="checkbox" id="set-ts"> Timestamps</label>
@@ -82,7 +85,7 @@
       <button type="button" class="icon-btn small split-close" title="Close split" aria-label="Close split"><span class="cross"></span></button></div>
     <div class="msgs" tabindex="0"></div>
     <button type="button" class="more" hidden>More messages below</button>
-    <form class="input" hidden><input type="text" maxlength="500" autocomplete="off" spellcheck="true" placeholder="Send a message"><button type="button" class="btn ghost small emote-btn" title="Emotes (Ctrl+E)">Emotes</button><button type="submit" class="btn small">Chat</button></form>
+    <form class="input" hidden><button type="button" class="send-to" hidden></button><input type="text" maxlength="500" autocomplete="off" spellcheck="true" placeholder="Send a message"><button type="button" class="btn ghost small emote-btn" title="Emotes (Ctrl+E)">Emotes</button><button type="submit" class="btn small">Chat</button></form>
   </section>
 </template>
 <script src="web.js"></script>

@@ -5,6 +5,8 @@
  * token comes back in the address (#access_token) and is kept in this browser only.
  * YouTube: through the site's own relay (/api/relay/youtube), because YouTube doesn't let other websites read chat.
  * Kick: through the Kick relay (relay/kick.js, a Cloudflare worker), because Kick's chat refuses other websites.
+ * Sending to Kick: "Log in with Kick" (functions/api/kick/, Kick's OAuth with PKCE; the token swap needs the app
+ * secret, so it goes through the site's own functions), then straight to api.kick.com.
  * TikTok: Euler Stream with the user's own key.
  * Everything from chat goes into the page with textContent; images only from https addresses.
  */
@@ -28,6 +30,7 @@
       tabs: Array.isArray(d.tabs) && d.tabs.length ? d.tabs : [{ title: "", splits: [] }],
       selected: d.selected | 0,
       account: d.account || null,
+      kick: d.kick || null,
       set: Object.assign({ font: 14, ts: true, badges: true, tags: true, icons: true, euler: "", highlights: "", sound: false }, d.set || {}),
     };
   }
@@ -92,6 +95,77 @@
         toast("Twitch ended the login. Log in again in Settings to send messages.");
       }
     });
+  }
+
+  // ------------------------------------------------------------------ Kick login and sending
+
+  var KICK_API = "/api/kick/";
+  var kickIds = {}; // slug -> Kick user id (from the relay's channel info), needed to send
+  function kickLogin() {
+    getJson(KICK_API + "start?from=web").then(function (v) {
+      if (v && v.state && typeof v.url === "string" && v.url.indexOf("https://id.kick.com/") === 0) {
+        sessionStorage.setItem("fsc-kick-state", v.state);
+        location.href = v.url;
+      } else toast("Log in with Kick is not set up yet. Try again later.");
+    });
+  }
+  function kickLogout() {
+    state.kick = null;
+    save(); renderAccount(); renderAll();
+  }
+  function finishKickLogin() {
+    var m = /^#kick=([0-9a-f]{64})$/.exec(location.hash);
+    if (!m) return Promise.resolve();
+    history.replaceState(null, "", location.pathname + location.search);
+    if (m[1] !== sessionStorage.getItem("fsc-kick-state")) return Promise.resolve();
+    sessionStorage.removeItem("fsc-kick-state");
+    return getJson(KICK_API + "pickup?state=" + m[1]).then(function (v) {
+      if (v && v.token) {
+        state.kick = { token: v.token, refresh: v.refresh || "", expires: v.expires || 0, login: v.login || "" };
+        save();
+      } else if (v && v.error) toast(v.error);
+    });
+  }
+  function kickRefresh() {
+    if (!state.kick || !state.kick.refresh) return Promise.reject(new Error("Log in with Kick again (Settings)"));
+    return fetch(KICK_API + "refresh", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ refresh: state.kick.refresh }) })
+      .then(function (r) { return r.json().then(function (v) { return { ok: r.ok, v: v }; }); })
+      .then(function (x) {
+        if (!x.ok || !x.v.token) {
+          state.kick = null; save(); renderAll();
+          throw new Error("Kick ended the login. Log in with Kick again in Settings.");
+        }
+        state.kick = { token: x.v.token, refresh: x.v.refresh || "", expires: x.v.expires || 0, login: state.kick.login };
+        save();
+      });
+  }
+  function kickSend(slug, text) {
+    var fresh = state.kick.expires && state.kick.expires < Date.now() / 1000 + 60 ? kickRefresh() : Promise.resolve();
+    var id;
+    // the relay's channel info has the broadcaster's id; before it arrives, Kick's own API is asked (with the login)
+    function lookup() {
+      if (kickIds[slug]) { id = kickIds[slug]; return; }
+      return fetch("https://api.kick.com/public/v1/channels?slug=" + encodeURIComponent(slug), { headers: { authorization: "Bearer " + state.kick.token, accept: "application/json" } })
+        .then(function (r) { return r.ok ? r.json() : {}; })
+        .then(function (v) {
+          id = v && v.data && v.data[0] && v.data[0].broadcaster_user_id;
+          if (!id) throw new Error("Kick channel " + slug + " not found");
+          kickIds[slug] = id;
+        });
+    }
+    function post(retry) {
+      return fetch("https://api.kick.com/public/v1/chat", {
+        method: "POST",
+        headers: { authorization: "Bearer " + state.kick.token, "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ type: "user", content: text, broadcaster_user_id: id }),
+      }).then(function (r) {
+        if (r.ok) return;
+        if (r.status === 401 && retry) return kickRefresh().then(function () { return post(false); });
+        if (r.status === 429) throw new Error("Kick: too many messages, wait a moment");
+        return r.json().catch(function () { return {}; }).then(function (v) { throw new Error("Kick did not take the message" + (v && v.message ? " (" + String(v.message).slice(0, 120) + ")" : "")); });
+      });
+    }
+    return fresh.then(lookup).then(function () { return post(true); });
   }
 
   // ------------------------------------------------------------------ message model and listeners
@@ -577,6 +651,7 @@
         if (v.info) {
           subBadges = v.info.sub_badges || [];
           var i = v.info;
+          if (i.user_id) kickIds[slug] = i.user_id;
           emit(key, { status: i.live ? "Live: " + i.viewers + " viewers. " + (i.title || "") : "Offline (chat still works)", live: true });
           if (i.user_id && loaded !== i.user_id) {
             loaded = i.user_id;
@@ -966,18 +1041,37 @@
         if (!frame) frame = requestAnimationFrame(flush);
       });
     });
-    // sending: Twitch channels of this split, when logged in
-    var twCh = srcs.filter(function (s) { return s.p === "tw"; }).map(function (s) { return s.name; });
-    if (twCh.length && state.account) {
+    // sending: Twitch channels of this split when logged in with Twitch, Kick channels when logged in with Kick.
+    // With both, the platform button in front of the message box switches where it goes.
+    var twCh = state.account ? srcs.filter(function (s) { return s.p === "tw"; }).map(function (s) { return s.name; }) : [];
+    var kkCh = state.kick ? srcs.filter(function (s) { return s.p === "kk"; }).map(function (s) { return s.name; }) : [];
+    if (twCh.length || kkCh.length) {
       form.hidden = false;
-      var input = form.querySelector("input");
-      input.placeholder = "Send a message" + (twCh.length > 1 ? " to #" + twCh[0] : "");
-      form.querySelector(".emote-btn").addEventListener("click", function () { openPicker(twCh[0], input); });
+      var input = form.querySelector("input"), emoteBtn = form.querySelector(".emote-btn"), to = form.querySelector(".send-to");
+      var target = twCh.length && !(kkCh.length && split.sendKick) ? "tw" : "kk";
+      var showTarget = function () {
+        input.placeholder = target === "kk" ? "Send a message to " + kkCh[0] + " on Kick" : "Send a message" + (twCh.length > 1 || kkCh.length ? " to #" + twCh[0] : "");
+        emoteBtn.hidden = target !== "tw";
+        to.hidden = !(twCh.length && kkCh.length);
+        to.textContent = "";
+        to.appendChild(platformMark(target));
+        to.title = "Sending to " + (target === "kk" ? "Kick" : "Twitch") + ". Click to switch.";
+      };
+      showTarget();
+      to.addEventListener("click", function () {
+        target = target === "kk" ? "tw" : "kk";
+        split.sendKick = target === "kk";
+        save(); showTarget(); input.focus();
+      });
+      emoteBtn.addEventListener("click", function () { if (twCh.length) openPicker(twCh[0], input); });
       form.addEventListener("submit", function (e) {
         e.preventDefault();
         var v = input.value.trim();
         if (!v) return;
-        if (twitch.send(twCh[0], v)) input.value = "";
+        if (target === "kk") {
+          input.value = "";
+          kickSend(kkCh[0], v).catch(function (err) { toast(err.message); if (!input.value) input.value = v; });
+        } else if (twitch.send(twCh[0], v)) input.value = "";
         else toast("Not connected to Twitch yet");
       });
     }
@@ -1226,6 +1320,23 @@
       row.appendChild(inb);
     }
     box.appendChild(row);
+    var kbox = $("kick-box");
+    kbox.textContent = "";
+    var krow = el("div", "account");
+    if (state.kick) {
+      krow.appendChild(el("span", "", "Logged in as " + (state.kick.login || "your Kick account")));
+      var kout = el("button", "btn ghost small", "Log out");
+      kout.type = "button";
+      kout.addEventListener("click", kickLogout);
+      krow.appendChild(kout);
+    } else {
+      krow.appendChild(el("span", "", "Reading Kick chat works without logging in. Log in to send messages."));
+      var kin = el("button", "btn kick", "Log in with Kick");
+      kin.type = "button";
+      kin.addEventListener("click", kickLogin);
+      krow.appendChild(kin);
+    }
+    kbox.appendChild(krow);
   }
   function openSettings() {
     renderAccount();
@@ -1283,7 +1394,7 @@
   // ------------------------------------------------------------------ start
 
   applyLook();
-  finishLogin().then(function () {
+  Promise.all([finishLogin(), finishKickLogin()]).then(function () {
     checkToken();
     syncConnections();
     renderAll();

@@ -77,6 +77,8 @@ pub struct App {
     applied_ig_token: String,
     /// "Log in with Instagram" in the browser (ig_login.rs)
     ig_login: std::sync::Arc<std::sync::Mutex<crate::ig_login::Login>>,
+    /// "Log in with Kick" in the browser (kick_login.rs)
+    kick_login: std::sync::Arc<std::sync::Mutex<crate::kick_login::Login>>,
     overlay: crate::overlay::Overlay,
     overlay_error: Option<String>,
     scope_hint_shown: bool,
@@ -209,6 +211,7 @@ impl App {
             applied_euler_key: settings.euler_api_key.clone(),
             applied_ig_token: settings.ig_token.clone(),
             ig_login: Default::default(),
+            kick_login: Default::default(),
             overlay: crate::overlay::Overlay::default(),
             overlay_error: None,
             scope_hint_shown: false,
@@ -652,6 +655,10 @@ impl App {
                     }
                 },
                 Event::IgConnector(v) => self.ig_connector(v),
+                Event::KickCreds(c) => {
+                    self.set_kick_creds(&c);
+                    self.mark_dirty();
+                }
                 Event::Viewers { source, viewers } => match viewers {
                     Some(n) => {
                         self.viewers.insert(source, n);
@@ -1238,6 +1245,7 @@ impl App {
                 separator: self.settings.separator_lines,
                 pause_on_hover: self.settings.pause_on_hover,
                 logged_in: self.settings.account.is_some(),
+                kick_logged_in: !self.settings.kick_token.is_empty(),
                 mod_in: &mod_in,
                 my_login: &my_login,
                 focused: n > 1 && i == self.focused,
@@ -1335,7 +1343,22 @@ impl App {
                     }
                 }
             }
-            SplitAction::Send { channel, text, reply_to } => match api::parse_command(&text) {
+            SplitAction::Send { platform: Platform::Kick, channel, text, reply_to } => {
+                let (creds, tx, c) = (self.kick_creds(), self.tx.clone(), ctx.clone());
+                std::thread::spawn(move || {
+                    match crate::kick_login::send(&creds, &channel, &text, reply_to.as_deref()) {
+                        Ok(Some(fresh)) => {
+                            let _ = tx.send(Event::KickCreds(fresh));
+                        }
+                        Ok(None) => {}
+                        Err(e) => {
+                            let _ = tx.send(Event::Toast(e));
+                        }
+                    }
+                    c.request_repaint();
+                });
+            }
+            SplitAction::Send { channel, text, reply_to, .. } => match api::parse_command(&text) {
                 // Mod commands go through Twitch's API (Twitch chat no longer runs typed commands).
                 Some(Ok(cmd)) => self.mod_cmd(&channel, cmd),
                 Some(Err(e)) => self.toast(ctx, e),
@@ -2901,10 +2924,66 @@ impl App {
             });
         }
         ui.add_space(14.0);
-        ui.heading("YouTube and Kick");
-        ui.label(egui::RichText::new("YouTube and Kick chat are read-only and need no login. Add a channel to a split and it connects whenever the channel is live.").color(THEME.system));
+        ui.heading("Kick account");
+        ui.add_space(4.0);
+        self.kick_account(ui);
+        ui.add_space(14.0);
+        ui.heading("YouTube");
+        ui.label(egui::RichText::new("YouTube chat is read-only and needs no login. Kick and YouTube chats connect whenever the channel is live.").color(THEME.system));
         ui.add_space(14.0);
         ui.label(egui::RichText::new("TikTok and Instagram Live have their own page: Settings, TikTok & Instagram.").color(THEME.system));
+    }
+
+    fn kick_creds(&self) -> crate::kick_login::Creds {
+        crate::kick_login::Creds {
+            token: self.settings.kick_token.clone(),
+            refresh: self.settings.kick_refresh.clone(),
+            expires: self.settings.kick_expires,
+            login: self.settings.kick_login.clone(),
+        }
+    }
+
+    fn set_kick_creds(&mut self, c: &crate::kick_login::Creds) {
+        self.settings.kick_token = c.token.clone();
+        self.settings.kick_refresh = c.refresh.clone();
+        self.settings.kick_expires = c.expires;
+        self.settings.kick_login = c.login.clone();
+    }
+
+    /// Settings, Accounts: "Log in with Kick" (reading Kick chat needs no login; sending does)
+    fn kick_account(&mut self, ui: &mut Ui) {
+        let login = self.kick_login.lock().map(|l| l.clone()).unwrap_or_default();
+        if let crate::kick_login::Login::Done(c) = &login {
+            self.set_kick_creds(c);
+            self.mark_dirty();
+            if let Ok(mut l) = self.kick_login.lock() {
+                *l = crate::kick_login::Login::Idle;
+            }
+        }
+        if !self.settings.kick_token.is_empty() {
+            let name = if self.settings.kick_login.is_empty() { "your Kick account".to_string() } else { self.settings.kick_login.clone() };
+            ui.label(format!("Logged in as {name}"));
+            ui.label(egui::RichText::new("Kick chats get a message box. In a split with Twitch and Kick, click the platform mark in front of the message box to switch where it sends.").color(THEME.system));
+            if ui.button("Log out").clicked() {
+                self.set_kick_creds(&Default::default());
+                self.mark_dirty();
+            }
+            return;
+        }
+        ui.label(egui::RichText::new("Reading Kick chat needs no login. Log in to send messages to Kick chats.").color(THEME.system));
+        ui.horizontal(|ui| {
+            let waiting = matches!(login, crate::kick_login::Login::Waiting);
+            if ui.add_enabled(!waiting, egui::Button::new("Log in with Kick")).clicked() {
+                crate::kick_login::start(self.kick_login.clone(), ui.ctx().clone());
+            }
+            if waiting {
+                ui.spinner();
+                ui.label(egui::RichText::new("Finish the login in your browser").size(11.5).color(THEME.system));
+            }
+        });
+        if let crate::kick_login::Login::Failed(e) = &login {
+            ui.label(egui::RichText::new(e).size(11.5).color(Color32::from_rgb(0xFF, 0x80, 0x80)));
+        }
     }
 
     /// Settings, TikTok & Instagram: reading TikTok LIVE chat (Euler key or TikTok's own page)

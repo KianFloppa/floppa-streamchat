@@ -80,6 +80,15 @@ fn kick_post(path: &str, body: Value) -> Result<Value, String> {
     serde_json::from_str(&text).map_err(|e| e.to_string())
 }
 
+/// Kick user id of a channel (for sending through Kick's official chat API, kick_login.rs)
+pub fn user_id(slug: &str) -> Result<u64, String> {
+    let id = channel_info(slug)?.user_id;
+    if id == 0 {
+        return Err("Kick channel not found".into());
+    }
+    Ok(id)
+}
+
 fn channel_info(slug: &str) -> Result<ChannelInfo, String> {
     let v = kick_get(&format!("https://kick.com/api/v2/channels/{}", net::urlenc(slug)))?;
     let ls = &v["livestream"];

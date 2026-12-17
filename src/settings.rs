@@ -138,6 +138,15 @@ pub struct Settings {
     /// When that token was pasted or last refreshed (Unix seconds, 0 = unknown).
     #[serde(default)]
     pub ig_token_made: u64,
+    /// "Log in with Kick" (kick_login.rs): Kick's tokens for sending messages; kept only in this file.
+    #[serde(default)]
+    pub kick_token: String,
+    #[serde(default)]
+    pub kick_refresh: String,
+    #[serde(default)]
+    pub kick_expires: u64,
+    #[serde(default)]
+    pub kick_login: String,
 
     pub window_size: Option<[f32; 2]>,
     /// Windows: window rectangle in screen pixels [x, y, width, height].
@@ -207,6 +216,10 @@ impl Default for Settings {
             ig_output: ig_output(),
             ig_token: String::new(),
             ig_token_made: 0,
+            kick_token: String::new(),
+            kick_refresh: String::new(),
+            kick_expires: 0,
+            kick_login: String::new(),
             window_size: None,
             window_rect_px: None,
             window_pos: None,
