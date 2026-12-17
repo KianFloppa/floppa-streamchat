@@ -155,8 +155,11 @@ fn broadcaster_id(slug: &str, token: &str) -> Result<u64, String> {
     if let Some(id) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return Ok(*id);
     }
-    // Kick's official API first (it takes the login; Kick's website can refuse direct requests with 403)
-    let id = official_broadcaster_id(slug, token).or_else(|e| crate::kick::user_id(slug).map_err(|_| e))?;
+    // the id the chat reader already has (no request), then Kick's official API, then Kick's website
+    if let Some(id) = crate::kick::known_id(slug) {
+        return Ok(id);
+    }
+    let id = official_broadcaster_id(slug, token).or_else(|e| crate::kick::user_id(slug).map_err(|_| format!("Kick channel {slug}: {e}")))?;
     cache.lock().unwrap_or_else(|e| e.into_inner()).insert(key, id);
     Ok(id)
 }

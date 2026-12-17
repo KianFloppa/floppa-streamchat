@@ -85,8 +85,29 @@ fn kick_post(path: &str, body: Value) -> Result<Value, String> {
 }
 
 /// Kick user id of a channel (for sending through Kick's official chat API, kick_login.rs)
+/// Broadcaster ids the chat reader already got (Kick's site or the relay): sending uses them without a request,
+/// because Kick's site can refuse this PC (403) and Kick's official channel lookup needs a scope the login hasn't got.
+fn known_ids() -> &'static std::sync::Mutex<std::collections::HashMap<String, u64>> {
+    static IDS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, u64>>> = std::sync::OnceLock::new();
+    IDS.get_or_init(Default::default)
+}
+
+fn remember_id(slug: &str, id: u64) {
+    if id != 0 {
+        known_ids().lock().unwrap_or_else(|e| e.into_inner()).insert(slug.to_lowercase(), id);
+    }
+}
+
+pub fn known_id(slug: &str) -> Option<u64> {
+    known_ids().lock().unwrap_or_else(|e| e.into_inner()).get(&slug.to_lowercase()).copied()
+}
+
 pub fn user_id(slug: &str) -> Result<u64, String> {
+    if let Some(id) = known_id(slug) {
+        return Ok(id);
+    }
     let id = channel_info(slug)?.user_id;
+    remember_id(slug, id);
     if id == 0 {
         return Err("Kick channel not found".into());
     }
@@ -315,6 +336,7 @@ fn run(source: Source, store: Arc<Store>, events: Sender<Event>, ctx: egui::Cont
                 return;
             }
         };
+        remember_id(&slug, info.user_id);
         {
             let (store, slug, uid, ctx) = (store.clone(), slug.clone(), info.user_id, ctx.clone());
             std::thread::spawn(move || {
@@ -489,6 +511,7 @@ fn run_relay(source: &Source, store: &Arc<Store>, events: &Sender<Event>, ctx: &
                 info.viewers = i["viewers"].as_u64().unwrap_or(0);
                 info.title = i["title"].as_str().unwrap_or("").to_string();
                 info.user_id = i["user_id"].as_u64().unwrap_or(0);
+                remember_id(&slug, info.user_id);
                 let mut badges: Vec<(u64, Arc<str>)> = i["sub_badges"]
                     .as_array()
                     .into_iter()

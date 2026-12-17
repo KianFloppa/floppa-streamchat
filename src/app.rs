@@ -1361,6 +1361,7 @@ impl App {
                         }
                         Ok(None) => {}
                         Err(e) => {
+                            crate::log::log(format!("kick {channel}: sending failed: {e}"));
                             let _ = tx.send(Event::Toast(e));
                         }
                     }
