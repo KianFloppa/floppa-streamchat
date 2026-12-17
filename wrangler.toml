@@ -19,7 +19,7 @@ IG_APP_ID = "1966011194812478"
 # "Log in with Kick" (docs/KICK_LOGIN.md): client ID of the Kick app from kick.com/settings/developer. Empty = the
 # login answers "not set up". Its Client Secret is the dashboard secret KICK_CLIENT_SECRET. Kick's hand-over entries
 # use the same IG_LOGIN store (keys "kv:" and "ks:").
-KICK_CLIENT_ID = ""
+KICK_CLIENT_ID = "01MA0TVZCTY8KERDKKMJEZ3KMQ"
 
 [[kv_namespaces]]
 binding = "IG_LOGIN"

@@ -25,7 +25,7 @@ Kick by itself). The web version works the same way (Settings, Kick account).
 
 ## Setup (once, by Kian)
 
-1. kick.com/settings/developer: create an app "Floppa StreamChat", redirect URL
+1. kick.com/settings/developer: create an app (done 2026-12-17: "FloppaStreamChat" on Kian's account; Kick allows no spaces in the name), redirect URL
    `https://floppastreamchat.pages.dev/api/kick/callback`, scopes "Read user information" and "Write to Chat feed".
 2. Put its Client ID into `wrangler.toml` (`KICK_CLIENT_ID`).
 3. Cloudflare dashboard, Pages project floppastreamchat, Settings, Variables and Secrets: add the secret
