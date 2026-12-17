@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.26",
+  "date": "2026-12-17",
+  "notes": "0.5.26: Send to chooser (Twitch, Kick, YouTube or all), Log in with YouTube, Accounts page redone"
+ },
+ {
   "version": "0.5.25",
   "date": "2026-12-17",
   "notes": "0.5.25: Kick chat through the relay when Kick blocks the PC (HTTP 403)"
