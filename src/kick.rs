@@ -19,6 +19,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const DEFAULT_WS: &str = "wss://realtime.us-east-1.platform.kick.com/connection/websocket";
+/// Floppa StreamChat's own Kick relay (relay/kick.js, the Cloudflare worker the web version uses). Kick's website
+/// answers some PCs' direct requests with 403 (its bot protection); then the app reads the chat through the relay,
+/// which sends Kick's own chat events unchanged. Nothing about the user is sent, only the channel name.
+const RELAY_HOST: &str = "floppastreamchat-kick.eggers-kian.workers.dev";
 
 pub struct Kick {
     stop: Arc<AtomicBool>,
@@ -304,13 +308,11 @@ fn run(source: Source, store: Arc<Store>, events: Sender<Event>, ctx: egui::Cont
         let info = match channel_info(&slug) {
             Ok(i) => i,
             Err(e) => {
-                status(format!("Could not reach Kick ({e}). Retrying in {backoff}s."), false);
-                crate::log::log(format!("kick {slug}: channel info failed: {e}"));
-                if sleep_unless(&stop, Duration::from_secs(backoff)) {
-                    return;
-                }
-                backoff = (backoff * 2).min(60);
-                continue;
+                // Kick blocks this PC's direct requests (usually HTTP 403 from its bot protection): read the chat
+                // through Floppa StreamChat's relay instead, for the rest of this session.
+                crate::log::log(format!("kick {slug}: channel info failed: {e}; using the relay"));
+                run_relay(&source, &store, &events, &ctx, &stop, &mut announced);
+                return;
             }
         };
         {
@@ -418,6 +420,114 @@ fn run(source: Source, store: Arc<Store>, events: Sender<Event>, ctx: egui::Cont
         }
         status("Reconnecting...".into(), info.live);
         if sleep_unless(&stop, Duration::from_secs(1)) {
+            return;
+        }
+    }
+}
+
+fn connect_relay(slug: &str) -> Result<tungstenite::WebSocket<net::TlsStream>, String> {
+    let tls = net::connect_tls(RELAY_HOST, 443)?;
+    tls.sock.set_read_timeout(Some(Duration::from_secs(15))).ok();
+    let req = tungstenite::http::Request::builder()
+        .uri(format!("wss://{RELAY_HOST}/kick?channel={}", net::urlenc(slug)))
+        .header("Host", RELAY_HOST)
+        .header("Origin", "https://floppastreamchat.pages.dev")
+        .header("User-Agent", concat!("FloppaStreamChat/", env!("CARGO_PKG_VERSION")))
+        .header("Connection", "Upgrade")
+        .header("Upgrade", "websocket")
+        .header("Sec-WebSocket-Version", "13")
+        .header("Sec-WebSocket-Key", tungstenite::handshake::client::generate_key())
+        .body(())
+        .map_err(|e| e.to_string())?;
+    let (ws, _) = tungstenite::client(req, tls).map_err(|e| e.to_string())?;
+    ws.get_ref().sock.set_read_timeout(Some(Duration::from_millis(200))).ok();
+    Ok(ws)
+}
+
+/// Kick chat through the relay: {"info": {...}} (live state, viewers, title, user id, sub badges),
+/// {"ev": "...", "data": {...}} (Kick's chat events as Kick sends them) and {"status": "..."}.
+fn run_relay(source: &Source, store: &Arc<Store>, events: &Sender<Event>, ctx: &egui::Context, stop: &AtomicBool, announced: &mut bool) {
+    let status = |text: String, live: bool| {
+        let _ = events.send(Event::Status { source: source.clone(), text, live });
+        ctx.request_repaint();
+    };
+    let slug = source.name.clone();
+    let mut backoff = 2u64;
+    let mut seventv_for = 0u64;
+    while !stop.load(Ordering::Relaxed) {
+        let mut ws = match connect_relay(&slug) {
+            Ok(ws) => ws,
+            Err(e) => {
+                status(format!("Could not reach Kick ({e}). Retrying in {backoff}s."), false);
+                crate::log::log(format!("kick {slug}: relay connect failed: {e}"));
+                if sleep_unless(stop, Duration::from_secs(backoff)) {
+                    return;
+                }
+                backoff = (backoff * 2).min(60);
+                continue;
+            }
+        };
+        let mut info = ChannelInfo { channel_id: 0, chatroom_id: 0, user_id: 0, live: false, viewers: 0, title: String::new(), sub_badges: vec![] };
+        let mut got_data = false;
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                let _ = ws.close(None);
+                return;
+            }
+            let frame = match ws.read() {
+                Ok(tungstenite::Message::Text(t)) => t,
+                Ok(tungstenite::Message::Close(_)) => break,
+                Ok(_) => continue,
+                Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => continue,
+                Err(_) => break,
+            };
+            let Ok(v) = serde_json::from_str::<Value>(frame.as_str()) else { continue };
+            if let Some(i) = v.get("info") {
+                got_data = true;
+                backoff = 2;
+                info.live = i["live"].as_bool().unwrap_or(false);
+                info.viewers = i["viewers"].as_u64().unwrap_or(0);
+                info.title = i["title"].as_str().unwrap_or("").to_string();
+                info.user_id = i["user_id"].as_u64().unwrap_or(0);
+                let mut badges: Vec<(u64, Arc<str>)> = i["sub_badges"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|b| Some((b["months"].as_u64()?, Arc::from(b["src"].as_str()?))))
+                    .collect();
+                badges.sort_by_key(|b| b.0);
+                info.sub_badges = badges;
+                let text = if info.live { format!("Live: {} {}. {}", info.viewers, if info.viewers == 1 { "viewer" } else { "viewers" }, info.title) } else { "Offline (chat still works)".to_string() };
+                status(text, info.live);
+                let _ = events.send(Event::Viewers { source: source.clone(), viewers: info.live.then_some(info.viewers) });
+                if info.user_id != 0 && seventv_for != info.user_id {
+                    seventv_for = info.user_id;
+                    let (store, slug, uid, ctx) = (store.clone(), slug.clone(), info.user_id, ctx.clone());
+                    std::thread::spawn(move || {
+                        load_7tv(&store, &slug, uid);
+                        ctx.request_repaint();
+                    });
+                }
+                if !*announced {
+                    let _ = events.send(Event::Message(Arc::new(Message::system(source.clone(), format!("Kick chat connected (#{slug})")))));
+                    *announced = true;
+                }
+            } else if let Some(ev) = v["ev"].as_str() {
+                got_data = true;
+                handle(ev, &v["data"], source, &info, store, events);
+                crate::images::repaint_on_tick(ctx);
+            } else if let Some(t) = v["status"].as_str() {
+                if t != "Connected" {
+                    status(t.to_string(), false);
+                }
+            }
+        }
+        status("Reconnecting...".into(), info.live);
+        let wait = if got_data { 1 } else { backoff };
+        if !got_data {
+            backoff = (backoff * 2).min(60);
+        }
+        if sleep_unless(stop, Duration::from_secs(wait)) {
             return;
         }
     }

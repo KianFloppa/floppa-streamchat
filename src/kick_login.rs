@@ -122,16 +122,32 @@ pub fn refresh(c: &Creds) -> Result<Creds, String> {
 }
 
 /// Kick user id of a channel (the chat API wants the broadcaster's id), cached
-fn broadcaster_id(slug: &str) -> Result<u64, String> {
+fn broadcaster_id(slug: &str, token: &str) -> Result<u64, String> {
     static CACHE: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
     let key = slug.to_lowercase();
     if let Some(id) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return Ok(*id);
     }
-    let id = crate::kick::user_id(slug)?;
+    // Kick's official API first (it takes the login; Kick's website can refuse direct requests with 403)
+    let id = official_broadcaster_id(slug, token).or_else(|e| crate::kick::user_id(slug).map_err(|_| e))?;
     cache.lock().unwrap_or_else(|e| e.into_inner()).insert(key, id);
     Ok(id)
+}
+
+fn official_broadcaster_id(slug: &str, token: &str) -> Result<u64, String> {
+    let mut r = crate::net::agent()
+        .get(&format!("https://api.kick.com/public/v1/channels?slug={}", crate::net::urlenc(slug)))
+        .header("Authorization", &format!("Bearer {token}"))
+        .header("Accept", "application/json")
+        .call()
+        .map_err(|e| e.to_string())?;
+    let status = r.status().as_u16();
+    let v: serde_json::Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+    if status != 200 {
+        return Err(format!("Kick answered {status}"));
+    }
+    v["data"][0]["broadcaster_user_id"].as_u64().ok_or_else(|| format!("Kick channel {slug} not found"))
 }
 
 /// Sends a chat message as the logged-in account. Returns new tokens when they had to be refreshed first.
@@ -142,7 +158,7 @@ pub fn send(creds: &Creds, slug: &str, text: &str, reply_to: Option<&str>) -> Re
         c = refresh(&c)?;
         fresh = Some(c.clone());
     }
-    let id = broadcaster_id(slug)?;
+    let id = broadcaster_id(slug, &c.token)?;
     let mut body = serde_json::json!({ "type": "user", "content": text, "broadcaster_user_id": id });
     if let Some(r) = reply_to.filter(|r| !r.is_empty()) {
         body["reply_to_message_id"] = serde_json::Value::from(r);

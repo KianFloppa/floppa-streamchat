@@ -9,6 +9,7 @@
 //   -> {"ev": "ChatMessageEvent" | "MessageDeletedEvent" | ..., "data": {...}} as Kick sends them
 //   -> {"status": "text"} while (re)connecting
 //
+// The desktop app uses it too when Kick's website answers its own requests with 403 (src/kick.rs run_relay).
 // Only the web app's own pages may connect (Origin floppastreamchat.pages.dev or its previews). It only ever calls
 // fixed Kick addresses and sends nothing about the viewers to Kick. Nothing is stored; the object sleeps when the
 // last viewer leaves.
