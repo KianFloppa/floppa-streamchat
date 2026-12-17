@@ -1,6 +1,6 @@
 [package]
 name = "floppa-streamchat"
-version = "0.5.28"
+version = "0.5.29"
 description = "Twitch and YouTube chat in one window, Chatterino style, in Rust"
 license = "MIT"
 authors = ["KianFloppa"]

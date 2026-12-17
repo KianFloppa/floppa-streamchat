@@ -74,6 +74,27 @@ fn connect(user: &str, key: &str) -> Result<Ws, String> {
     Ok(ws)
 }
 
+/// TikTok's own answer to "is @name live right now" (the same check the TikTok LIVE page makes): Some(true) live,
+/// Some(false) not live (status 4 = ended), None when TikTok didn't answer.
+fn tiktok_live(name: &str) -> Option<bool> {
+    let url = format!(
+        "https://www.tiktok.com/api-live/user/room/?aid=1988&app_name=tiktok_web&device_platform=web_pc&sourceType=54&uniqueId={}",
+        net::urlenc(name)
+    );
+    let mut r = net::agent()
+        .get(&url)
+        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        .header("Accept", "application/json")
+        .call()
+        .ok()?;
+    if r.status().as_u16() != 200 {
+        return None;
+    }
+    let v: Value = r.body_mut().read_json().ok()?;
+    let st = v["data"]["liveRoom"]["status"].as_u64().or_else(|| v["data"]["user"]["status"].as_u64())?;
+    Some(st == 2)
+}
+
 /// What a close code from Euler means, and how long to wait before trying again (None = stop).
 fn close_reason(code: u16, reason: &str) -> (String, Option<u64>) {
     match code {
@@ -134,6 +155,18 @@ fn run(source: Source, key: String, store: Arc<Store>, events: Sender<Event>, ct
         let mut live = false;
         let wait;
         let mut last_ping = Instant::now();
+        // Euler doesn't always say when a LIVE ends (the socket just goes quiet and the viewer count stays): while
+        // live, TikTok itself is asked once a minute; if TikTok doesn't answer, a minute and a half without any
+        // message from Euler reconnects (Euler then says whether the LIVE is still on)
+        let mut last_frame = Instant::now();
+        let mut last_check = Instant::now();
+        let ended = |announced: &mut bool| {
+            status("Stream ended".into(), false);
+            let _ = events.send(Event::Viewers { source: source.clone(), viewers: None });
+            let _ = events.send(Event::Message(Arc::new(Message::system(source.clone(), format!("TikTok LIVE ended (@{})", source.name)))));
+            crate::log::log(format!("tiktok {}: live ended", source.name));
+            *announced = false;
+        };
         loop {
             if stop.load(Ordering::Relaxed) {
                 let _ = ws.close(None);
@@ -142,6 +175,28 @@ fn run(source: Source, key: String, store: Arc<Store>, events: Sender<Event>, ct
             if last_ping.elapsed() > Duration::from_secs(20) {
                 last_ping = Instant::now();
                 let _ = ws.send(tungstenite::Message::Ping(Vec::new().into()));
+            }
+            if live && last_check.elapsed() > Duration::from_secs(60) {
+                last_check = Instant::now();
+                match tiktok_live(&source.name) {
+                    Some(false) => {
+                        ended(&mut announced);
+                        let _ = ws.close(None);
+                        known_offline = true;
+                        wait = Some(60);
+                        break;
+                    }
+                    Some(true) => last_frame = Instant::now(),
+                    None if last_frame.elapsed() > Duration::from_secs(90) => {
+                        crate::log::log(format!("tiktok {}: no message for {}s, reconnecting", source.name, last_frame.elapsed().as_secs()));
+                        let _ = ws.close(None);
+                        let _ = events.send(Event::Viewers { source: source.clone(), viewers: None });
+                        known_offline = false;
+                        wait = Some(1);
+                        break;
+                    }
+                    None => {}
+                }
             }
             let frame = match ws.read() {
                 Ok(tungstenite::Message::Text(t)) => t,
@@ -152,8 +207,13 @@ fn run(source: Source, key: String, store: Arc<Store>, events: Sender<Event>, ct
                     if w.is_none() {
                         attention(Some((format!("TikTok @{}: {text}", source.name), model::Fix::OpenLive)));
                     }
-                    known_offline = code == 4404;
-                    status(text, false);
+                    known_offline = code == 4404 || code == 4005;
+                    if live && (code == 4404 || code == 4005) {
+                        ended(&mut announced);
+                    } else {
+                        let _ = events.send(Event::Viewers { source: source.clone(), viewers: None });
+                        status(text, false);
+                    }
                     wait = w;
                     break;
                 }
@@ -167,6 +227,7 @@ fn run(source: Source, key: String, store: Arc<Store>, events: Sender<Event>, ct
                     break;
                 }
             };
+            last_frame = Instant::now();
             let Ok(v) = serde_json::from_str::<Value>(frame.as_str()) else { continue };
             let list: Vec<&Value> = match v.get("messages").and_then(|m| m.as_array()) {
                 Some(a) => a.iter().collect(),
@@ -182,6 +243,16 @@ fn run(source: Source, key: String, store: Arc<Store>, events: Sender<Event>, ct
                     if !announced {
                         announced = true;
                         let _ = events.send(Event::Message(Arc::new(Message::system(source.clone(), format!("TikTok chat connected (@{})", source.name)))));
+                    }
+                }
+                // action 3 = the LIVE ended (a number or a string, depending on the format)
+                if kind.trim_start_matches("Webcast") == "ControlMessage" && live {
+                    let a = &data["action"];
+                    if a.as_u64() == Some(3) || a.as_str().is_some_and(|x| x == "3" || x.contains("END")) {
+                        ended(&mut announced);
+                        live = false;
+                        last_check = Instant::now();
+                        continue;
                     }
                 }
                 handle(kind, data, &source, &store, &events, &status);
@@ -417,13 +488,7 @@ fn handle(kind: &str, d: &Value, source: &Source, store: &Store, events: &Sender
                 }
             }
         }
-        "ControlMessage" => {
-            // action 3 = stream ended
-            if d["action"].as_u64() == Some(3) {
-                status("Stream ended".into(), false);
-                let _ = events.send(Event::Viewers { source: source.clone(), viewers: None });
-            }
-        }
+        // ControlMessage (the LIVE ended) is handled in run, which knows whether it was live
         "room.status" => match d["state"].as_str() {
             Some("offline") | Some("ended") => status("Offline (connects when the stream starts)".into(), false),
             Some("error") => status(format!("TikTok error: {}", d["message"].as_str().unwrap_or("unknown")), false),
@@ -503,5 +568,17 @@ mod tests {
         assert_eq!(msgs[1].system_text.as_deref(), Some("Rich sent Rose x3 (3 diamonds)"));
         assert!(evs.iter().any(|e| matches!(e, Event::Delete { server_id, .. } if server_id == "7449")));
         assert_eq!(statuses.borrow().last().unwrap().0, "Live: 1234 viewers");
+    }
+}
+
+#[cfg(test)]
+mod live_check {
+    #[test]
+    #[ignore]
+    fn asks_tiktok() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let r = super::tiktok_live("kianfloppa");
+        eprintln!("kianfloppa live: {r:?}");
+        assert!(r.is_some());
     }
 }
