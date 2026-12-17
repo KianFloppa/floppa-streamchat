@@ -3,7 +3,7 @@
 use crate::images::Images;
 use crate::layout::{Entry, PaintOpts, Style, THEME};
 use crate::model::{Event, Fix, Highlight, MessageRef, Platform, Source};
-use crate::settings::{Settings, SplitConfig, TabConfig};
+use crate::settings::{Settings, SplitConfig, TabConfig, TabSort};
 use crate::split::{Shared, Split, SplitAction};
 use crate::store::Store;
 use crate::twitch::{api, auth, Twitch};
@@ -21,6 +21,31 @@ struct Tab {
     splits: Vec<Split>,
     unread: bool,
     mention: bool,
+    /// last change of the title or the chats (unix seconds), and what the tab looked like then
+    edited: u64,
+    sig: u64,
+}
+
+impl Tab {
+    fn new(title: String, splits: Vec<Split>, edited: u64) -> Tab {
+        let mut t = Tab { title, splits, unread: false, mention: false, edited, sig: 0 };
+        t.sig = t.signature();
+        t
+    }
+    /// the title and the chats (not the split sizes): when this changes, the tab counts as edited
+    fn signature(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.title.hash(&mut h);
+        for s in &self.splits {
+            s.sources.hash(&mut h);
+        }
+        h.finish()
+    }
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 enum DialogTarget {
@@ -144,6 +169,9 @@ pub struct App {
     token_input: String,
     new_word: String,
     rename: Option<(usize, String)>,
+    /// the order the tabs are shown in (indexes into tabs), see TabSort
+    tab_order: Vec<usize>,
+    tab_drag: Option<usize>,
     last_live_poll: f64,
     last_style: Option<Style>,
     picker: Option<Picker>,
@@ -278,6 +306,8 @@ impl App {
             token_input: String::new(),
             new_word: String::new(),
             rename: None,
+            tab_order: Vec::new(),
+            tab_drag: None,
             last_live_poll: -1000.0,
             last_style: None,
             picker: None,
@@ -302,10 +332,10 @@ impl App {
                     sp
                 })
                 .collect();
-            app.tabs.push(Tab { title: t.title, splits, unread: false, mention: false });
+            app.tabs.push(Tab::new(t.title, splits, t.edited));
         }
         if app.tabs.is_empty() {
-            app.tabs.push(Tab { title: String::new(), splits: Vec::new(), unread: false, mention: false });
+            app.tabs.push(Tab::new(String::new(), Vec::new(), unix_now()));
         }
         app.selected = app.selected.min(app.tabs.len() - 1);
         app.update_highlights();
@@ -414,12 +444,20 @@ impl App {
     }
 
     fn save_now(&mut self, ctx: &egui::Context) {
+        for t in &mut self.tabs {
+            let sig = t.signature();
+            if sig != t.sig {
+                t.sig = sig;
+                t.edited = unix_now();
+            }
+        }
         self.settings.tabs = self
             .tabs
             .iter()
             .map(|t| TabConfig {
                 title: t.title.clone(),
                 splits: t.splits.iter().map(|s| SplitConfig { sources: s.sources.clone(), weight: s.weight }).collect(),
+                edited: t.edited,
             })
             .collect();
         self.settings.selected_tab = self.selected;
@@ -890,18 +928,85 @@ impl App {
         if ctx.input_mut(|i| i.consume_key(cmd, Key::P)) {
             self.settings_open = !self.settings_open;
         }
+        // Ctrl+Tab and Ctrl+1..9 go by the order the tabs are shown in
+        let order = self.shown_order();
+        let pos = order.iter().position(|&i| i == self.selected).unwrap_or(0);
         if ctx.input_mut(|i| i.consume_key(cmd, Key::Tab)) {
-            self.select_tab((self.selected + 1) % self.tabs.len());
+            self.select_tab(order[(pos + 1) % order.len()]);
         }
         if ctx.input_mut(|i| i.consume_key(cmd | Modifiers::SHIFT, Key::Tab)) {
-            self.select_tab((self.selected + self.tabs.len() - 1) % self.tabs.len());
+            self.select_tab(order[(pos + order.len() - 1) % order.len()]);
         }
         let nums = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
         for (i, k) in nums.iter().enumerate() {
-            if ctx.input_mut(|inp| inp.consume_key(cmd, *k)) && i < self.tabs.len() {
-                self.select_tab(i);
+            if ctx.input_mut(|inp| inp.consume_key(cmd, *k)) && i < order.len() {
+                self.select_tab(order[i]);
             }
         }
+    }
+
+    /// live viewers of all chats in a tab together (each chat counted once)
+    fn tab_viewers(&self, t: &Tab) -> u64 {
+        let mut seen = HashSet::new();
+        t.splits.iter().flat_map(|s| s.sources.iter()).filter(|s| seen.insert(*s)).filter_map(|s| self.viewers.get(s)).sum()
+    }
+
+    /// the order the tabs are shown in, by the chosen sort; ties keep the custom order
+    fn sorted_order(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.tabs.len()).collect();
+        match self.settings.tab_sort {
+            TabSort::Custom => {}
+            TabSort::Viewers => {
+                let v: Vec<u64> = self.tabs.iter().map(|t| self.tab_viewers(t)).collect();
+                order.sort_by(|a, b| v[*b].cmp(&v[*a]));
+            }
+            TabSort::EditedNewest => order.sort_by(|a, b| self.tabs[*b].edited.cmp(&self.tabs[*a].edited)),
+            TabSort::EditedOldest => order.sort_by(|a, b| self.tabs[*a].edited.cmp(&self.tabs[*b].edited)),
+        }
+        order
+    }
+
+    /// the last order drawn (so the keys match what's on screen), or a fresh one when the tabs changed
+    fn shown_order(&self) -> Vec<usize> {
+        if self.tab_order.len() == self.tabs.len() && self.tab_order.iter().all(|&i| i < self.tabs.len()) {
+            self.tab_order.clone()
+        } else {
+            self.sorted_order()
+        }
+    }
+
+    /// Puts the tabs into the order they're shown in and switches to the custom order (for dragging a tab).
+    fn keep_shown_order(&mut self) {
+        let order = self.shown_order();
+        let mut old: Vec<Option<Tab>> = std::mem::take(&mut self.tabs).into_iter().map(Some).collect();
+        self.selected = order.iter().position(|&i| i == self.selected).unwrap_or(0);
+        self.tabs = order.iter().filter_map(|&i| old[i].take()).collect();
+        self.tab_order = (0..self.tabs.len()).collect();
+        self.settings.tab_sort = TabSort::Custom;
+        self.rename = None;
+        self.mark_dirty();
+    }
+
+    /// moves a tab in the custom order (dragging)
+    fn move_tab(&mut self, from: usize, to: usize) {
+        if from == to || from >= self.tabs.len() || to >= self.tabs.len() {
+            return;
+        }
+        let sel = self.selected;
+        let t = self.tabs.remove(from);
+        self.tabs.insert(to, t);
+        self.selected = if sel == from {
+            to
+        } else if from < sel && sel <= to {
+            sel - 1
+        } else if to <= sel && sel < from {
+            sel + 1
+        } else {
+            sel
+        };
+        self.tab_order = (0..self.tabs.len()).collect();
+        self.rename = None;
+        self.mark_dirty();
     }
 
     fn select_tab(&mut self, i: usize) {
@@ -1023,9 +1128,21 @@ impl App {
         }
         let mut select = None;
         let mut close = None;
+        let mut sort_pick = None;
+        let mut drag: Option<(usize, usize)> = None;
+        let mut drag_start = None;
+        // the order is worked out again only while the mouse isn't on the bar, so a tab never moves under the cursor
+        let hovering = ui.rect_contains_pointer(bar.with_max_y(bar.top() + 28.0)) || self.tab_drag.is_some();
+        if !hovering || self.tab_order.len() != self.tabs.len() || self.tab_order.iter().any(|&i| i >= self.tabs.len()) {
+            self.tab_order = self.sorted_order();
+        }
+        let order = self.tab_order.clone();
+        let sort_now = self.settings.tab_sort;
+        let pointer = ui.ctx().pointer_interact_pos();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            for (i, t) in self.tabs.iter().enumerate() {
+            for (pos, &i) in order.iter().enumerate() {
+                let t = &self.tabs[i];
                 let mut title = Self::tab_title(t);
                 if title.chars().count() > 32 {
                     title = title.chars().take(30).collect::<String>() + "...";
@@ -1040,7 +1157,18 @@ impl App {
                 };
                 let galley = ui.ctx().fonts_mut(|f| f.layout_no_wrap(title, egui::FontId::proportional(13.0), color));
                 let size = vec2(galley.size().x + 22.0, 28.0);
-                let (r, resp) = ui.allocate_exact_size(size, Sense::click());
+                let (r, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
+                // drag a tab to put it somewhere else (this switches to the custom order)
+                if resp.drag_started() {
+                    drag_start = Some(i);
+                }
+                if let (Some(from), Some(p)) = (self.tab_drag, pointer) {
+                    // past the middle of the other tab, so tabs of different widths don't swap back and forth
+                    let past = if pos > from { p.x > r.center().x } else { p.x < r.center().x };
+                    if from != i && past && r.x_range().contains(p.x) && resp.ctx.input(|inp| inp.pointer.primary_down()) {
+                        drag = Some((from, pos));
+                    }
+                }
                 let bg = if selected {
                     Color32::from_rgb(0x26, 0x26, 0x26)
                 } else if resp.hovered() {
@@ -1070,6 +1198,19 @@ impl App {
                     if ui.button("Close tab").clicked() {
                         close = Some(i);
                         ui.close();
+                    }
+                    ui.separator();
+                    ui.label(egui::RichText::new("Sort tabs").color(Color32::from_gray(150)));
+                    for (s, label) in [
+                        (TabSort::Viewers, "Most viewers first"),
+                        (TabSort::Custom, "Custom order (drag the tabs)"),
+                        (TabSort::EditedNewest, "Last edited first"),
+                        (TabSort::EditedOldest, "First edited first"),
+                    ] {
+                        if ui.radio(sort_now == s, label).clicked() {
+                            sort_pick = Some(s);
+                            ui.close();
+                        }
                     }
                 });
             }
@@ -1111,6 +1252,28 @@ impl App {
                 }
             });
         });
+        if let Some(s) = sort_pick {
+            self.settings.tab_sort = s;
+            self.tab_order = self.sorted_order();
+            self.mark_dirty();
+        }
+        if let Some(i) = drag_start {
+            if self.settings.tab_sort != TabSort::Custom {
+                // keep what's on screen as the starting point of the custom order
+                let pos = order.iter().position(|&x| x == i).unwrap_or(i);
+                self.keep_shown_order();
+                self.tab_drag = Some(pos);
+            } else {
+                self.tab_drag = Some(i);
+            }
+        }
+        if let Some((from, to)) = drag {
+            self.move_tab(from, to);
+            self.tab_drag = Some(to);
+        }
+        if self.tab_drag.is_some() && !ui.ctx().input(|i| i.pointer.primary_down()) {
+            self.tab_drag = None;
+        }
         if let Some(i) = select {
             self.select_tab(i);
         }
@@ -2227,7 +2390,7 @@ impl App {
                 match d.target {
                     DialogTarget::NewTab => {
                         let s = self.new_split(sources);
-                        self.tabs.push(Tab { title: String::new(), splits: vec![s], unread: false, mention: false });
+                        self.tabs.push(Tab::new(String::new(), vec![s], unix_now()));
                         self.selected = self.tabs.len() - 1;
                         self.focused = 0;
                     }

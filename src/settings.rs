@@ -25,6 +25,24 @@ pub struct TabConfig {
     /// Custom tab title; empty = channel names.
     pub title: String,
     pub splits: Vec<SplitConfig>,
+    /// Last time the tab's title or chats changed (unix seconds; 0 = before 0.5.28)
+    pub edited: u64,
+}
+
+/// How the tabs on top are ordered. The tabs are kept in the custom order; the other orders only change how
+/// they're shown.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum TabSort {
+    /// most live viewers (all chats of the tab together) first; offline tabs keep the custom order
+    #[default]
+    Viewers,
+    /// the order the tabs are dragged into
+    Custom,
+    /// last edited first
+    EditedNewest,
+    /// first edited first
+    EditedOldest,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -38,6 +56,7 @@ pub struct Settings {
     #[serde(default)]
     pub settings_rev: u32,
     pub selected_tab: usize,
+    pub tab_sort: TabSort,
     pub account: Option<Account>,
     pub twitch_client_id: String,
     /// Free key from eulerstream.com, needed to read TikTok LIVE chat.
@@ -167,10 +186,11 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             // New users start with one empty tab and pick their own chats in the welcome window.
-            tabs: vec![TabConfig { title: String::new(), splits: Vec::new() }],
+            tabs: vec![TabConfig::default()],
             first_start: false,
             settings_rev: SETTINGS_REV,
             selected_tab: 0,
+            tab_sort: TabSort::Viewers,
             account: None,
             twitch_client_id: String::new(),
             euler_api_key: String::new(),

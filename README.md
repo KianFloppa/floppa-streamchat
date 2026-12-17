@@ -60,6 +60,11 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 ### Web version (2026-12-16, floppastreamchat.pages.dev/web/)
 - The app in the browser, nothing to install: Twitch, YouTube, Kick and TikTok chat in tabs and splits, Twitch login, usercards with mod tools (delete, timeouts, ban), highlights with a mention sound, an emote picker and platform icons. Kick comes through a small relay (worker `floppastreamchat-kick`, `relay/kick.js`), because Kick doesn't let other websites read its chat. Details: docs/WEB.md.
 
+### 0.5.28 (2026-12-17)
+- Tabs are sorted by **most live viewers** by default (all chats of a tab together; offline tabs keep their order). Right-click a tab, **Sort tabs**: Most viewers first, Custom order, Last edited first or First edited first.
+- **Custom order**: drag a tab to move it. Dragging while another sort is on keeps the order you see and switches to the custom order.
+- The order is only updated while the mouse isn't on the tab bar, so a tab never jumps away under the cursor. Ctrl+Tab and Ctrl+1 to 9 follow the order you see.
+
 ### 0.5.27 (2026-12-17)
 - Fixed: sending to Kick from the app failed. The app looked up the channel at Kick first, and Kick refused that (Kick's website blocks direct requests from some PCs, and its official lookup needs a permission the login doesn't ask for). It now uses the channel id the chat reader already has, like the web version does.
 - A failed send is now written to the log too.
