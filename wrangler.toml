@@ -21,7 +21,7 @@ IG_APP_ID = "1966011194812478"
 # use the same IG_LOGIN store (keys "kv:" and "ks:").
 KICK_CLIENT_ID = "01MA0TVZCTY8KERDKKMJEZ3KMQ"
 # "Log in with YouTube" (docs/YOUTUBE_LOGIN.md): Google OAuth client ID; its secret is the dashboard secret YT_CLIENT_SECRET.
-YT_CLIENT_ID = ""
+YT_CLIENT_ID = "136156107604-ap2vr4q6ndtggmqdn2i877nknnqj4sbe.apps.googleusercontent.com"
 
 [[kv_namespaces]]
 binding = "IG_LOGIN"
