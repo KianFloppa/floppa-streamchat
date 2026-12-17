@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.28",
+  "date": "2026-12-17",
+  "notes": "0.5.28: Tabs sorted by most viewers (or custom order, last or first edited), drag tabs to move them"
+ },
+ {
   "version": "0.5.27",
   "date": "2026-12-17",
   "notes": "0.5.27: Fixed sending to Kick from the app"

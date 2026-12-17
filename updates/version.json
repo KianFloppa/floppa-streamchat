@@ -1,15 +1,15 @@
 {
-  "version": "0.5.27",
-  "sha256": "6d326b1f91fd8dffa21c9545a29d2c5efd37ee578a272dc87279422a16158b58",
+  "version": "0.5.28",
+  "sha256": "59b8f96e6dac5658b50e01be1ed7ff95ee7a83aacb9f099f821888f84c84560d",
   "file": "FloppaStreamChat.exe",
-  "notes": "0.5.27: Fixed sending to Kick from the app",
+  "notes": "0.5.28: Tabs sorted by most viewers (or custom order, last or first edited), drag tabs to move them",
   "date": "2026-12-17",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "56c017f70f1c9752d7faabb339e4324a717dce994e89656b2292d69a009a5149"
+    "sha256": "1c803e754fa46de29516b5d8dd8d8340e6d544ab5f4ec93f2f02d01da771593d"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "cc5d7b394e2aa2076806175142fc596acee4706fdccb72620a820148854f4620"
+    "sha256": "0bb91618e85fbbca623ac436f8c51f1bf55db54698c36f535a5f6010db4f6c2a"
   }
 }
