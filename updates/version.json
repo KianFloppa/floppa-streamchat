@@ -1,15 +1,15 @@
 {
-  "version": "0.5.28",
-  "sha256": "59b8f96e6dac5658b50e01be1ed7ff95ee7a83aacb9f099f821888f84c84560d",
+  "version": "0.5.29",
+  "sha256": "58b0fc7244b27da85ca8447f50aae9475fb72f3e6e2b05361b22fb31224f7003",
   "file": "FloppaStreamChat.exe",
-  "notes": "0.5.28: Tabs sorted by most viewers (or custom order, last or first edited), drag tabs to move them",
+  "notes": "0.5.29: TikTok LIVE end is noticed (message in the chat, viewer count cleared)",
   "date": "2026-12-17",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "1c803e754fa46de29516b5d8dd8d8340e6d544ab5f4ec93f2f02d01da771593d"
+    "sha256": "b46d817b5e4f3c507a98ad945c1ea627e5cc5dd1f246244b386ec4d98249a218"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "0bb91618e85fbbca623ac436f8c51f1bf55db54698c36f535a5f6010db4f6c2a"
+    "sha256": "c20c27e48dfd8e2e591668478c4efdc463a8eb18244c8c38b8b71473db5fbebf"
   }
 }
