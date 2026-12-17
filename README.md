@@ -60,6 +60,10 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 ### Web version (2026-12-16, floppastreamchat.pages.dev/web/)
 - The app in the browser, nothing to install: Twitch, YouTube, Kick and TikTok chat in tabs and splits, Twitch login, usercards with mod tools (delete, timeouts, ban), highlights with a mention sound, an emote picker and platform icons. Kick comes through a small relay (worker `floppastreamchat-kick`, `relay/kick.js`), because Kick doesn't let other websites read its chat. Details: docs/WEB.md.
 
+### 0.5.30 (2026-12-17)
+- OBS overlay, own look: the example messages (`demo=1`, for placing the overlay) show the platforms' icons and Twitch's real moderator, subscriber and VIP badges instead of text chips. If a platform icon can't load, the text tag takes its place.
+- The website's chat overlay (floppastreamchat.pages.dev/overlay/) shows platform icons by default too, with "Text tags instead of icons" as an option (`tagtext=1`).
+
 ### 0.5.29 (2026-12-17)
 - Fixed: a TikTok LIVE that ended wasn't noticed (Euler Stream sometimes just goes quiet), so the viewer count stayed. While live, the app now asks TikTok once a minute whether the LIVE is still on. When it ended: "TikTok LIVE ended" in the chat, the status says "Stream ended" and the viewer count goes away. If TikTok doesn't answer, 90 seconds without any message reconnects.
 
