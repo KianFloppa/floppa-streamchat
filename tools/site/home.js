@@ -28,9 +28,11 @@
       li.className = "new";
       var t = document.createElement("time");
       t.textContent = "20:" + (minute < 10 ? "0" : "") + (minute % 60);
-      var tag = document.createElement("span");
-      tag.className = "pt " + m[0];
-      tag.textContent = m[0].toUpperCase();
+      var tag = document.createElement("img");
+      tag.className = "pi";
+      tag.src = "/assets/platforms/" + m[0] + ".svg";
+      tag.alt = m[0].toUpperCase();
+      tag.width = 16; tag.height = 16;
       var name = document.createElement("b");
       name.className = m[1];
       name.textContent = m[2] + ":";

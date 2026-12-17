@@ -103,12 +103,16 @@
     if (m.name && (hasBody || !m.sys)) {
       var info = el("span", "info");
       if (showTags && m.tag) {
-        var ti = safeUrl(m.tagIcon);
+        // a picture from the internet (the app's icons), or one of this page's own icons (data: pictures, only ours)
+        var ti = safeUrl(m.tagIcon) || (typeof ICON === "object" && Object.keys(ICON).some(function (k) { return ICON[k] === m.tagIcon; }) ? m.tagIcon : "");
+        var t = el("span", "tag", m.tag);
+        t.style.background = m.tagBg; t.style.color = m.tagFg;
         if (ti && !tagText) {
-          info.appendChild(img("badge tagicon", ti, m.tag));
+          // the text tag takes the icon's place if the icon can't load
+          var ic = img("badge tagicon", ti, m.tag);
+          ic.addEventListener("error", function () { if (ic.parentNode) ic.replaceWith(t); });
+          info.appendChild(ic);
         } else {
-          var t = el("span", "tag", m.tag);
-          t.style.background = m.tagBg; t.style.color = m.tagFg;
           info.appendChild(t);
         }
       }
@@ -277,18 +281,31 @@
     });
   }, 200);
 
-  var TW = { tag: "TW", tagBg: "#9146ff", tagFg: "#ffffff" };
-  var TT = { tag: "TT", tagBg: "#25f4ee", tagFg: "#101010" };
-  function withTag(t, m) { m.tag = t.tag; m.tagBg = t.tagBg; m.tagFg = t.tagFg; return m; }
+  // the platforms' icons for this page's own Twitch/TikTok chat and the demo (the app sends its own icons)
+  var ICON = {
+    tw: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiByeD0iNSIgZmlsbD0iIzkxNDZmZiIvPjxwYXRoIHRyYW5zZm9ybT0idHJhbnNsYXRlKDQuNSA0LjUpIHNjYWxlKC42MjUpIiBmaWxsPSIjZmZmZmZmIiBkPSJNMTEuNTcxIDQuNzE0aDEuNzE1djUuMTQzSDExLjU3em00LjcxNSAwSDE4djUuMTQzaC0xLjcxNHpNNiAwTDEuNzE0IDQuMjg2djE1LjQyOGg1LjE0M1YyNGw0LjI4Ni00LjI4NmgzLjQyOEwyMi4yODYgMTJWMHptMTQuNTcxIDExLjE0M2wtMy40MjggMy40MjhoLTMuNDI5bC0zIDN2LTNINi44NTdWMS43MTRoMTMuNzE0WiIvPjwvc3ZnPg==",
+    yt: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiByeD0iNSIgZmlsbD0iI2ZmMDAzMyIvPjxwYXRoIHRyYW5zZm9ybT0idHJhbnNsYXRlKDQuNSA0LjUpIHNjYWxlKC42MjUpIiBmaWxsPSIjZmZmZmZmIiBkPSJNMjMuNDk4IDYuMTg2YTMuMDE2IDMuMDE2IDAgMCAwLTIuMTIyLTIuMTM2QzE5LjUwNSAzLjU0NSAxMiAzLjU0NSAxMiAzLjU0NXMtNy41MDUgMC05LjM3Ny41MDVBMy4wMTcgMy4wMTcgMCAwIDAgLjUwMiA2LjE4NkMwIDguMDcgMCAxMiAwIDEyczAgMy45My41MDIgNS44MTRhMy4wMTYgMy4wMTYgMCAwIDAgMi4xMjIgMi4xMzZjMS44NzEuNTA1IDkuMzc2LjUwNSA5LjM3Ni41MDVzNy41MDUgMCA5LjM3Ny0uNTA1YTMuMDE1IDMuMDE1IDAgMCAwIDIuMTIyLTIuMTM2QzI0IDE1LjkzIDI0IDEyIDI0IDEyczAtMy45My0uNTAyLTUuODE0ek05LjU0NSAxNS41NjhWOC40MzJMMTUuODE4IDEybC02LjI3MyAzLjU2OHoiLz48L3N2Zz4=",
+    kk: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiByeD0iNSIgZmlsbD0iIzUzZmMxOCIvPjxwYXRoIHRyYW5zZm9ybT0idHJhbnNsYXRlKDQuNSA0LjUpIHNjYWxlKC42MjUpIiBmaWxsPSIjMGIwZTBmIiBkPSJNMS4zMzMgMGg4djUuMzMzSDEyVjIuNjY3aDIuNjY3VjBoOHY4SDIwdjIuNjY3aC0yLjY2N3YyLjY2NkgyMFYxNmgyLjY2N3Y4aC04di0yLjY2N0gxMnYtMi42NjZIOS4zMzNWMjRoLThaIi8+PC9zdmc+",
+    tt: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHJlY3Qgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiByeD0iNSIgZmlsbD0iIzAwMDAwMCIvPjxwYXRoIHRyYW5zZm9ybT0idHJhbnNsYXRlKDQuNSA0LjUpIHNjYWxlKC42MjUpIiBmaWxsPSIjZmZmZmZmIiBkPSJNMTIuNTI1LjAyYzEuMzEtLjAyIDIuNjEtLjAxIDMuOTEtLjAyLjA4IDEuNTMuNjMgMy4wOSAxLjc1IDQuMTcgMS4xMiAxLjExIDIuNyAxLjYyIDQuMjQgMS43OXY0LjAzYy0xLjQ0LS4wNS0yLjg5LS4zNS00LjItLjk3LS41Ny0uMjYtMS4xLS41OS0xLjYyLS45My0uMDEgMi45Mi4wMSA1Ljg0LS4wMiA4Ljc1LS4wOCAxLjQtLjU0IDIuNzktMS4zNSAzLjk0LTEuMzEgMS45Mi0zLjU4IDMuMTctNS45MSAzLjIxLTEuNDMuMDgtMi44Ni0uMzEtNC4wOC0xLjAzLTIuMDItMS4xOS0zLjQ0LTMuMzctMy42NS01LjcxLS4wMi0uNS0uMDMtMS0uMDEtMS40OS4xOC0xLjkgMS4xMi0zLjcyIDIuNTgtNC45NiAxLjY2LTEuNDQgMy45OC0yLjEzIDYuMTUtMS43Mi4wMiAxLjQ4LS4wNCAyLjk2LS4wNCA0LjQ0LS45OS0uMzItMi4xNS0uMjMtMy4wMi4zNy0uNjMuNDEtMS4xMSAxLjA0LTEuMzYgMS43NS0uMjEuNTEtLjE1IDEuMDctLjE0IDEuNjEuMjQgMS42NCAxLjgyIDMuMDIgMy41IDIuODcgMS4xMi0uMDEgMi4xOS0uNjYgMi43Ny0xLjYxLjE5LS4zMy40LS42Ny40MS0xLjA2LjEtMS43OS4wNi0zLjU3LjA3LTUuMzYuMDEtNC4wMy0uMDEtOC4wNS4wMi0xMi4wN3oiLz48L3N2Zz4="
+  };
+  var TW = { tag: "TW", tagBg: "#9146ff", tagFg: "#ffffff", tagIcon: ICON.tw };
+  var TT = { tag: "TT", tagBg: "#25f4ee", tagFg: "#101010", tagIcon: ICON.tt };
+  var YT = { tag: "YT", tagBg: "#e51a1a", tagFg: "#ffffff", tagIcon: ICON.yt };
+  var KK = { tag: "KK", tagBg: "#53fc18", tagFg: "#101010", tagIcon: ICON.kk };
+  function withTag(t, m) { m.tag = t.tag; m.tagBg = t.tagBg; m.tagFg = t.tagFg; m.tagIcon = t.tagIcon; return m; }
+  // Twitch's own badge pictures for the demo
+  var BADGE = "https://static-cdn.jtvnw.net/badges/v1/";
+  var MOD = { u: BADGE + "3267646d-33f0-4b17-b3df-f923a41db1d0/1" }, SUBB = { u: BADGE + "5d9f2208-5dd8-11e7-8513-2ff4adfae661/1" }, VIP = { u: BADGE + "b817aba4-fad8-49e2-b88a-7cc744dfa6ec/1" };
 
   if (q.get("demo") === "1") {
     var demo = [
-      withTag(TW, { name: "pixel_otter", user: "pixel_otter", color: "#ff7f50", badges: [{ l: "MOD", c: "#2f9e44" }], parts: [{ t: "that" }, { t: "clutch" }, { t: "was" }, { t: "clean" }] }),
-      { tag: "YT", tagBg: "#e51a1a", tagFg: "#ffffff", name: "Mara Lindqvist", color: "#7fd1ff", badges: [], parts: [{ t: "hello" }, { t: "from" }, { t: "YouTube!" }] },
-      { tag: "KK", tagBg: "#53fc18", tagFg: "#101010", name: "sleepyfrog_", color: "#c18cff", badges: [{ l: "SUB", c: "#2e8b57" }], parts: [{ t: "gg" }, { t: "from" }, { t: "kick" }] },
+      withTag(TW, { name: "pixel_otter", user: "pixel_otter", color: "#ff7f50", badges: [MOD], parts: [{ t: "that" }, { t: "clutch" }, { t: "was" }, { t: "clean" }] }),
+      withTag(YT, { name: "Mara Lindqvist", color: "#7fd1ff", badges: [], parts: [{ t: "hello" }, { t: "from" }, { t: "YouTube!" }] }),
+      withTag(KK, { name: "sleepyfrog_", color: "#c18cff", badges: [], parts: [{ t: "gg" }, { t: "from" }, { t: "kick" }] }),
       withTag(TT, { name: "nightowl88", color: "#ffd54f", badges: [], parts: [{ t: "watching" }, { t: "on" }, { t: "tiktok" }] }),
-      withTag(TW, { name: "crate_digger", user: "crate_digger", color: "#00ff7f", badges: [], parts: [{ t: "!song" }] }),
-      withTag(TW, { name: "crate_digger", user: "crate_digger", color: "#00ff7f", badges: [], parts: [{ t: "LETS" }, { t: "GO" }] })
+      withTag(TW, { name: "crate_digger", user: "crate_digger", color: "#00ff7f", badges: [SUBB], parts: [{ t: "!song" }] }),
+      withTag(TW, { name: "crate_digger", user: "crate_digger", color: "#00ff7f", badges: [SUBB], parts: [{ t: "LETS" }, { t: "GO" }] }),
+      withTag(TW, { name: "lowkey_lava", user: "lowkey_lava", color: "#ff69b4", badges: [VIP], parts: [{ t: "one" }, { t: "more" }, { t: "round" }] })
     ];
     var di = 0;
     (function next() { add(demo[di % demo.length]); di++; setTimeout(next, 1500); })();

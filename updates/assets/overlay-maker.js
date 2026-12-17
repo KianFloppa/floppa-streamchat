@@ -23,6 +23,7 @@
     if (form.bots.checked) p.set("bots", "0");
     if (form.badges.checked) p.set("badges", "0");
     if (form.tags.checked) p.set("tags", "0");
+    if (form.tagtext.checked) p.set("tagtext", "1");
     return { link: base + "?" + p.toString(), ready: !!(tw || (tt && key)), tikNoKey: !!(tt && !key) };
   }
   function update() {
@@ -42,5 +43,10 @@
       msg.textContent = "Copied. In OBS: add a Browser source and paste it as the URL.";
     }, function () { document.execCommand && document.execCommand("copy"); msg.textContent = "Copied."; });
   });
+  // the preview is the overlay at its OBS size (600 x 720), scaled to the box
+  var box = document.getElementById("om-pv");
+  function fit() { if (box) box.style.setProperty("--s", (box.clientWidth / 600).toFixed(4)); }
+  window.addEventListener("resize", fit);
+  fit();
   update();
 })();

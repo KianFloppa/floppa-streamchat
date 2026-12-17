@@ -21,13 +21,13 @@
 <link rel="alternate" type="application/rss+xml" title="Floppa StreamChat patch notes" href="/feed.xml">
 <link rel="preload" href="/fonts/chakra-petch-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/atkinson-hyperlegible-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/site.css?v=01e3577490">
+<link rel="stylesheet" href="/assets/site.css?v=c8f2428095">
 <link rel="stylesheet" href="/assets/kf-footer.css?v=08cb78d0fd">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "Floppa StreamChat chat overlay maker", "url": "https://floppastreamchat.pages.dev/overlay/", "applicationCategory": "MultimediaApplication", "operatingSystem": "Any (OBS browser source)", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}, "description": "Free chat overlay for OBS: Twitch and TikTok LIVE chat with BTTV, FFZ and 7TV emotes, fonts, outline, shadow, fade and animations."}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How do I add the chat overlay to OBS?", "acceptedAnswer": {"@type": "Answer", "text": "Make your link here, click Copy, then in OBS add a Browser source, paste the link as its URL and set the width and height, for example 600 by 1000. The background is transparent."}}, {"@type": "Question", "name": "Is it free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The overlay and the Floppa StreamChat app are free and open source (MIT license), with no account, no watermark and no limits."}}, {"@type": "Question", "name": "Does it show BetterTTV, FrankerFaceZ and 7TV emotes?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, all three plus Twitch emotes and badges, in the sharpest size each service has, including animated and zero-width emotes."}}, {"@type": "Question", "name": "Can it show TikTok LIVE chat?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Add your TikTok name and a free Euler Stream key: TikTok comments and gifts appear in the same overlay as Twitch chat."}}, {"@type": "Question", "name": "What about YouTube and Kick chat?", "acceptedAnswer": {"@type": "Answer", "text": "YouTube and Kick don't let other websites read their chat. The free Floppa StreamChat app can: it shows Twitch, YouTube, Kick and TikTok in one overlay with this same look."}}, {"@type": "Question", "name": "Do deleted messages and timeouts disappear?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. When a moderator deletes a message, times out or bans someone, it is removed from the overlay right away."}}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Floppa StreamChat", "item": "https://floppastreamchat.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "Chat overlay", "item": "https://floppastreamchat.pages.dev/overlay/"}]}</script>
 <script src="/assets/live.js?v=cf0c22c487" defer></script>
-<script src="/assets/overlay-maker.js?v=3a150249da" defer></script>
+<script src="/assets/overlay-maker.js?v=a7b73c8c94" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -59,12 +59,14 @@
 <label><input type="checkbox" name="commands"> Hide !commands</label>
 <label><input type="checkbox" name="bots"> Hide bots (Nightbot, StreamElements, ...)</label>
 <label><input type="checkbox" name="badges"> Hide badges</label>
-<label><input type="checkbox" name="tags"> Hide platform tags</label>
+<label><input type="checkbox" name="tagtext"> Text tags (TW, TT) instead of icons</label>
+<label><input type="checkbox" name="tags"> Hide platform icons</label>
 </div>
 </form>
 <div class="om-side">
 <p class="small">Preview</p>
-<iframe id="om-preview" class="om-preview" title="Overlay preview" src="/overlay/chat/?demo=1&amp;size=3&amp;font=11&amp;shadow=1&amp;fade=30"></iframe>
+<div class="om-pv" id="om-pv"><iframe id="om-preview" class="om-preview" title="Overlay preview" src="/overlay/chat/?demo=1&amp;size=3&amp;font=11&amp;shadow=1&amp;fade=30"></iframe></div>
+<p class="small">Shown at the size it has in OBS (600 x 720), scaled to fit.</p>
 <label class="small" for="om-url">Your link for OBS</label>
 <input id="om-url" class="om-url" readonly value="">
 <p><button type="button" id="om-copy" class="btn-dl">Copy link</button> <a id="om-open" class="btn-line" href="/overlay/chat/" rel="noopener">Open</a></p>
@@ -74,11 +76,12 @@
 <section class="sec"><div class="wrap">
 <h2 class="sub">Better than the usual chat overlays</h2>
 <ul class="ticks">
-<li><b>Twitch and TikTok in one overlay</b><span>Both chats in one list, with a small TW or TT tag if you want it.</span></li>
+<li><b>Twitch and TikTok in one overlay</b><span>Both chats in one list, with the platform's icon in front of each name (or a TW or TT text tag).</span></li>
 <li><b>Every emote, sharp</b><span>Twitch, BetterTTV, FrankerFaceZ and 7TV emotes and badges, loaded in their largest size so they stay crisp on big text. Animated and zero-width emotes work.</span></li>
 <li><b>Moderation shows</b><span>Deleted messages, timeouts and bans disappear from the overlay at once.</span></li>
 <li><b>Your look</b><span>12 fonts, three sizes, outline, shadow, fade-out, slide-in animation, capital letters, hidden commands and bots.</span></li>
 <li><b>All four platforms with the app</b><span>The free <a href="/download/">Floppa StreamChat app</a> has the same overlay built in and adds YouTube and Kick chat, so Twitch, YouTube, Kick and TikTok are on screen together.</span></li>
+<li><b>Even lighter in Floppa Studio</b><span>Streaming with <a href="https://floppastudio.pages.dev/features/#native" rel="noopener">Floppa Studio</a>? Its native StreamChat chat source shows the app's chat without a browser source, so no hidden browser runs for it.</span></li>
 </ul>
 <h2 class="sub">Questions</h2>
 <details><summary>How do I add the chat overlay to OBS?</summary><p>Make your link here, click Copy, then in OBS add a Browser source, paste the link as its URL and set the width and height, for example 600 by 1000. The background is transparent.</p></details>

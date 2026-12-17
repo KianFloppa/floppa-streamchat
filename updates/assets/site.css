@@ -106,6 +106,8 @@ li.on .switch::after { transform: translateX(18px); }
 .chat-rows .sys { display: block; font-size: 13px; color: var(--muted); }
 .chat-rows time { color: #7c8696; font-size: 12.5px; margin-right: 7px; }
 .chat-rows .pt { margin-right: 5px; }
+.pi { width: 16px; height: 16px; border-radius: 3px; vertical-align: -3px; margin-right: 6px; }
+.chat-head .pi { margin-right: 5px; }
 .chat-rows b { margin-right: 2px; }
 .chat-rows li.new { animation: rowin .25s ease-out; }
 @keyframes rowin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -265,7 +267,8 @@ details > p, details > ul { margin: 0 0 14px; color: var(--soft); }
 .om-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 14px; }
 .om-checks label { display: flex; gap: 8px; align-items: center; }
 .om-checks input { width: auto; }
-.om-preview { width: 100%; height: 360px; border: 1px solid #2c3036; border-radius: 8px; background: #3a4a5c; }
+.om-pv { position: relative; width: 100%; height: calc(720px * var(--s, .5)); border: 1px solid #2c3036; border-radius: 8px; background: #3a4a5c; overflow: hidden; }
+.om-preview { position: absolute; left: 0; top: 0; width: 600px; height: 720px; border: 0; transform-origin: 0 0; transform: scale(var(--s, .5)); }
 .om-url { margin: 4px 0 10px; }
 
 /* 2026-12-14 (Kian): source code button and open-source row like Floppa Boost, so the site looks as trustworthy */
