@@ -1,4 +1,4 @@
-//! Windows tray icon: left click shows the window; right click opens the app's own menu (traymenu.rs, Floppa Studio's
+//! Tray icon (Windows; Linux further down): left click shows the window; right click opens the app's own menu (traymenu.rs, Floppa Studio's
 //! look) with Show, Open / Get Floppa Studio, Check For Updates and Exit, in the same order and words as Floppa
 //! Studio's tray menu.
 //! The window is shown and hidden with its own handle (ShowWindow), which works while it's hidden
@@ -108,6 +108,10 @@ mod imp {
         }
     }
 
+    pub fn can_hide() -> bool {
+        true
+    }
+
     pub fn take_quit() -> bool {
         QUIT.swap(false, Ordering::Relaxed)
     }
@@ -127,9 +131,84 @@ mod imp {
 #[cfg(windows)]
 pub use imp::*;
 
-/// Other systems: no tray (yet); the calls do nothing.
-#[cfg(not(windows))]
+/// Linux: the same icon and menu (linuxtray.rs, traymenu_linux.rs). The window is shown and hidden with egui's commands,
+/// which only work for an X11 window: lib.rs makes one when the tray is on (`linuxtray::x_server`).
+#[cfg(target_os = "linux")]
 mod imp {
+    use crate::linuxtray::{self, Click};
+    use crate::traymenu::Item;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, OnceLock};
+
+    static CTX: OnceLock<egui::Context> = OnceLock::new();
+    static QUIT: AtomicBool = AtomicBool::new(false);
+    static CHECK: AtomicBool = AtomicBool::new(false);
+
+    pub struct Tray(linuxtray::Tray);
+
+    pub fn create(ctx: egui::Context, _hwnd: isize) -> Option<Tray> {
+        let _ = CTX.set(ctx.clone());
+        let img = image::load_from_memory(include_bytes!("../assets/icon.png")).ok()?;
+        let img = img.resize_exact(64, 64, image::imageops::FilterType::Lanczos3).to_rgba8();
+        // without "Get Floppa Studio": that one is for Windows only
+        let items = || {
+            vec![
+                Item { label: "Show Floppa StreamChat".into(), line_above: false },
+                Item { label: "Check For Updates".into(), line_above: true },
+                Item { label: "Exit".into(), line_above: false },
+            ]
+        };
+        let on = move |c| {
+            match c {
+                Click::Left | Click::Item(0) => show_window(),
+                Click::Item(1) => CHECK.store(true, Ordering::Relaxed),
+                Click::Item(_) => {
+                    QUIT.store(true, Ordering::Relaxed);
+                    show_window();
+                }
+            }
+            ctx.request_repaint();
+        };
+        linuxtray::start("floppa-streamchat", "Floppa StreamChat", img.into_raw(), 64, 64, Arc::new(items), Arc::new(on)).map(Tray)
+    }
+
+    fn send(cmds: Vec<egui::ViewportCommand>) {
+        if let Some(c) = CTX.get() {
+            for m in cmds {
+                c.send_viewport_cmd_to(egui::ViewportId::ROOT, m);
+            }
+            c.request_repaint_of(egui::ViewportId::ROOT);
+        }
+    }
+    pub fn show_window() {
+        send(vec![egui::ViewportCommand::Visible(true), egui::ViewportCommand::Minimized(false), egui::ViewportCommand::Focus]);
+    }
+    pub fn hide_window() {
+        send(vec![egui::ViewportCommand::Visible(false)]);
+    }
+    /// Closing may only hide the window when it can come back.
+    pub fn can_hide() -> bool {
+        linuxtray::x_server() && linuxtray::has_place()
+    }
+    pub fn take_quit() -> bool {
+        QUIT.swap(false, Ordering::Relaxed)
+    }
+    pub fn take_check() -> bool {
+        CHECK.swap(false, Ordering::Relaxed)
+    }
+    impl Tray {
+        pub fn set_tooltip(&self, text: &str) {
+            self.0.set_tooltip(text);
+        }
+    }
+}
+
+/// Android: no tray; the calls do nothing.
+#[cfg(target_os = "android")]
+mod imp {
+    pub fn can_hide() -> bool {
+        false
+    }
     pub struct Tray;
     impl Tray {
         pub fn set_tooltip(&self, _text: &str) {}

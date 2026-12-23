@@ -23,7 +23,13 @@ pub fn sound(kind: Kind) {
 pub fn show(title: &str, text: &str, kind: Kind) {
     #[cfg(windows)]
     imp::show(title.to_string(), text.to_string(), kind);
-    #[cfg(not(windows))]
+    // Linux: a normal desktop notification (the answer to "Check For Updates" in the tray menu)
+    #[cfg(target_os = "linux")]
+    {
+        let _ = kind;
+        let _ = std::process::Command::new("notify-send").args(["-a", "Floppa StreamChat", "-i", "floppa-streamchat", title, text]).status();
+    }
+    #[cfg(target_os = "android")]
     let _ = (title, text, kind);
 }
 

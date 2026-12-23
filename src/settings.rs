@@ -83,10 +83,10 @@ pub struct Settings {
     /// Split header: one total of the viewers of all live chats in the split, instead of a count per chat.
     #[serde(default = "yes")]
     pub total_viewers: bool,
-    /// Windows: an icon in the tray (Show, Check for updates, Quit).
+    /// Windows, Linux: an icon in the tray (Show, Check for updates, Quit).
     #[serde(default = "yes")]
     pub tray_icon: bool,
-    /// Windows: closing the window keeps the app running in the tray.
+    /// Windows, Linux: closing the window keeps the app running in the tray.
     #[serde(default)]
     pub close_to_tray: bool,
     /// Optional Twitch look: cheer images, gift bombs as one line, colored sub / bits / raid notices.

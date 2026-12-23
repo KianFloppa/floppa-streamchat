@@ -21,6 +21,10 @@ mod settings;
 mod split;
 mod toast;
 mod tray;
+#[cfg(target_os = "linux")]
+mod linuxtray;
+#[cfg(target_os = "linux")]
+mod traymenu_linux;
 mod traymenu;
 mod store;
 mod studio;
@@ -58,7 +62,17 @@ fn options(settings: &settings::Settings, renderer: eframe::Renderer) -> eframe:
             }
         }
     }
-    eframe::NativeOptions { viewport: vp, renderer, ..Default::default() }
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+    let mut o = eframe::NativeOptions { viewport: vp, renderer, ..Default::default() };
+    // with the tray icon the window has to be able to hide and come back, which Wayland doesn't let it (see tray.rs)
+    #[cfg(target_os = "linux")]
+    if settings.tray_icon && linuxtray::x_server() {
+        o.event_loop_builder = Some(Box::new(|b| {
+            use winit::platform::x11::EventLoopBuilderExtX11;
+            b.with_x11();
+        }));
+    }
+    o
 }
 
 /// Desktop entry point (Windows, Linux).

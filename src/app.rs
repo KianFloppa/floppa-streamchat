@@ -3322,7 +3322,7 @@ impl App {
         ui.checkbox(&mut s.compact_emotes, "Limit emote height (compact lines)");
         ui.label(egui::RichText::new("Twitch, BetterTTV, FrankerFaceZ and 7TV emotes are all supported. Emoji are shown as Twemoji images.").color(THEME.system).size(12.0));
         ui.heading("Window");
-        if cfg!(windows) {
+        if cfg!(any(windows, target_os = "linux")) {
             ui.checkbox(&mut s.tray_icon, "Icon in the tray (Show, Check for updates, Quit); after a restart");
             ui.add_enabled(s.tray_icon, egui::Checkbox::new(&mut s.close_to_tray, "Closing the window keeps the app running in the tray"));
         }
@@ -3467,7 +3467,7 @@ impl eframe::App for App {
             self.tray_check = true;
             self.check_updates_now();
         }
-        if self.tray.is_some() && self.settings.close_to_tray && !self.quitting && ctx.input(|i| i.viewport().close_requested()) {
+        if self.tray.is_some() && self.settings.close_to_tray && !self.quitting && ctx.input(|i| i.viewport().close_requested()) && crate::tray::can_hide() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.save_now(ctx);
             crate::tray::hide_window();
@@ -3538,6 +3538,10 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.frames_drawn += 1;
+        #[cfg(target_os = "linux")]
+        if self.frames_drawn == 1 && self.settings.tray_icon {
+            self.tray = crate::tray::create(ctx.clone(), 0);
+        }
         #[cfg(windows)]
         {
             if self.hwnd.is_none() {
