@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.31",
+  "date": "2026-12-23",
+  "notes": "0.5.31: Linux gets the tray icon with the same menu as Windows"
+ },
+ {
   "version": "0.5.30",
   "date": "2026-12-17",
   "notes": "0.5.30: OBS overlay example with platform icons and real badges"

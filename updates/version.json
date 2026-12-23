@@ -1,15 +1,15 @@
 {
-  "version": "0.5.30",
-  "sha256": "4b41253e35ac83d6d9cb6efda2bbe4450c86e3f7cf99092438079126e8c0468b",
+  "version": "0.5.31",
+  "sha256": "7869b42f770d33dbcf68cb3073834c658e2a004e4df280fd18eb1a503b909240",
   "file": "FloppaStreamChat.exe",
-  "notes": "0.5.30: OBS overlay example with platform icons and real badges",
-  "date": "2026-12-17",
+  "notes": "0.5.31: Linux gets the tray icon with the same menu as Windows",
+  "date": "2026-12-23",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "9a0ae4429f762cd8e479c580b548dfa55ab21a6293ad8cf859114afd80a8e0ad"
+    "sha256": "af9780ccb1cd827c4bc987287c23b9acf0b444c45835bc142c0eb951974150c4"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "2389c3ba6fa12228c420a0c57984b9103ddfd2ac5dc04d2001fd603891ef4cca"
+    "sha256": "a8037d33dc8eb5c6c304fe981aba34b00962c1a93758ce0795b4738cbb8ae014"
   }
 }
