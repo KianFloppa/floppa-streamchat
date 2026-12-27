@@ -1,15 +1,15 @@
 {
-  "version": "0.5.32",
-  "sha256": "60cc1e80a5678cddeea56f5b77d223a94b0da3bf20dfcf3dfaf22e5c99a7514f",
+  "version": "0.5.33",
+  "sha256": "44147ab812abab13a24b5eed39047a41886cf9db4ab561f3a5d1799bb7ab2363",
   "file": "FloppaStreamChat.exe",
-  "notes": "0.5.32: Linux: connects to Floppa Studio by itself, like on Windows (needs Floppa Studio 0.8.5)",
+  "notes": "0.5.33: Connects to Floppa Studio also when its WebSocket server has no password (needs Floppa Studio 0.8.7)",
   "date": "2026-12-27",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "6ce2c1a239309963010edf10db1a7d715d02f68cd4536a6df47dd14a907a64c9"
+    "sha256": "19e707d9a5c3777e11b2096dd506e029c5ed4ea055ed167776d1b2adf8676e80"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "5584e61f391ba4f6bd6505afa5184beaad9955480c08de28c31bfe143ffc001d"
+    "sha256": "bfb3f10efc2802a493b1552cf467cad4fcf85ecc46f462ceefc4300c69fa05cd"
   }
 }
