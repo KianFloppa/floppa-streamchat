@@ -1,15 +1,15 @@
 {
-  "version": "0.5.31",
-  "sha256": "7869b42f770d33dbcf68cb3073834c658e2a004e4df280fd18eb1a503b909240",
+  "version": "0.5.32",
+  "sha256": "60cc1e80a5678cddeea56f5b77d223a94b0da3bf20dfcf3dfaf22e5c99a7514f",
   "file": "FloppaStreamChat.exe",
-  "notes": "0.5.31: Linux gets the tray icon with the same menu as Windows",
-  "date": "2026-12-23",
+  "notes": "0.5.32: Linux: connects to Floppa Studio by itself, like on Windows (needs Floppa Studio 0.8.5)",
+  "date": "2026-12-27",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "af9780ccb1cd827c4bc987287c23b9acf0b444c45835bc142c0eb951974150c4"
+    "sha256": "6ce2c1a239309963010edf10db1a7d715d02f68cd4536a6df47dd14a907a64c9"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "a8037d33dc8eb5c6c304fe981aba34b00962c1a93758ce0795b4738cbb8ae014"
+    "sha256": "5584e61f391ba4f6bd6505afa5184beaad9955480c08de28c31bfe143ffc001d"
   }
 }

@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.32",
+  "date": "2026-12-27",
+  "notes": "0.5.32: Linux: connects to Floppa Studio by itself, like on Windows (needs Floppa Studio 0.8.5)"
+ },
+ {
   "version": "0.5.31",
   "date": "2026-12-23",
   "notes": "0.5.31: Linux gets the tray icon with the same menu as Windows"
