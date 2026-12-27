@@ -305,3 +305,6 @@ More free tools: [Floppa Boost](https://floppaboost.pages.dev) (Windows 11 tunin
 ## License
 
 MIT, see [LICENSE](LICENSE). Emoji graphics: [Twemoji](https://github.com/jdecked/twemoji), CC-BY 4.0. Not affiliated with Twitch, YouTube, Google or Chatterino.
+
+## Website
+- Website pictures of the app are real screenshots of the real app, never drawn windows, and with a neutral background: no game image at all, also not from his own games (Kian, 2026-12-27). How: `tools/app_ads/README.md` in kianfloppa-socials, "Website screenshots".

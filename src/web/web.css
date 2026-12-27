@@ -124,3 +124,19 @@ a { color: var(--link); }
 .pick:hover, .pick:focus-visible { background: #2c2c2c; outline: none; }
 .pick img { max-width: 34px; max-height: 32px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* fingers: bigger bars and buttons, and no zoom when the keyboard opens (that needs 16px) */
+@media (pointer: coarse) {
+  html, body { height: 100dvh; }
+  .bar { height: 42px; }
+  .tab { font-size: 15px; padding: 0 14px; }
+  .icon-btn { width: 44px; }
+  .ver { font-size: 12px; }
+  .split-head { height: 40px; font-size: 14px; }
+  .split-status { font-size: 12.5px; }
+  .icon-btn.small { width: 42px; height: 38px; }
+  .input input { font-size: 16px; padding: 9px 10px; }
+  .input .btn, .send-to { min-height: 42px; }
+  .btn { min-height: 42px; }
+  .ctx-menu button { padding: 11px 14px; }
+  .more { padding: 10px 16px; bottom: 64px; }
+}

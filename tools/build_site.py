@@ -212,19 +212,15 @@ def home():
 <div class="hero-text">
 <h1>All your stream chats. One&nbsp;window.</h1>
 <p class="lede">Floppa StreamChat shows your Twitch, YouTube, Kick and TikTok live chats together, the way Chatterino shows Twitch: every emote from Twitch, BetterTTV, FrankerFaceZ and 7TV, badges, replies, highlights and mod tools. Written in Rust, so it stays light next to your game and your stream.</p>
-<div class="hero-cta"><a class="btn-dl" href="/download/">{WIN_SVG}Download for Windows</a> <a class="btn-line" href="/download/#linux">{TUX_SVG}Linux</a> <a class="btn-line" href="/download/#android">{AND_SVG}Android</a> <a class="btn-line" href="/web/">Use it in your browser</a> <a class="btn-src" href="{GITHUB}" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>Source code</a></div>
+<div class="hero-cta"><a class="btn-dl" href="/download/">{WIN_SVG}Download for Windows</a></div>
+<ul class="alts four"><li><a href="/download/#linux">{TUX_SVG}Linux</a></li><li><a href="/download/#android">{AND_SVG}Android</a></li><li><a href="/web/"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0a8 8 0 100 16A8 8 0 008 0zm5.9 7.2h-2.5a11.6 11.6 0 00-1.2-4.9 6.4 6.4 0 013.7 4.9zM8 1.7c.8.9 1.7 2.9 1.8 5.5H6.2C6.300 4.600 7.200 2.600 8 1.700zM5.800 2.300a11.600 11.600 0 00-1.200 4.900H2.100a6.400 6.400 0 013.700-4.900zM2.100 8.800h2.500c.1 2 .6 3.700 1.200 4.900a6.400 6.400 0 01-3.700-4.900zM8 14.300c-.8-.9-1.700-2.900-1.800-5.500h3.600c-.1 2.600-1 4.600-1.800 5.500zm2.200-.6c.6-1.200 1.100-2.900 1.200-4.900h2.500a6.400 6.400 0 01-3.700 4.900z"/></svg>Browser</a></li><li><a href="{GITHUB}" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>Code</a></li></ul>
 <div class="open"><span>Open source, MIT license</span><span>No ads</span><span>Reading chat needs no login</span></div>
 <p class="meta">Version {VER}, updated {UPDATED}. Log in to Twitch only to send messages.</p>
 </div>
-<div class="app chat" aria-label="Preview of the Floppa StreamChat app">
-<div class="app-bar"><img src="/icon.png" alt="" width="18" height="18">Floppa StreamChat</div>
-<div class="chat-head"><span>{picon("tw")}kianfloppa</span><span>{picon("yt")}<i class="live"></i>@KianFloppa</span><span>{picon("kk")}kianfloppa</span></div>
-<ul class="chat-rows" id="chat">{preview_rows()}</ul>
-<div class="chat-input">Send message to #kianfloppa</div>
-</div>
+<picture class="shot"><source media="(max-width: 560px)" srcset="/assets/app-phone.png" width="800" height="1000"><img src="/assets/app.png" width="1240" height="1240" alt="Floppa StreamChat with a sample chat: Twitch, YouTube, Kick, TikTok and Instagram messages in one window" fetchpriority="high"></picture>
 </div>
 <div class="wrap"><div class="facts">
-<a class="fact" href="/features/#both"><b>Both chats in one</b><span>Put Twitch, YouTube, Kick and TikTok chats in one split. The platform's icon (or a TW, YT, KK or TT tag, if you like text) shows where each message came from.</span></a>
+<a class="fact" href="/features/#both"><b>All chats in one</b><span>Put Twitch, YouTube, Kick and TikTok chats in one split. The platform's icon (or a TW, YT, KK or TT tag, if you like text) shows where each message came from.</span></a>
 <a class="fact" href="/features/#emotes"><b>Every emote</b><span>Twitch, BetterTTV, FrankerFaceZ and 7TV, animated and overlay emotes included, plus YouTube, Kick and TikTok emotes.</span></a>
 <a class="fact" href="/features/#overlay"><b>Chat overlay for OBS</b><span>Show the merged chat of every platform on your stream. Same look and link options as ChatIS, built in.</span></a>
 <a class="fact" href="/features/#light"><b>Light on your PC</b><span>It only redraws when chat changes, at most 25 times a second, and only emotes you can see move.</span></a>
@@ -234,7 +230,7 @@ def home():
 <a class="btn-line" href="{PATREON}" rel="noopener">Support on Patreon</a>
 </div></div>"""
     page("/", "Floppa StreamChat: Twitch, YouTube, Kick and TikTok chat in one window",
-         SHORT, main, ld=[SITE_LD, APP_LD], scripts=["home.js"],
+         SHORT, main, ld=[SITE_LD, APP_LD],
          extra_head=f'<meta name="msvalidate.01" content="{BING}">\n')
 
 

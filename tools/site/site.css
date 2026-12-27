@@ -288,3 +288,36 @@ svg.osi.droid { width: 1.25em; height: 1.25em; vertical-align: -.22em; }
    select text or double-click. Normal text stays selectable, typing in fields always works. */
 img,picture,video,canvas,svg,button,summary,select,[role=button],[role=tab],input[type=button],input[type=submit],input[type=reset],a[class*="btn" i],a[class*="button" i],.chip,.tab,header:not(.hero),nav,a.top-dl{-webkit-user-select:none;user-select:none}
 input:not([type=button]):not([type=submit]):not([type=reset]),textarea,[contenteditable]:not([contenteditable=false]){-webkit-user-select:text;user-select:text}
+
+/* Real screenshots, one main download and the rest small (Kian, 2026-12-27: no drawn app windows, no crowded buttons, no gaps) */
+.shot { display: block; margin: 0; }
+.shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; background: #000; }
+.alts { list-style: none; margin: 14px 0 0; padding: 0; display: flex; gap: 10px; }
+.alts li { flex: 1 1 0; }
+.alts a { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 10px; border: 1px solid var(--line); background: var(--panel); border-radius: 10px; font: 600 16px/1 var(--display); color: var(--soft); text-decoration: none; white-space: nowrap; }
+.alts a:hover { border-color: var(--on); color: var(--text); }
+.alts svg, .alts svg.osi, .alts svg.osi.droid { width: 18px; height: 18px; margin: 0; fill: currentColor; flex: none; vertical-align: 0; }
+.hero-cta .btn-dl { width: 100%; }
+.facts { grid-template-columns: repeat(3, 1fr); }
+.facts:has(> .fact:nth-child(4):last-child) { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 1080px) { .facts, .facts:has(> .fact:nth-child(4):last-child) { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 560px) { .facts, .facts:has(> .fact:nth-child(4):last-child) { grid-template-columns: 1fr; } }
+@media (max-width: 420px) { .alts.four { display: grid; grid-template-columns: 1fr 1fr; } }
+
+/* phones and tablets as good as on a desktop: nothing wider than the screen, everything easy to tap */
+code { overflow-wrap: anywhere; }
+@media (max-width: 960px) and (min-width: 701px) {
+  .top .wrap { flex-wrap: wrap; gap: 0; padding-bottom: 0; }
+  .top-dl { margin-left: auto; }
+  .top nav { order: 3; width: 100%; margin: 8px 0 0; gap: 28px; }
+  .top nav a { padding: 11px 0; }
+}
+@media (max-width: 700px) {
+  .top nav a { padding: 12px 0; }
+  .top-dl { padding: 11px 16px; }
+  .foot a { display: inline-flex; align-items: center; min-height: 40px; }
+}
+@media (max-width: 700px) {
+  .top nav { flex-wrap: wrap; justify-content: flex-start; gap: 0 22px; margin-bottom: 6px; }
+  .top nav a { padding: 9px 0; white-space: nowrap; }
+}
