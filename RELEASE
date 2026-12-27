@@ -1,1 +1,1 @@
-0.5.32: Linux: connects to Floppa Studio by itself, like on Windows (needs Floppa Studio 0.8.5)
+0.5.33: Connects to Floppa Studio also when its WebSocket server has no password (needs Floppa Studio 0.8.7)

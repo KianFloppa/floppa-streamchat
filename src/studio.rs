@@ -3,7 +3,7 @@
 //! When both are on the same PC:
 //! - at every start this app writes its own path to `%LOCALAPPDATA%\FloppaStreamChat\app-path.txt`, so Floppa Studio's
 //!   "Open Floppa StreamChat" works;
-//! - while Floppa Studio's WebSocket server runs with a password, it keeps `%APPDATA%\FloppaStudio\streamchat-link.json`
+//! - while Floppa Studio's WebSocket server runs, it keeps `%APPDATA%\FloppaStudio\streamchat-link.json`
 //!   (`{"address": "ws://127.0.0.1:<port>", "password": "...", "app": "Floppa Studio"}`). This app reads it and
 //!   connects by itself, so nobody has to copy the password. The address and password typed on the Instagram Live
 //!   page stay as the fallback (link switched off, or no link file);
@@ -43,7 +43,7 @@ pub fn parse_link(text: &str) -> Option<Target> {
     let password = v["password"].as_str()?.to_string();
     let rest = address.strip_prefix("ws://")?;
     let (host, port) = rest.trim_end_matches('/').rsplit_once(':')?;
-    if !(host == "127.0.0.1" || host == "localhost") || port.parse::<u16>().is_err() || password.is_empty() {
+    if !(host == "127.0.0.1" || host == "localhost") || port.parse::<u16>().is_err() {
         return None;
     }
     Some(Target { address, password })
@@ -284,11 +284,13 @@ mod tests {
         let ok = parse_link(r#"{"address":"ws://127.0.0.1:4455","password":"abc","app":"Floppa Studio"}"#).unwrap();
         assert_eq!(ok, Target { address: "ws://127.0.0.1:4455".into(), password: "abc".into() });
         assert!(parse_link(r#"{"address":"ws://localhost:4460/","password":"abc"}"#).is_some());
-        // another computer, no password, no port, not JSON
+        // another computer, no port, not JSON
         assert!(parse_link(r#"{"address":"ws://192.168.0.20:4455","password":"abc"}"#).is_none());
         assert!(parse_link(r#"{"address":"ws://example.com:4455","password":"abc"}"#).is_none());
         assert!(parse_link(r#"{"address":"wss://127.0.0.1:4455","password":"abc"}"#).is_none());
-        assert!(parse_link(r#"{"address":"ws://127.0.0.1:4455","password":""}"#).is_none());
+        // a server without a password says so with an empty one (Floppa Studio 0.8.7); without the word it is not our file
+        assert!(parse_link(r#"{"address":"ws://127.0.0.1:4455","password":""}"#).is_some());
+        assert!(parse_link(r#"{"address":"ws://127.0.0.1:4455"}"#).is_none());
         assert!(parse_link(r#"{"address":"ws://127.0.0.1","password":"abc"}"#).is_none());
         assert!(parse_link("").is_none());
     }
