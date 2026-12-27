@@ -65,7 +65,44 @@ pub fn check() -> Result<Option<UpdateInfo>, String> {
     Ok(if is_newer(&info.version, VERSION) { Some(info) } else { None })
 }
 
-/// Background checker: right away, then every 30 minutes.
+/// A game or a streaming program by the name of its program (Linux cuts names at 15 letters)
+fn is_game_or_stream(name: &str) -> bool {
+    let n = name.trim().to_ascii_lowercase();
+    ["obs", "obs64.exe", "obs32.exe", "floppastudio.exe", "floppa-studio", "streamlabs obs.exe", "discovery.exe", "cs2", "cs2.exe"].contains(&n.as_str())
+        || n.starts_with("discovery-")
+}
+
+/// Somebody plays or streams: then nothing is looked for or downloaded by itself. "Check for updates" always works.
+fn playing_or_streaming() -> bool {
+    #[cfg(target_os = "linux")]
+    return std::fs::read_dir("/proc").into_iter().flatten().flatten().any(|e| {
+        e.file_name().as_encoded_bytes()[0].is_ascii_digit()
+            && std::fs::read_to_string(e.path().join("comm")).is_ok_and(|c| is_game_or_stream(&c))
+    });
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
+        let all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if all == INVALID_HANDLE_VALUE {
+            return false;
+        }
+        let mut one: PROCESSENTRY32W = std::mem::zeroed();
+        one.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let (mut more, mut found) = (Process32FirstW(all, &mut one) != 0, false);
+        while more && !found {
+            let n = one.szExeFile.iter().position(|c| *c == 0).unwrap_or(one.szExeFile.len());
+            found = is_game_or_stream(&String::from_utf16_lossy(&one.szExeFile[..n]));
+            more = Process32NextW(all, &mut one) != 0;
+        }
+        CloseHandle(all);
+        found
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    false
+}
+
+/// Background checker: right away, then every 30 minutes. Not while somebody plays or streams: then it asks again after 5 minutes.
 pub fn start_checker(tx: Sender<Event>, ctx: egui::Context) {
     std::thread::Builder::new()
         .name("update-check".into())
@@ -73,6 +110,11 @@ pub fn start_checker(tx: Sender<Event>, ctx: egui::Context) {
             cleanup_old();
             let mut first = true;
             loop {
+                if playing_or_streaming() {
+                    first = false; // never a restart by itself in the middle of something
+                    std::thread::sleep(Duration::from_secs(5 * 60));
+                    continue;
+                }
                 match check() {
                     Ok(Some(info)) => {
                         let _ = tx.send(Event::UpdateAvailable(info, first));
