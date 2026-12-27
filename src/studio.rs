@@ -10,6 +10,8 @@
 //! - while connected, this app calls the vendor request `streamchat_hello` every 5 seconds: Floppa Studio's bottom bar
 //!   then shows "StreamChat: connected" (it waits 15 seconds for the next hello).
 //!
+//! On Linux the two files are in `~/.local/share/FloppaStreamChat` and `~/.config/FloppaStudio` (from Floppa Studio 0.8.5 on).
+//!
 //! One background thread does all of it. It sleeps 5 seconds between looks and only asks for a repaint when the
 //! state changes. Without Floppa Studio on the PC it reads one small file path every 5 seconds and nothing else.
 
@@ -51,9 +53,21 @@ fn env_dir(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
-/// `%APPDATA%\FloppaStudio\streamchat-link.json` (Floppa Studio only writes it on Windows for now).
+/// The two folders both apps know. Windows: `%LOCALAPPDATA%` and `%APPDATA%`. Linux: `~/.local/share` and `~/.config`, or what
+/// XDG_DATA_HOME and XDG_CONFIG_HOME say (the same rule stands in Floppa Studio, patches/aitum/0002 and patches/obs-websocket/0002).
+fn local() -> Option<PathBuf> {
+    if cfg!(target_os = "linux") { xdg("XDG_DATA_HOME", ".local/share") } else { env_dir("LOCALAPPDATA") }
+}
+fn roaming() -> Option<PathBuf> {
+    if cfg!(target_os = "linux") { xdg("XDG_CONFIG_HOME", ".config") } else { env_dir("APPDATA") }
+}
+fn xdg(name: &str, usual: &str) -> Option<PathBuf> {
+    env_dir(name).filter(|p| p.is_absolute()).or_else(|| Some(env_dir("HOME")?.join(usual)))
+}
+
+/// `%APPDATA%\FloppaStudio\streamchat-link.json`, on Linux `~/.config/FloppaStudio/streamchat-link.json`
 fn link_path() -> Option<PathBuf> {
-    Some(env_dir("APPDATA")?.join("FloppaStudio").join("streamchat-link.json"))
+    Some(roaming()?.join("FloppaStudio").join("streamchat-link.json"))
 }
 
 /// The link file's content, when Floppa Studio's server is running with a password on this PC.
@@ -71,11 +85,11 @@ pub fn target(link_on: bool, manual: &Target) -> (Target, bool) {
     }
 }
 
-/// Writes this app's path to `%LOCALAPPDATA%\FloppaStreamChat\app-path.txt` (Windows), so Floppa Studio can open it.
+/// Writes this app's path to `%LOCALAPPDATA%\FloppaStreamChat\app-path.txt` (Linux: `~/.local/share/...`), so Floppa Studio can open it.
 pub fn write_app_path() {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
-        let (Some(dir), Ok(exe)) = (env_dir("LOCALAPPDATA").map(|d| d.join("FloppaStreamChat")), std::env::current_exe()) else { return };
+        let (Some(dir), Ok(exe)) = (local().map(|d| d.join("FloppaStreamChat")), std::env::current_exe()) else { return };
         let file = dir.join("app-path.txt");
         let text = exe.to_string_lossy().to_string();
         if std::fs::read_to_string(&file).ok().as_deref() == Some(text.as_str()) {
@@ -92,6 +106,9 @@ pub fn write_app_path() {
 /// (`%APPDATA%\FloppaStudio\app-path.txt`, for a later Floppa Studio version), then the installer's folder, then the
 /// folder of the older install script.
 pub fn installed_exe() -> Option<PathBuf> {
+    if cfg!(target_os = "linux") {
+        return Some(PathBuf::from("/usr/bin/floppa-studio")).filter(|p| p.is_file()); // its package
+    }
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(p) = env_dir("APPDATA").map(|d| d.join("FloppaStudio").join("app-path.txt")) {
         if let Ok(t) = std::fs::read_to_string(p) {
@@ -274,6 +291,14 @@ mod tests {
         assert!(parse_link(r#"{"address":"ws://127.0.0.1:4455","password":""}"#).is_none());
         assert!(parse_link(r#"{"address":"ws://127.0.0.1","password":"abc"}"#).is_none());
         assert!(parse_link("").is_none());
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn the_same_folders_as_floppa_studio() {
+        // (own names, so no other test sees them)
+        assert_eq!(xdg("FD_NOT_SET", ".config"), env_dir("HOME").map(|h| h.join(".config")));
+        assert!(link_path().unwrap().ends_with("FloppaStudio/streamchat-link.json") && local().unwrap().is_absolute());
     }
 
     /// A fake Floppa Studio: no password, counts hellos. `known` = it has the `streamchat_hello` request.

@@ -60,6 +60,9 @@ See [docs/TWITCH_LOGIN.md](docs/TWITCH_LOGIN.md).
 ### Web version (2026-12-16, floppastreamchat.pages.dev/web/)
 - The app in the browser, nothing to install: Twitch, YouTube, Kick and TikTok chat in tabs and splits, Twitch login, usercards with mod tools (delete, timeouts, ban), highlights with a mention sound, an emote picker and platform icons. Kick comes through a small relay (worker `floppastreamchat-kick`, `relay/kick.js`), because Kick doesn't let other websites read its chat. Details: docs/WEB.md.
 
+### 0.5.32 (2026-12-27)
+- Linux: connects to Floppa Studio by itself, like on Windows (`~/.config/FloppaStudio/streamchat-link.json`, needs Floppa Studio 0.8.5), and "Open Floppa Studio" finds it. Studio's bottom bar then says "StreamChat: connected" and can open this app.
+
 ### 0.5.31 (2026-12-23)
 - Linux: a tray icon with the same black menu as on Windows: Show Floppa StreamChat, Check For Updates, Exit. "Closing the window keeps the app running in the tray" works there too (Settings, Behavior). On KDE Plasma the menu is the app's own (src/linuxtray.rs, src/traymenu_linux.rs, the same code as the Floppa Launcher's); GNOME and other desktops draw tray menus themselves, with the same words. With the tray icon on, the window runs through Xwayland, because a Wayland window can't hide or come back.
 - Linux: Check For Updates answers with a desktop notification.
