@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard – FloppaBot</title>
+<meta name="description" content="Set up FloppaBot for your channel.">
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://floppabot.pages.dev/dashboard/">
+<meta name="theme-color" content="#1a1d21">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="stylesheet" href="/assets/site.css?v=e2b0963031">
+<link rel="stylesheet" href="/assets/kf-footer.css?v=08cb78d0fd">
+<script src="/assets/dashboard.js?v=a62c7af96f" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="brand" href="/"><img src="/icon.svg" alt="" width="32" height="32">FLOPPA<span>BOT</span></a><nav aria-label="Main"><a href="/dashboard/" aria-current=page>Dashboard</a><a href="/help/">Help</a></nav></div></header>
+<main id="main">
+<div class="wrap narrow">
+<h1>Dashboard</h1>
+<p class="notice" id="problem" role="alert" hidden></p>
+<p id="loading">Loading ...</p>
+<noscript><p>The dashboard needs JavaScript.</p></noscript>
+<div id="login" class="card" hidden><h2>Log in as the streamer</h2><p>You only allow FloppaBot into your chat. On Kick it also gets permission to delete messages and time out spammers.</p><div class="row"><a class="btn-dl twitch" href="/api/login/twitch">Log in with Twitch</a><a class="btn-dl kick" href="/api/login/kick">Log in with Kick</a></div></div>
+<div id="panel" hidden>
+<section class="card"><h2>Your channels</h2><div id="places"></div><p id="modtip" class="small">On Twitch, type <code id="modcmd"></code> in your chat so that the spam filter can delete messages.</p></section>
+<section class="card"><h2>Commands</h2><p>The answer can contain {user}, {touser}, {args}, {count}, {channel}, {title}, {game} and {uptime}. <a href="/help/">What they mean</a></p><div id="commands"></div><button type="button" class="small-btn" id="addcommand">Add command</button>
+<label class="check"><input type="checkbox" id="builtIn"><span>Ready-made commands: !uptime !title !game !commands, and for mods !so !permit !addcom !editcom !delcom</span></label></section>
+<section class="card"><h2>Repeating messages</h2><p>Only while you're live, and only when somebody wrote since the last one.</p><div id="repeats"></div><button type="button" class="small-btn" id="addrepeat">Add message</button></section>
+<section class="card"><h2>Spam filter</h2><p>Never for mods and VIPs.</p>
+<label class="check"><input type="checkbox" id="noLinks"><span>No links (a mod can allow one with !permit name)</span></label>
+<label class="check"><input type="checkbox" id="noCaps"><span>No messages in capital letters</span></label>
+<label class="line"><span>Words that are not allowed, with commas between them</span><input class="field" id="words" maxlength="12000"></label>
+<label class="line"><span>What happens with such a message</span><select class="field" id="timeout"><option value="0">Delete it</option><option value="60">Delete it and time out for 1 minute</option><option value="600">Delete it and time out for 10 minutes</option><option value="3600">Delete it and time out for 1 hour</option></select></label></section>
+<section class="card"><h2>Thanks</h2><p>Leave a text empty to turn it off.</p>
+<label class="line"><span>Subs</span><input class="field" id="subText" maxlength="400"></label>
+<label class="line"><span>Gifted subs</span><input class="field" id="giftText" maxlength="400"></label>
+<label class="line"><span>Raids (only Twitch tells the bot about them)</span><input class="field" id="raidText" maxlength="400"></label></section>
+<div class="row"><button type="button" class="small-btn" id="out" hidden>Log out</button><span id="deletebtn"></span></div>
+<div class="savebar" id="save" hidden><span id="savebtn"></span><span id="saved" role="status"></span></div>
+</div></div>
+</main>
+<footer class="foot"><div class="wrap"><div id="kf-footer" data-by="Made by" data-links="Legal imprint|https://mein.online-impressum.de/kianfloppa/;Privacy|/privacy/" data-note="Not affiliated with Twitch or Kick."></div></div></footer>
+<script src="/assets/kf-footer.js?v=a810d26e81" defer></script>
+</body>
+</html>

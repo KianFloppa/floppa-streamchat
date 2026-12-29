@@ -1,0 +1,21 @@
+{
+  // FloppaBot's server: npx wrangler deploy -c server/wrangler.jsonc
+  // Secrets (typed in by Kian in the Cloudflare dashboard, never in a file or chat): TWITCH_CLIENT_SECRET, KICK_CLIENT_SECRET
+  "name": "floppabot-api",
+  "main": "index.js",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": { "bindings": [{ "name": "CHANNEL", "class_name": "Channel" }, { "name": "MAIN", "class_name": "Main" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Channel", "Main"] }],
+  "vars": {
+    "SITE": "https://floppabot.pages.dev",
+    "HOOK": "https://floppabot-api.eggers-kian.workers.dev",
+    "BOT_LOGIN": "floppabot",
+    "TWITCH_CLIENT_ID": "",
+    "KICK_CLIENT_ID": "",
+    // Cloudflare's free plan: 100,000 requests a day for all of Kian's sites and games together. The bot must never use them all.
+    "MOST_CHATS": "30",
+    "LINES_A_DAY": "15000",
+    "LINES_A_DAY_ALL": "50000"
+  },
+  "observability": { "enabled": true }
+}

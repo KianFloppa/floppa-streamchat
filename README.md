@@ -1,0 +1,20 @@
+# FloppaBot
+
+A free chat bot for Twitch and Kick: own commands, repeating messages, a spam filter, thanks for subs and raids. It runs on Cloudflare, so no PC has to be on.
+Streamers log in on the website and press "Join my channel". MIT license.
+
+- `server/`: the bot (Worker `floppabot-api`). `rules.js` decides, `platforms.js` talks to the official APIs, `channel.js` is one object per streamer, `index.js` takes the calls of Twitch, Kick and the website.
+- `site/`: the website, written by `tools/build_site.py`. `functions/` hands `/api/...` on to the server.
+- `npm test`: the rules, and the whole server with a pretend Twitch and Kick. `node tools/try.mjs`: website and server on http://localhost:8799, also pretend.
+
+## Setup (once)
+
+1. The bot's own Twitch account; its login name goes into `BOT_LOGIN` in `server/wrangler.jsonc`.
+2. dev.twitch.tv: an app, type confidential, redirect `https://floppabot.pages.dev/api/callback/twitch`. Client ID into `TWITCH_CLIENT_ID`.
+3. kick.com/settings/developer: an app, redirect `https://floppabot.pages.dev/api/callback/kick`, webhook `https://floppabot-api.eggers-kian.workers.dev/hook/kick`, the scopes in `KICK_SCOPES` (platforms.js). Client ID into `KICK_CLIENT_ID`.
+4. The secrets `TWITCH_CLIENT_SECRET` and `KICK_CLIENT_SECRET` in the Cloudflare dashboard (Worker `floppabot-api`, Settings, Variables and Secrets).
+5. Open `https://floppabot.pages.dev/api/setup` and log in with the bot's Twitch account.
+
+## Limits
+
+Every chat message is a request, and Cloudflare's free plan has 100,000 a day for all sites of the account together. So at most 30 chats, 15,000 messages a day per streamer and 50,000 for all; then a chat rests until midnight UTC (`server/wrangler.jsonc`).

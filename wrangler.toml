@@ -1,0 +1,7 @@
+# Cloudflare Pages settings for floppabot.pages.dev (project "floppabot"). The site is site/; /api/... goes to the Worker floppabot-api.
+name = "floppabot"
+pages_build_output_dir = "site"
+compatibility_date = "2026-12-01"
+[[services]]
+binding = "BOT"
+service = "floppabot-api"

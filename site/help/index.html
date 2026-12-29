@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Help – FloppaBot</title>
+<meta name="description" content="All FloppaBot commands and how to set the bot up.">
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://floppabot.pages.dev/help/">
+<meta name="theme-color" content="#1a1d21">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="stylesheet" href="/assets/site.css?v=e2b0963031">
+<link rel="stylesheet" href="/assets/kf-footer.css?v=08cb78d0fd">
+
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="brand" href="/"><img src="/icon.svg" alt="" width="32" height="32">FLOPPA<span>BOT</span></a><nav aria-label="Main"><a href="/dashboard/">Dashboard</a><a href="/help/" aria-current=page>Help</a></nav></div></header>
+<main id="main">
+<div class="wrap narrow prose">
+<h1>Help</h1>
+<h2>Start</h2><ol><li>Log in with Twitch or Kick on the <a href="/dashboard/">dashboard</a>.</li><li>Press "Join my channel". The bot says hello in your chat.</li><li>On Twitch, type <code>/mod FloppaBot</code> in your chat if you want the spam filter.</li></ol>
+<h2>Commands for everybody</h2><table><tr><td><code>!uptime</code></td><td>How long the stream is live</td></tr><tr><td><code>!title</code></td><td>The title of the stream</td></tr><tr><td><code>!game</code></td><td>The game or category</td></tr><tr><td><code>!commands</code></td><td>A list of the commands</td></tr></table>
+<h2>Commands for mods</h2><table><tr><td><code>!so name</code></td><td>Tells the chat to check out somebody</td></tr><tr><td><code>!permit name</code></td><td>That person may post links for 60 seconds</td></tr><tr><td><code>!addcom !name text</code></td><td>Adds a command</td></tr><tr><td><code>!editcom !name text</code></td><td>Changes a command</td></tr><tr><td><code>!delcom !name</code></td><td>Removes a command</td></tr></table>
+<h2>What an answer can contain</h2><table><tr><td><code>{user}</code></td><td>Who used the command</td></tr><tr><td><code>{touser}</code></td><td>The name behind the command, or who used it</td></tr><tr><td><code>{args}</code></td><td>Everything behind the command</td></tr><tr><td><code>{count}</code></td><td>How often the command was used</td></tr><tr><td><code>{channel}</code></td><td>Your name</td></tr><tr><td><code>{title} {game} {uptime}</code></td><td>From your stream</td></tr><tr><td><code>{link}</code></td><td>Only in the raid text: the channel of the raider</td></tr></table>
+<h2>YouTube and TikTok</h2><p>Not possible yet. YouTube allows a bot only very few messages a day, and TikTok has no official way for bots to write.</p>
+</div>
+</main>
+<footer class="foot"><div class="wrap"><div id="kf-footer" data-by="Made by" data-links="Legal imprint|https://mein.online-impressum.de/kianfloppa/;Privacy|/privacy/" data-note="Not affiliated with Twitch or Kick."></div></div></footer>
+<script src="/assets/kf-footer.js?v=a810d26e81" defer></script>
+</body>
+</html>
