@@ -74,7 +74,7 @@ page("/dashboard/", "Dashboard – FloppaBot", "Set up FloppaBot for your channe
 rows = lambda *r: "<table>" + "".join(f"<tr><td><code>{a}</code></td><td>{b}</td></tr>" for a, b in r) + "</table>"
 page("/help/", "Help – FloppaBot", "All FloppaBot commands and how to set the bot up.", f"""<div class="wrap narrow prose">
 <h1>Help</h1>
-<h2>Start</h2><ol><li>Log in with Twitch or Kick on the <a href="/dashboard/">dashboard</a>.</li><li>Press "Join my channel". The bot says hello in your chat.</li><li>On Twitch, type <code>/mod FloppaBot</code> in your chat if you want the spam filter.</li></ol>
+<h2>Start</h2><ol><li>Log in with Twitch or Kick on the <a href="/dashboard/">dashboard</a>.</li><li>Press "Join my channel". The bot says hello in your chat.</li><li>On Twitch, type <code>/mod TheFloppaBot</code> in your chat if you want the spam filter.</li></ol>
 <h2>Commands for everybody</h2>{rows(("!uptime", "How long the stream is live"), ("!title", "The title of the stream"), ("!game", "The game or category"), ("!commands", "A list of the commands"))}
 <h2>Commands for mods</h2>{rows(("!so name", "Tells the chat to check out somebody"), ("!permit name", "That person may post links for 60 seconds"), ("!addcom !name text", "Adds a command"), ("!editcom !name text", "Changes a command"), ("!delcom !name", "Removes a command"))}
 <h2>What an answer can contain</h2>{rows(("{user}", "Who used the command"), ("{touser}", "The name behind the command, or who used it"), ("{args}", "Everything behind the command"), ("{count}", "How often the command was used"), ("{channel}", "Your name"), ("{title} {game} {uptime}", "From your stream"), ("{link}", "Only in the raid text: the channel of the raider"))}

@@ -9,7 +9,7 @@
   "vars": {
     "SITE": "https://floppabot.pages.dev",
     "HOOK": "https://floppabot-api.eggers-kian.workers.dev",
-    "BOT_LOGIN": "floppabot",
+    "BOT_LOGIN": "thefloppabot",
     "TWITCH_CLIENT_ID": "6548yb1vzrk47u0zb2qfmwynd9xctx",
     "KICK_CLIENT_ID": "01MB1DVGZ296QGADWAEXWMJ2Q8",
     // Cloudflare's free plan: 100,000 requests a day for all of Kian's sites and games together. The bot must never use them all.
