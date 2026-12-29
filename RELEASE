@@ -1,1 +1,1 @@
-0.5.36: Linux: the window is drawn without the graphics card. In our test, with 30 moving emotes and three messages a second, it takes 32 MB of memory instead of 144 MB and 3 % of one processor core, and none of the graphics card's memory. It looks the same
+0.5.37: Linux: animations in further windows (chat, activity feed) keep moving without stopping halfway
