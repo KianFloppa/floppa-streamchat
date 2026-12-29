@@ -2268,7 +2268,7 @@ impl App {
         let mut ok = false;
         let title = match d.target {
             _ if d.welcome => "Welcome to Floppa StreamChat",
-            DialogTarget::Edit(..) => "Change channels",
+            DialogTarget::Edit(..) => "Add or change chats",
             _ => "Add channels",
         };
         // never bigger than the window: a small window (or a phone) scrolls the fields, the title and OK stay visible

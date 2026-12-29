@@ -75,7 +75,7 @@ Floppa server: the app talks to `graph.instagram.com` directly, and the token st
    permissions it asks for (basic profile and comments).
 5. Press **Generate token** next to your account and copy it.
 6. In Floppa StreamChat: **Settings, TikTok & Instagram, Comments in the chat**, paste the token (**Paste** button).
-7. Add your account as a chat: the **+** of a tab or **Change channels**, field **Instagram Live**, `@youraccount`.
+7. Add your account as a chat: the **+** of a tab or **Add or change chats** (split menu), field **Instagram Live**, `@youraccount`.
 
 The app does not need to be published or reviewed: an app in development mode can read the accounts that were
 added in step 4 (Meta calls this Standard Access).

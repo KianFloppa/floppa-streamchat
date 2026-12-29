@@ -858,7 +858,7 @@ impl Split {
             resp
         };
         let close = button(0, "close").on_hover_text("Close split (Ctrl+W)");
-        let add = button(1, "add").on_hover_text("Add split");
+        let add = button(1, "add").on_hover_text("New split next to this one. To combine chats in one split: menu, Add or change chats");
         let menu = button(2, "menu").on_hover_text("Split menu");
         if close.clicked() {
             actions.push(SplitAction::Close);
@@ -878,7 +878,7 @@ impl Split {
                         ui.close();
                     }
                 }
-                if ui.button("Change channels...").clicked() {
+                if ui.button("Add or change chats...").on_hover_text("Twitch, YouTube, Kick, TikTok and Instagram together in this one chat").clicked() {
                     actions.push(SplitAction::Edit);
                 }
                 if ui.button("Search (Ctrl+F)").clicked() {
