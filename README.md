@@ -15,8 +15,13 @@ Streamers log in on the website and press "Join my channel". MIT license.
 4. The secrets `TWITCH_CLIENT_SECRET` and `KICK_CLIENT_SECRET` in the Cloudflare dashboard (Worker `floppabot-api`, Settings, Variables and Secrets).
 5. Open `https://floppabot.pages.dev/api/setup` and log in with the bot's Twitch account.
 
-The site is built by Cloudflare Pages from the branch `floppabot-server` of the floppa-streamchat repo on every push (until there is a repo of its own). The server is uploaded separately.
+The site is built by Cloudflare Pages from the branch `floppabot-server` of the floppa-streamchat repo on every push (until there is a repo of its own). The server is uploaded on every push too (Cloudflare Workers Builds, same branch).
+
+6. YouTube: a Google Cloud project of its own (YouTube Data API v3), OAuth client "Web application", redirect `https://floppabot.pages.dev/api/callback/youtube`; Client ID into `YT_CLIENT_ID`, the secret as `YT_CLIENT_SECRET`. The bot's own YouTube channel ID goes into `YT_BOT_ID`; then open `https://floppabot.pages.dev/api/setup/youtube` and choose that channel.
 
 ## Limits
+
+YouTube: Google gives 10,000 points a day for all streamers together. Reading costs 5 each time (every 10 to 25 seconds while live), writing 20. That is about one long stream a day; more needs a quota request at Google.
+
 
 Every chat message is a request, and Cloudflare's free plan has 100,000 a day for all sites of the account together. So at most 30 chats, 15,000 messages a day per streamer and 50,000 for all; then a chat rests until midnight UTC (`server/wrangler.jsonc`).
