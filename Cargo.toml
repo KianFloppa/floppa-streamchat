@@ -1,6 +1,6 @@
 [package]
 name = "floppa-streamchat"
-version = "0.5.35"
+version = "0.5.36"
 description = "Twitch and YouTube chat in one window, Chatterino style, in Rust"
 license = "MIT"
 authors = ["KianFloppa"]
@@ -46,6 +46,8 @@ winit = { version = "0.30", default-features = false, features = ["android-nativ
 eframe = { version = "0.38", default-features = false, features = ["android-native-activity"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# the window without a graphics driver
+floppa-window = { path = "window", features = ["eframe", "x11"] }
 # the tray (src/linuxtray.rs) and its menu on KDE (src/traymenu_linux.rs), the same code as the Floppa Launcher's
 ksni = { version = "0.3", features = ["blocking"] }
 zbus = { version = "5", default-features = false, features = ["tokio", "blocking-api"] }

@@ -31,7 +31,8 @@ Twitch, **YouTube, Kick, TikTok and Instagram** live chat in one window, in the 
 - Messages are measured once (text shaping is width-independent), re-wrapping on resize is just arithmetic, and only visible messages are painted. Hit testing is manual, so there is no per-message widget.
 - Own image pipeline: worker threads, disk cache (30 days), format sniffing (PNG/GIF/WebP/JPEG), 1x or 2x images depending on screen DPI, textures unused for 5 minutes are freed. Only visible emotes animate.
 - The Asian font fallback is loaded only when a message needs it.
-- Profiled with 12 busy Twitch channels + one YouTube chat: the app's own code was about 3 % of its CPU time; the rest was drawing (done by the GPU on a normal PC).
+- Profiled with 12 busy Twitch channels + one YouTube chat: the app's own code was about 3 % of its CPU time; the rest was drawing (done by the GPU on Windows).
+- Linux: the processor draws the window (`window/`), and only the parts that changed. No graphics driver is loaded, which takes more memory than the whole app, and none of the graphics card's memory is used. Settings, Behavior, Renderer: OpenGL switches back to the graphics card.
 
 ## Building
 

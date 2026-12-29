@@ -210,7 +210,7 @@ impl App {
         let ppp = ctx.native_pixels_per_point().unwrap_or(1.0) * settings.ui_scale;
         crate::log::log(format!(
             "window ready: renderer {}, pixels per point {:.2}",
-            if cc.wgpu_render_state.is_some() { "wgpu" } else { "opengl" },
+            if cc.wgpu_render_state.is_some() { "wgpu" } else if cc.gl.is_some() { "opengl" } else { "processor" },
             ctx.native_pixels_per_point().unwrap_or(0.0)
         ));
         crate::net::set_hidpi(ppp > 1.3);
@@ -3367,10 +3367,11 @@ impl App {
         ui.checkbox(&mut s.always_on_top, "Always on top");
         ui.horizontal(|ui| {
             ui.label("Renderer");
+            const AUTO: &str = if cfg!(target_os = "linux") { "Without the graphics card (recommended)" } else { "DirectX / Vulkan (recommended)" };
             egui::ComboBox::from_id_salt("renderer")
-                .selected_text(if s.renderer == "opengl" { "OpenGL" } else { "DirectX / Vulkan (recommended)" })
+                .selected_text(if s.renderer == "opengl" { "OpenGL" } else { AUTO })
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut s.renderer, "auto".to_string(), "DirectX / Vulkan (recommended)");
+                    ui.selectable_value(&mut s.renderer, "auto".to_string(), AUTO);
                     ui.selectable_value(&mut s.renderer, "opengl".to_string(), "OpenGL");
                 });
         });

@@ -95,7 +95,12 @@ pub fn run_desktop() -> eframe::Result {
     // previews in Alt+Tab and Task View on some drivers. OpenGL stays as the fallback.
     let first = if settings.renderer == "opengl" { eframe::Renderer::Glow } else { eframe::Renderer::Wgpu };
     let s1 = settings.clone();
-    let result = eframe::run_native(
+    // Linux: the processor draws the window, no graphics driver is loaded (window/)
+    #[cfg(target_os = "linux")]
+    let run = if settings.renderer == "opengl" { eframe::run_native } else { floppa_window::open };
+    #[cfg(not(target_os = "linux"))]
+    let run = eframe::run_native;
+    let result = run(
         "Floppa StreamChat",
         options(&settings, first),
         Box::new(move |cc| Ok(Box::new(app::App::new(cc, s1)))),
