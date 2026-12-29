@@ -1,15 +1,15 @@
 {
-  "version": "0.5.37",
-  "sha256": "d1977192bc372ccfe9974c5e211baf3a4e60b713ef15665b4d74a1c88a2c67b7",
+  "version": "0.5.38",
+  "sha256": "4ed0e98a9fbec9278a5775c64940773f9b1c936967b1cd1e812695fac9d566d3",
   "file": "FloppaStreamChat.exe",
-  "notes": "0.5.37: Linux: animations in further windows (chat, activity feed) keep moving without stopping halfway",
+  "notes": "0.5.38: Easier to find: \"Add or change chats\" in the split menu puts Twitch, TikTok, YouTube, Kick and Instagram together in one chat",
   "date": "2026-12-29",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "1fc742bc75967ef56bb51130a5f9044262df014e80bc84c72843966789400acc"
+    "sha256": "00cdc95d9c48a46df0d532db001c2951e3a3b6783de174134e28f96737517b75"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "789ea59c923d10f9ffe22a8722dc044c94328b993187acef17cba7a803799095"
+    "sha256": "b2904ce9ae0d51e38783bc7c0831c4c18bc8cb18d6451d85f26bed1ae499d935"
   }
 }

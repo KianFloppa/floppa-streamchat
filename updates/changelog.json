@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.38",
+  "date": "2026-12-29",
+  "notes": "0.5.38: Easier to find: \"Add or change chats\" in the split menu puts Twitch, TikTok, YouTube, Kick and Instagram together in one chat"
+ },
+ {
   "version": "0.5.37",
   "date": "2026-12-29",
   "notes": "0.5.37: Linux: animations in further windows (chat, activity feed) keep moving without stopping halfway"
