@@ -17,6 +17,11 @@ def page(path, title, text, body, script=""):
 <meta name="description" content="{text}">
 {'' if LAUNCHED and path not in ('/dashboard/', '/404.html') else '<meta name="robots" content="noindex">'}
 <link rel="canonical" href="https://floppabot.pages.dev{path}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FloppaBot">
+<meta property="og:title" content="{title}">
+<meta property="og:description" content="{text}">
+<meta property="og:url" content="https://floppabot.pages.dev{path}">
 <meta name="theme-color" content="#1a1d21">
 <link rel="icon" type="image/svg+xml" href="/icon.svg?v=2">
 <link rel="stylesheet" href="{v('site.css')}">
@@ -82,7 +87,7 @@ page("/dashboard/", "Dashboard – FloppaBot", "Set up FloppaBot for your channe
 rows = lambda *r: "<table>" + "".join(f"<tr><td><code>{a}</code></td><td>{b}</td></tr>" for a, b in r) + "</table>"
 page("/help/", "Help – FloppaBot", "All FloppaBot commands and how to set the bot up.", f"""<div class="wrap narrow prose">
 <h1>Help</h1>
-<h2>Start</h2><ol><li>Log in with Twitch or Kick on the <a href="/dashboard/">dashboard</a>.</li><li>Press "Join my channel". The bot says hello in your chat.</li><li>On Twitch, type <code>/mod TheFloppaBot</code> in your chat if you want the spam filter.</li></ol>
+<h2>Start</h2><ol><li>Log in with Twitch, Kick or YouTube on the <a href="/dashboard/">dashboard</a>.</li><li>Press "Join my channel". On Twitch and Kick the bot says hello in your chat right away, on YouTube it comes when you go live.</li><li>On Twitch, type <code>/mod TheFloppaBot</code> in your chat if you want the spam filter.</li></ol>
 <h2>Commands for everybody</h2>{rows(("!uptime", "How long the stream is live"), ("!title", "The title of the stream"), ("!game", "The game or category"), ("!commands", "A list of the commands"), ("!followage", "How long you follow (Twitch)"), ("!accountage", "How old your account is (Twitch)"), ("!watchtime", "How long you watched (Twitch, if the streamer turned it on)"), ("!vanish or !v", "Makes your own last messages disappear (Twitch and Kick)"))}
 <h2>Commands for mods</h2>{rows(("!so name", "Tells the chat to check out somebody"), ("!permit name", "That person may post links for 60 seconds"), ("!addcom !name text", "Adds a command"), ("!editcom !name text", "Changes a command"), ("!delcom !name", "Removes a command"), ("!settitle text", "Changes the title of the stream (Twitch)"), ("!setgame name", "Changes the game (Twitch)"))}
 <h2>What an answer can contain</h2>{rows(("{user}", "Who used the command"), ("{touser}", "The name behind the command, or who used it"), ("{args}", "Everything behind the command"), ("{count}", "How often the command was used"), ("{channel}", "Your name"), ("{title} {game} {uptime}", "From your stream"), ("{followers} {subs}", "How many you have (Twitch)"))}
@@ -103,3 +108,10 @@ page("/privacy/", "Privacy – FloppaBot", "What FloppaBot stores and what it do
 <h2>Your rights</h2><p>You can ask what is stored about you, have it corrected or deleted, object, and complain to a data protection authority. My email address is in the imprint.</p>
 </div>""")
 page("/404.html", "Not found – FloppaBot", "This page does not exist.", '<div class="wrap narrow prose"><h1>This page does not exist</h1><p><a href="/">Back to the start</a></p></div>')
+
+# Google gets the list of pages only after the launch
+urls = "".join(f"<url><loc>https://floppabot.pages.dev{p}</loc></url>" for p in ("/", "/help/", "/privacy/"))
+sitemap = SITE / "sitemap.xml"
+if LAUNCHED: sitemap.write_text(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n')
+else: sitemap.unlink(missing_ok=True)
+(SITE / "robots.txt").write_text("User-agent: *\nAllow: /\nDisallow: /api/\n" + ("Sitemap: https://floppabot.pages.dev/sitemap.xml\n" if LAUNCHED else ""))
