@@ -62,14 +62,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const said = (host = "twitch") => calls.filter((c) => c.at === (host === "twitch" ? "POST api.twitch.tv/helix/chat/messages" : "POST api.kick.com/public/v1/chat")).map((c) => JSON.parse(c.body)[host === "twitch" ? "message" : "content"]);
 const me = async (who) => (await web("/api/me", {}, who)).json();
 
-before(async () => {
-  const script = buildSync({ entryPoints: ["server/index.js"], bundle: true, write: false, format: "esm", external: ["cloudflare:workers"] }).outputFiles[0].text;
+async function start(minute) {
+  let script = buildSync({ entryPoints: ["server/index.js"], bundle: true, write: false, format: "esm", external: ["cloudflare:workers"] }).outputFiles[0].text;
+  if (minute) { const short = script.replace(/MINUTE = (60000|6e4)/, `MINUTE = ${minute}`); assert.notEqual(short, script); script = short; }
   mf = new Miniflare(convertV4MiniflareOptions({ workers: [{
     name: "bot", modules: [{ type: "ESModule", path: "index.js", contents: script }], compatibilityDate: "2026-10-01", outboundService: outside,
     durableObjects: { CHANNEL: { className: "Channel", useSQLite: true }, MAIN: { className: "Main", useSQLite: true } },
     bindings: { SITE, HOOK: "https://floppabot-api.x", BOT_LOGIN: "floppabot", TWITCH_CLIENT_ID: "tid", TWITCH_CLIENT_SECRET: "ts", KICK_CLIENT_ID: "kid", KICK_CLIENT_SECRET: "ks", MOST_CHATS: "3", LINES_A_DAY: "250", LINES_A_DAY_ALL: "100000", YT_CLIENT_ID: "y", YT_CLIENT_SECRET: "y", YT_BOT_ID: "UCbot", YT_POINTS: "9500" },
   }] }));
-});
+}
+before(() => start());
 after(() => mf.dispose());
 
 test("logging in, joining, answering", async () => {
@@ -191,4 +193,35 @@ test("full, too much, gone", async () => {
   assert.equal((await web("/api/me", { method: "DELETE" })).status, 200);
   assert.equal((await web("/api/me", {}, "d")).status, 401);
   assert.ok((await (await web("/api/join/twitch", { method: "POST" }, "e")).json()).chats.twitch.on, "a place is free again");
+});
+test("repeating messages, polls, raids", async () => {
+  await mf.dispose(); for (const k in jar) delete jar[k];
+  await start(300); // a "minute" of 0.3 seconds, so 5 minutes are 1.5 seconds
+  await login("twitch", "bot", "/api/setup", "b");
+  await login("twitch", "kian");
+  await web("/api/join/twitch", { method: "POST" });
+  await login("kick", "x", "/api/login/kick?add");
+  await web("/api/join/kick", { method: "POST" });
+  const v = await me();
+  await web("/api/me", { method: "PUT", body: JSON.stringify({ ...v.settings, hype: true, polls: true, repeats: [{ text: "Every five", minutes: 5 }, { text: "Only Kick", minutes: 5, where: "kick" }] }) });
+  const count = (t, host) => said(host).filter((x) => x === t).length, from = [count("Every five"), count("Only Kick", "kick")];
+  await twitch("stream.offline", {});
+  await twitch("stream.online", { started_at: new Date().toISOString() });
+  for (let i = 0; i < 12; i++) { await chat(`hello ${i}`); await kick("chat.message.sent", { sender: { user_id: 8, username: "Bo" }, message_id: `k${i}`, content: `hey ${i}` }); await sleep(700); }
+  const now = [count("Every five"), count("Only Kick", "kick")];
+  assert.ok(now[0] - from[0] >= 2, `Twitch got it ${now[0] - from[0]} times`);
+  assert.ok(now[1] - from[1] >= 1, `Kick got its own ${now[1] - from[1]} times`);
+  assert.equal(count("Only Kick"), 0, "not on Twitch");
+  await sleep(3500); const quiet = count("Every five"); await sleep(3500);
+  assert.equal(count("Every five"), quiet, "silent chat: it doesn't talk to itself");
+  await twitch("stream.offline", {}); await chat("bye"); const off = count("Every five"); await sleep(3000);
+  assert.ok(count("Every five") - off <= 0, "nothing while offline");
+  const n = said().length;
+  await twitch("channel.chat.notification", { notice_type: "raid", chatter_user_name: "Zed", raid: { user_name: "Zed", viewer_count: 12 } });
+  await sleep(1600);
+  assert.match(said().slice(n).join(), /raid, Zed/);
+  const m = said().length;
+  await twitch("channel.poll.begin", { title: "Map?", choices: [{ title: "Monaco" }, { title: "Seoul" }] });
+  await sleep(1600);
+  assert.match(said().slice(m).join(), /Map\?/);
 });
