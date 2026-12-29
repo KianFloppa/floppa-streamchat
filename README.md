@@ -21,7 +21,7 @@ The site is built by Cloudflare Pages from the branch `floppabot-server` of the 
 
 ## Launch
 
-Set `LAUNCHED = True` in `tools/build_site.py`, run it, push. That takes noindex away from the start, help and privacy pages and writes `sitemap.xml` (dashboard and 404 stay hidden). Before it, check:
+Launched on 2026-12-29 for Twitch (`LAUNCHED` in `tools/build_site.py`). Kick and YouTube are marked "in testing" (`TESTING`). Set it to False, run the script and push once both are proven:
 
 - Twitch: messages of a real chat arrived on 2026-12-29.
 - Kick: login, join and the first messages worked on 2026-12-29 at 18:45. Nothing came from Kick after 18:47, when the README got the note about "Create a BOT for this app": join again and see that the bot writes.

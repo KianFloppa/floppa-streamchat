@@ -2,9 +2,13 @@
 """Writes the pages in site/ (head, top bar and footer are the same everywhere). Run after every change here or in site/assets/."""
 import hashlib, pathlib
 SITE = pathlib.Path(__file__).resolve().parent.parent / "site"
-LAUNCHED = False  # True takes noindex away: only when Kian says so
+LAUNCHED = True  # True takes noindex away (Kian said go on 2026-12-29)
+TESTING = True  # Kick and YouTube are marked "in testing": False once both are proven (README, Launch)
 v = lambda f: f"/assets/{f}?v={hashlib.sha256((SITE / 'assets' / f).read_bytes()).hexdigest()[:10]}"
 LOGIN = '<a class="btn-dl twitch" href="/api/login/twitch">Log in with Twitch</a><a class="btn-dl kick" href="/api/login/kick">Log in with Kick</a><a class="btn-dl youtube" href="/api/login/youtube">Log in with YouTube</a>'
+ALL = "Twitch" if TESTING else "Twitch, Kick and YouTube"
+HOME_LOGIN = '<a class="btn-dl twitch" href="/api/login/twitch">Log in with Twitch</a>' if TESTING else LOGIN
+SOON = '<p class="small">Kick and YouTube are still in testing. You can already try them on the <a href="/dashboard/">dashboard</a>, but something may not work yet.</p>' if TESTING else ""
 
 def page(path, title, text, body, script=""):
     nav = "".join(f'<a href="{p}"{" aria-current=page" if p == path else ""}>{n}</a>' for p, n in (("/dashboard/", "Dashboard"), ("/help/", "Help")))
@@ -42,14 +46,14 @@ def page(path, title, text, body, script=""):
     f = SITE / (path.strip("/") if path.endswith(".html") else path.strip("/") + "/index.html").lstrip("/")
     f.write_text(html)
 
-page("/", "FloppaBot: a free chat bot for Twitch, Kick and YouTube", "A free chat bot for Twitch, Kick and YouTube: your own commands, repeating messages, a spam filter and thanks for subs and raids.", f"""<div class="wrap">
-<div class="hero"><div><h1>A chat bot for Twitch, Kick and YouTube</h1>
+page("/", f"FloppaBot: a free chat bot for {ALL}", f"A free chat bot for {ALL}: your own commands, repeating messages, a spam filter and thanks for subs and raids.", f"""<div class="wrap">
+<div class="hero"><div><h1>A chat bot for {ALL}</h1>
 <p class="lede">Your own commands, repeating messages, a spam filter, and thanks for subs and raids. Free, and your PC doesn't need to be on.</p>
-<div class="row">{LOGIN}</div></div>
+<div class="row">{HOME_LOGIN}</div>{SOON}</div>
 <ul class="chat" aria-label="Example chat"><li><b>Ann:</b> !discord</li><li class="bot"><span class="tag">BOT</span><b>FloppaBot:</b> Join us, Ann: discord.gg/example</li><li><b>Zoe:</b> !uptime</li><li class="bot"><span class="tag">BOT</span><b>FloppaBot:</b> Live for 1 h 12 min</li><li class="bot"><span class="tag">BOT</span><b>FloppaBot:</b> Thank you for the raid, Max! Go check them out: twitch.tv/max</li></ul></div>
 <div class="three"><div><h3>Commands</h3><p>Make your own on the website or right in the chat. Each can have a waiting time or be for mods only.</p></div>
 <div><h3>Spam filter</h3><p>Deletes links, shouting and words you don't want. Mods and VIPs are never touched.</p></div>
-<div><h3>One place for all</h3><p>Connect Twitch, Kick and YouTube, and all your chats use the same commands and settings.</p></div></div>
+<div><h3>One place for all</h3><p>{"Kick and YouTube are in testing. Connect" if TESTING else "Connect"} them next to Twitch, and all your chats use the same commands and settings.</p></div></div>
 </div>""")
 
 page("/dashboard/", "Dashboard – FloppaBot", "Set up FloppaBot for your channel.", f"""<div class="wrap narrow">
@@ -57,7 +61,7 @@ page("/dashboard/", "Dashboard – FloppaBot", "Set up FloppaBot for your channe
 <p class="notice" id="problem" role="alert" hidden></p>
 <p id="loading">Loading ...</p>
 <noscript><p>The dashboard needs JavaScript.</p></noscript>
-<div id="login" class="card" hidden><h2>Log in as the streamer</h2><p>You only allow FloppaBot into your chat. On Twitch it also gets permission to read your follower and sub numbers and to change your title and game when a mod asks for it, on Kick to delete messages and time out spammers. On YouTube it can only read.</p><div class="row">{LOGIN}</div></div>
+<div id="login" class="card" hidden><h2>Log in as the streamer</h2><p>You only allow FloppaBot into your chat. On Twitch it also gets permission to read your follower and sub numbers and to change your title and game when a mod asks for it, on Kick to delete messages and time out spammers. On YouTube it can only read.</p><div class="row">{LOGIN}</div>{'<p class="small">Kick and YouTube are still in testing: something may not work yet.</p>' if TESTING else ""}</div>
 <div id="panel" hidden>
 <section class="card"><h2>Your channels</h2><div id="places"></div><p id="modtip" class="small">On Twitch, type <code id="modcmd"></code> in your chat so that the spam filter can delete messages.</p></section>
 <section class="card"><h2>Commands</h2><p>The answer can contain {{user}}, {{touser}}, {{args}}, {{count}}, {{channel}}, {{title}}, {{game}}, {{uptime}}, {{followers}} and {{subs}}. <a href="/help/">What they mean</a></p><div id="commands"></div><button type="button" class="small-btn" id="addcommand">Add command</button>
@@ -91,6 +95,7 @@ page("/help/", "Help – FloppaBot", "All FloppaBot commands and how to set the 
 <h2>Commands for everybody</h2>{rows(("!uptime", "How long the stream is live"), ("!title", "The title of the stream"), ("!game", "The game or category"), ("!commands", "A list of the commands"), ("!followage", "How long you follow (Twitch)"), ("!accountage", "How old your account is (Twitch)"), ("!watchtime", "How long you watched (Twitch, if the streamer turned it on)"), ("!vanish or !v", "Makes your own last messages disappear (Twitch and Kick)"))}
 <h2>Commands for mods</h2>{rows(("!so name", "Tells the chat to check out somebody"), ("!permit name", "That person may post links for 60 seconds"), ("!addcom !name text", "Adds a command"), ("!editcom !name text", "Changes a command"), ("!delcom !name", "Removes a command"), ("!settitle text", "Changes the title of the stream (Twitch)"), ("!setgame name", "Changes the game (Twitch)"))}
 <h2>What an answer can contain</h2>{rows(("{user}", "Who used the command"), ("{touser}", "The name behind the command, or who used it"), ("{args}", "Everything behind the command"), ("{count}", "How often the command was used"), ("{channel}", "Your name"), ("{title} {game} {uptime}", "From your stream"), ("{followers} {subs}", "How many you have (Twitch)"))}
+{"<h2>Kick and YouTube</h2><p>Both are still in testing: something may not work yet.</p>" if TESTING else ""}
 <h2>YouTube</h2><p>The bot comes when you go live; it can take a few minutes until it notices. It answers within about 10 to 25 seconds, because YouTube only allows a bot to look into the chat now and then. The spam filter does not work there.</p>
 <h2>TikTok</h2><p>Not possible: TikTok has no official way for bots to write.</p>
 </div>""")
