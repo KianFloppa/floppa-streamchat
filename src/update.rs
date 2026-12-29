@@ -112,7 +112,8 @@ pub fn start_checker(tx: Sender<Event>, ctx: egui::Context, allowed: std::sync::
             let mut first = true;
             loop {
                 if !allowed.load(std::sync::atomic::Ordering::Relaxed) {
-                    // not answered yet, or no: only the button looks
+                    // not answered yet, or no: only the button looks. Allowed later it never restarts by itself, somebody is using it
+                    first = false;
                     std::thread::sleep(Duration::from_secs(2));
                     continue;
                 }
