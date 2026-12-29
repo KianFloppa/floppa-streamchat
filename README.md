@@ -21,11 +21,11 @@ The site is built by Cloudflare Pages from the branch `floppabot-server` of the 
 
 ## Launch
 
-Launched on 2026-12-29 for Twitch (`LAUNCHED` in `tools/build_site.py`). Kick and YouTube are marked "in testing" (`TESTING`). Set it to False, run the script and push once both are proven:
+Launched on 2026-12-29 for Twitch and Kick (`LAUNCHED` in `tools/build_site.py`). YouTube is marked "in testing" (`TESTING`): set it to False, run the script and push once it worked in a live stream.
 
 - Twitch: messages of a real chat arrived on 2026-12-29.
-- Kick: login, join and the first messages worked on 2026-12-29 at 18:45. Nothing came from Kick after 18:47, when the README got the note about "Create a BOT for this app": join again and see that the bot writes.
-- YouTube: login and join worked on 2026-12-29, not tried in a live stream. In the Google Cloud console, Audience: is the app "Testing" (only listed test users) or "In production", and is it verified?
+- Kick: the bot said hello and answered !commands in Kian's real chat (seen on 2026-12-29).
+- YouTube: login and join worked on 2026-12-29, not tried in a live stream. The Google app is "In production" (everybody may log in), but not verified: Google shows a warning, and at most 100 people can ever connect (2 used on 2026-12-29; the count can't be reset). More needs Google's verification: declare the scopes youtube.readonly and youtube.force-ssl under Data access, prove the domain, send a demo video.
 
 ## Limits
 
