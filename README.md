@@ -27,6 +27,8 @@ Launched on 2026-12-29 for Twitch and Kick (`LAUNCHED` in `tools/build_site.py`)
 - Kick: the bot said hello and answered !commands in Kian's real chat (seen on 2026-12-29).
 - YouTube: login and join worked on 2026-12-29, not tried in a live stream. The Google app is "In production" (everybody may log in), but not verified: Google shows a warning, and at most 100 people can ever connect (2 used on 2026-12-29; the count can't be reset). More needs Google's verification: declare the scopes youtube.readonly and youtube.force-ssl under Data access, prove the domain, send a demo video.
 
+Google Search Console: floppabot.pages.dev is registered in the same account as Kian's other sites (2026-12-29), proven by `site/googlee3e2342532254b80.html`: never delete that file.
+
 ## Limits
 
 YouTube: Google gives 10,000 points a day for all streamers together. Reading costs 5 each time (every 10 to 25 seconds while live), writing 20. That is about one long stream a day; more needs a quota request at Google.
