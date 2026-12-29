@@ -1,15 +1,15 @@
 {
-  "version": "0.5.35",
-  "sha256": "6408ea917d187ea8fefbaea572ab90b713325952b15a85b2fd53774954d81018",
+  "version": "0.5.36",
+  "sha256": "14a29614d50c4cf4613321bda92ce22d460db9f483e71f6e16434adc3a152595",
   "file": "FloppaStreamChat.exe",
-  "notes": "0.5.35: Asks once whether it may update itself. Until you answer it doesn't look for updates. With a no it never does",
+  "notes": "0.5.36: Linux: the window is drawn without the graphics card. In our test, with 30 moving emotes and three messages a second, it takes 32 MB of memory instead of 144 MB and 3 % of one processor core, and none of the graphics card's memory. It looks the same",
   "date": "2026-12-29",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "6a97a4a0130f9ccd9316460c27943ac1e48c695de279decbcab1d2e85d109fe3"
+    "sha256": "8ef2adac0f015566e599622a7b339fa908245d586b5b957491d9cddaf963aa1b"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "600c43ea6960abb7b67f4f27f2ceea63450c9fe47face7685f0e6dd6764b6fa8"
+    "sha256": "9cb3c006389521d9f4e6554b7d1b0489692893511f9bba1d805ac5082342433d"
   }
 }
