@@ -11,7 +11,7 @@
     "HOOK": "https://floppabot-api.eggers-kian.workers.dev",
     "BOT_LOGIN": "thefloppabot",
     "TWITCH_CLIENT_ID": "6548yb1vzrk47u0zb2qfmwynd9xctx",
-    "YT_CLIENT_ID": "",
+    "YT_CLIENT_ID": "414790099092-mkpeac7hitvpvefjsbvgh9vun3ml2tdn.apps.googleusercontent.com",
     // the bot's own YouTube channel, and how many of Google's 10,000 points a day it may use
     "YT_BOT_ID": "",
     "YT_POINTS": "9500",
