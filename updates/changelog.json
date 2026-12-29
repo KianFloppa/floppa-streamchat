@@ -1,5 +1,10 @@
 [
  {
+  "version": "0.5.39",
+  "date": "2026-12-29",
+  "notes": "0.5.39: Kick: timeouts, bans, unbans and deleting messages. Open a user card in a Kick chat and press \"Allow timeouts and bans\" once"
+ },
+ {
   "version": "0.5.38",
   "date": "2026-12-29",
   "notes": "0.5.38: Easier to find: \"Add or change chats\" in the split menu puts Twitch, TikTok, YouTube, Kick and Instagram together in one chat"

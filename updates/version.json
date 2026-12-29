@@ -1,15 +1,15 @@
 {
-  "version": "0.5.38",
-  "sha256": "4ed0e98a9fbec9278a5775c64940773f9b1c936967b1cd1e812695fac9d566d3",
+  "version": "0.5.39",
+  "sha256": "48711eb434a35f6dfe001829d1961ab22ce8e46700a72942a9ba031fa306e15c",
   "file": "FloppaStreamChat.exe",
-  "notes": "0.5.38: Easier to find: \"Add or change chats\" in the split menu puts Twitch, TikTok, YouTube, Kick and Instagram together in one chat",
+  "notes": "0.5.39: Kick: timeouts, bans, unbans and deleting messages. Open a user card in a Kick chat and press \"Allow timeouts and bans\" once",
   "date": "2026-12-29",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "00cdc95d9c48a46df0d532db001c2951e3a3b6783de174134e28f96737517b75"
+    "sha256": "0b3758b03df8e56cba2b62b3ca90411a4b3863f6d1ebc9a23d76f1d703c9b2a1"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "b2904ce9ae0d51e38783bc7c0831c4c18bc8cb18d6451d85f26bed1ae499d935"
+    "sha256": "2ded9af1e2f7c7d6e467d0d947ff24d267e27dcd953b2bd1ec34e186a2512981"
   }
 }
