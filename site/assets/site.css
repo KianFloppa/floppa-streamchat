@@ -63,6 +63,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .btn-dl { border: 0; cursor: pointer; }
 .btn-dl.kick { background: #53fc18; } .btn-dl.kick:hover { background: #8dff64; }
 .btn-dl.twitch { background: #a970ff; } .btn-dl.twitch:hover { background: #bf94ff; }
+.btn-dl.youtube { background: #ff5c5c; } .btn-dl.youtube:hover { background: #ff8a8a; }
+.where { width: auto; display: inline-block; }
 .row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
 .hero { display: grid; grid-template-columns: 1.05fr 1fr; gap: 56px; align-items: center; padding-top: 40px; padding-bottom: 48px; }
 .chat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; margin: 0; list-style: none; font-size: 16px; }

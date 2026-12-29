@@ -42,12 +42,15 @@ const redirectOf = (env, p) => `${env.SITE}/api/callback/${p}`;
 const go = (to, ...cookies) => { const h = new Headers({ location: to, "cache-control": "no-store" }); cookies.forEach((c) => h.append("set-cookie", c)); return new Response(null, { status: 302, headers: h }); };
 const back = (env, text) => go(`${env.SITE}/dashboard/#problem=${encodeURIComponent(text)}`, setCookie("fbs", "", 0));
 
+const PLATFORMS = { twitch: ["Twitch", "TWITCH"], kick: ["Kick", "KICK"], youtube: ["YouTube", "YT"] };
 async function start(env, platform, kind) {
-  if (platform === "twitch" ? !(env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET) : !(env.KICK_CLIENT_ID && env.KICK_CLIENT_SECRET)) return back(env, `${platform === "kick" ? "Kick" : "Twitch"} is not set up yet.`);
+  const [name, key] = PLATFORMS[platform];
+  if (!env[`${key}_CLIENT_ID`] || !env[`${key}_CLIENT_SECRET`]) return back(env, `${name} is not set up yet.`);
   const state = random(), verifier = random();
   const keep = setCookie("fbs", [kind, state, verifier].join("."), 600);
   if (platform === "twitch") return go(P.twitchLoginUrl(env, redirectOf(env, platform), state, kind === "bot"), keep);
-  return go(P.kickLoginUrl(env, redirectOf(env, platform), state, b64url(await crypto.subtle.digest("SHA-256", enc.encode(verifier)))), keep);
+  const challenge = b64url(await crypto.subtle.digest("SHA-256", enc.encode(verifier)));
+  return go(platform === "youtube" ? P.youtubeLoginUrl(env, redirectOf(env, platform), state, challenge, kind === "bot") : P.kickLoginUrl(env, redirectOf(env, platform), state, challenge), keep);
 }
 async function callback(env, r, platform, q) {
   const [kind, state, verifier] = cookie(r, "fbs").split(".");
@@ -55,10 +58,16 @@ async function callback(env, r, platform, q) {
   if (!q.get("code")) return back(env, "The login was cancelled.");
   let who, creds;
   try {
-    if (platform === "twitch") who = await P.twitchWho(env, q.get("code"), redirectOf(env, platform));
+    if (platform === "twitch") ({ who, creds } = await P.twitchWho(env, q.get("code"), redirectOf(env, platform)));
+    else if (platform === "youtube") { creds = await P.youtubeSwap(env, q.get("code"), verifier, redirectOf(env, platform)); who = await P.youtubeWho(creds.token); }
     else { creds = await P.kickSwap(env, q.get("code"), verifier, redirectOf(env, platform)); who = await P.kickWho(creds.token); }
   } catch (e) { return back(env, `The login didn't work: ${e.message}`); }
 
+  if (kind === "bot" && platform === "youtube") {
+    if (who.id !== env.YT_BOT_ID) return back(env, `This YouTube channel is not the bot: ${who.name} (${who.id})`);
+    await main(env).setGoogle(who, creds);
+    return go(`${env.SITE}/dashboard/#bot`, setCookie("fbs", "", 0));
+  }
   if (kind === "bot") {
     if (platform !== "twitch" || who.login !== env.BOT_LOGIN.toLowerCase()) return back(env, `Only the account ${env.BOT_LOGIN} can be the bot. You are logged in on Twitch as ${who.login}.`);
     await main(env).setBot(who);
@@ -82,11 +91,12 @@ async function callback(env, r, platform, q) {
 }
 
 async function api(env, r, url) {
-  const path = url.pathname.slice(5), [a, b] = path.split("/"), known = b === "twitch" || b === "kick";
+  const path = url.pathname.slice(5), [a, b] = path.split("/"), known = Object.hasOwn(PLATFORMS, b || "");
   if (r.method === "GET") {
     if (a === "login" && known) return start(env, b, url.searchParams.has("add") ? "add" : "login");
     if (a === "callback" && known) return callback(env, r, b, url.searchParams);
     if (path === "setup") return start(env, "twitch", "bot");
+    if (path === "setup/youtube") return start(env, "youtube", "bot");
     if (path === "me") {
       const s = await session(env, r);
       const v = s && (await channel(env, s).view());
@@ -129,14 +139,23 @@ export function fromTwitch(type, e, id, bot) {
   if (type === "channel.chat.message") {
     // the bot's own lines, and lines from other channels in a shared chat
     if (e.chatter_user_id === bot || (e.source_broadcaster_user_id && e.source_broadcaster_user_id !== e.broadcaster_user_id)) return null;
-    return { ...base, kind: "line", line: { platform: "twitch", id: e.message_id, user: e.chatter_user_name || e.chatter_user_login, uid: e.chatter_user_id, text: e.message?.text || "", rank: Math.max(0, ...(e.badges || []).map((b) => RANKS[b.set_id] || 0)) } };
+    if (e.cheer?.bits) return { ...base, kind: "thanks", what: "cheer", user: e.chatter_user_name, amount: `${e.cheer.bits} bits` };
+    return { ...base, kind: "line", line: { platform: "twitch", id: e.message_id, user: e.chatter_user_name || e.chatter_user_login, uid: e.chatter_user_id, text: e.message?.text || "", emotes: (e.message?.fragments || []).filter((f) => f.type === "emote").map((f) => f.text), rank: Math.max(0, ...(e.badges || []).map((b) => RANKS[b.set_id] || 0)) } };
   }
   if (type === "channel.chat.notification") {
-    const what = { sub: "sub", resub: "sub", prime_paid_upgrade: "sub", gift_paid_upgrade: "sub", community_sub_gift: "gift", sub_gift: "gift", raid: "raid" }[e.notice_type];
+    const what = { sub: "sub", resub: "resub", prime_paid_upgrade: "sub", gift_paid_upgrade: "sub", community_sub_gift: "gift", sub_gift: "gift", raid: "raid" }[e.notice_type];
     // ten gifted subs come as one community_sub_gift and ten sub_gift
     if (!what || (e.notice_type === "sub_gift" && e.sub_gift?.community_gift_id)) return null;
     const user = what === "raid" ? e.raid?.user_name : e.chatter_is_anonymous ? "" : e.chatter_user_name;
-    return user ? { ...base, kind: "thanks", what, user } : null;
+    return user ? { ...base, kind: "thanks", what, user, months: e.resub?.cumulative_months, amount: e.raid?.viewer_count ?? e.community_sub_gift?.total ?? 1 } : null;
+  }
+  if (type === "channel.follow") return { ...base, kind: "thanks", what: "follow", user: e.user_name };
+  if (type === "channel.hype_train.begin") return { ...base, kind: "news", what: "hype", text: `A hype train has begun! Level ${e.level}, ${e.goal ? Math.floor((100 * e.progress) / e.goal) : 0}% to the next one` };
+  if (type === "channel.hype_train.end") return { ...base, kind: "news", what: "hype", text: `The hype train has ended at level ${e.level}. Thank you all!` };
+  if (type === "channel.poll.begin") return { ...base, kind: "news", what: "polls", text: `Poll: ${e.title} ${(e.choices || []).map((c) => c.title).join(" / ")}` };
+  if (type === "channel.poll.end" && e.status === "completed") {
+    const best = [...(e.choices || [])].sort((a, b) => (b.votes || 0) - (a.votes || 0))[0];
+    return best ? { ...base, kind: "news", what: "polls", text: `Poll over: ${best.title} won with ${best.votes || 0} votes` } : null;
   }
   if (type === "stream.online") return { ...base, kind: "stream", stream: { live: true, since: Date.parse(e.started_at) || Date.now() } };
   if (type === "stream.offline") return { ...base, kind: "stream", stream: { live: false } };
@@ -150,8 +169,11 @@ export function fromKick(type, e, id) {
     const rank = owner ? 2 : Math.max(0, ...(s.identity?.badges || []).map((b) => RANKS[b.type] || 0));
     return { ...base, kind: "line", line: { platform: "kick", id: e.message_id, user: s.username || "", uid: String(s.user_id ?? ""), text: String(e.content || "").replace(/\[emote:\d+:([^\]]*)\]/g, " "), rank } };
   }
-  if (type === "channel.subscription.new" || type === "channel.subscription.renewal") return { ...base, kind: "thanks", what: "sub", user: e.subscriber?.username || "" };
-  if (type === "channel.subscription.gifts") return e.gifter?.username ? { ...base, kind: "thanks", what: "gift", user: e.gifter.username } : null;
+  if (type === "channel.followed") return { ...base, kind: "thanks", what: "follow", user: e.follower?.username || "" };
+  if (type === "kicks.gifted") return { ...base, kind: "thanks", what: "cheer", user: e.sender?.username || "", amount: `${e.gift?.amount || ""} KICKs`.trim() };
+  if (type === "channel.subscription.new") return { ...base, kind: "thanks", what: "sub", user: e.subscriber?.username || "" };
+  if (type === "channel.subscription.renewal") return { ...base, kind: "thanks", what: "resub", user: e.subscriber?.username || "", months: e.duration };
+  if (type === "channel.subscription.gifts") return e.gifter?.username ? { ...base, kind: "thanks", what: "gift", user: e.gifter.username, amount: e.giftees?.length || 1 } : null;
   if (type === "livestream.status.updated") return { ...base, kind: "stream", stream: { live: !!e.is_live, since: Date.parse(e.started_at) || Date.now(), ...(e.title ? { title: e.title } : {}) } };
   if (type === "livestream.metadata.updated") return { ...base, kind: "stream", stream: { title: e.metadata?.title || "", game: e.metadata?.category?.name || e.metadata?.Category?.name || "" } };
   return null;

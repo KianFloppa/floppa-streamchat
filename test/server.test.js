@@ -16,9 +16,16 @@ async function outside(r) {
   const f = new URLSearchParams(body);
   switch (at) {
     case "POST id.twitch.tv/oauth2/token": return reply({ access_token: f.get("grant_type") === "client_credentials" ? "app" : `user-${f.get("code")}`, expires_in: 5000000 });
-    case "GET api.twitch.tv/helix/users": { const n = r.headers.get("authorization").slice(12); return reply({ data: [{ id: { bot: "99", kian: "1", other: "2" }[n], login: n === "bot" ? "floppabot" : n, display_name: n }] }); }
+    case "GET api.twitch.tv/helix/users": { const n = r.headers.get("authorization").slice(12); return reply({ data: [{ id: { bot: "99", kian: "1", other: "2", third: "3" }[n], login: n === "bot" ? "floppabot" : n, display_name: n }] }); }
     case "POST api.twitch.tv/helix/eventsub/subscriptions": hookSecret = JSON.parse(body).transport.secret; return reply({ data: [{ id: `s${++subs}` }] }, 202);
     case "GET api.twitch.tv/helix/streams": return reply({ data: [{ started_at: new Date(Date.now() - 300000).toISOString() }] });
+    case "GET api.twitch.tv/helix/channels/followers": return reply({ total: 321, data: u.searchParams.get("user_id") ? [{ followed_at: new Date(Date.now() - 400 * 86400000).toISOString() }] : [] });
+    case "GET api.twitch.tv/helix/games": return reply({ data: u.searchParams.get("name") === "THE FINALS" ? [{ id: "9", name: "THE FINALS" }] : [] });
+    case "GET api.twitch.tv/helix/search/categories": return reply({ data: [] });
+    case "POST oauth2.googleapis.com/token": return reply({ access_token: `g-${f.get("code")}`, refresh_token: "gr", expires_in: 3600 });
+    case "GET www.googleapis.com/youtube/v3/channels": return reply({ items: [{ id: r.headers.get("authorization").endsWith("bot") ? "UCbot" : "UCkian", snippet: { title: "Kian", customUrl: "@kianfloppa" } }] });
+    case "GET www.googleapis.com/youtube/v3/liveBroadcasts": return reply({ items: ytLive ? [{ snippet: { liveChatId: "chat1", title: "YT stream", actualStartTime: new Date().toISOString() } }] : [] });
+    case "GET www.googleapis.com/youtube/v3/liveChat/messages": { const items = yt; yt = []; return reply({ items, nextPageToken: "p", pollingIntervalMillis: 100 }); }
     case "GET api.twitch.tv/helix/channels": return reply({ data: [{ title: "Fun", game_name: "Chess" }] });
     case "POST api.twitch.tv/helix/chat/messages": return reply({ data: [{ is_sent: true }] });
     case "DELETE api.twitch.tv/helix/moderation/chat": return badTwitchDelete ? reply({ message: "not a mod" }, 403) : reply(null, 204);
@@ -30,6 +37,7 @@ async function outside(r) {
     default: return reply(u.host.endsWith("twitch.tv") || u.host.endsWith("kick.com") ? {} : { error: at }, 200);
   }
 }
+let yt = [], ytLive = true;
 const jar = {};
 async function web(path, o = {}, who = "a") {
   jar[who] ??= {};
@@ -59,7 +67,7 @@ before(async () => {
   mf = new Miniflare(convertV4MiniflareOptions({ workers: [{
     name: "bot", modules: [{ type: "ESModule", path: "index.js", contents: script }], compatibilityDate: "2026-10-01", outboundService: outside,
     durableObjects: { CHANNEL: { className: "Channel", useSQLite: true }, MAIN: { className: "Main", useSQLite: true } },
-    bindings: { SITE, HOOK: "https://floppabot-api.x", BOT_LOGIN: "floppabot", TWITCH_CLIENT_ID: "tid", TWITCH_CLIENT_SECRET: "ts", KICK_CLIENT_ID: "kid", KICK_CLIENT_SECRET: "ks", MOST_CHATS: "2", LINES_A_DAY: "250", LINES_A_DAY_ALL: "100000" },
+    bindings: { SITE, HOOK: "https://floppabot-api.x", BOT_LOGIN: "floppabot", TWITCH_CLIENT_ID: "tid", TWITCH_CLIENT_SECRET: "ts", KICK_CLIENT_ID: "kid", KICK_CLIENT_SECRET: "ks", MOST_CHATS: "3", LINES_A_DAY: "250", LINES_A_DAY_ALL: "100000", YT_CLIENT_ID: "y", YT_CLIENT_SECRET: "y", YT_BOT_ID: "UCbot", YT_POINTS: "9500" },
   }] }));
 });
 after(() => mf.dispose());
@@ -73,7 +81,7 @@ test("logging in, joining, answering", async () => {
   assert.match(decodeURIComponent(await login("twitch", "other", "/api/setup", "b")), /Only the account floppabot/);
   assert.equal(await login("twitch", "bot", "/api/setup", "b"), `${SITE}/dashboard/#bot`);
   v = await (await web("/api/join/twitch", { method: "POST" })).json();
-  assert.deepEqual([v.chats.twitch.on, v.chats.twitch.live, subs], [true, true, 5]);
+  assert.deepEqual([v.chats.twitch.on, v.chats.twitch.live, subs], [true, true, 10]);
   const c = JSON.parse(calls.find((x) => x.at.includes("eventsub")).body);
   assert.deepEqual([c.condition, c.transport.callback], [{ broadcaster_user_id: "1", user_id: "99" }, "https://floppabot-api.x/hook/twitch?c=twitch%3A1"]);
   assert.equal((await chat("!uptime")).status, 204);
@@ -132,7 +140,48 @@ test("Kick next to Twitch shares the settings", async () => {
   await login("kick", "x", "/api/login/kick", "d");
   assert.deepEqual(Object.keys((await me("d")).chats), ["twitch", "kick"]);
 });
+test("followage, game, texts, combos, going live", async () => {
+  const v = await me();
+  await web("/api/me", { method: "PUT", body: JSON.stringify({ ...v.settings, noLinks: false, combo: 3, hype: true, followText: "Hi {user}", liveText: "{user} is live: {title}", commands: [{ name: "followers", text: "We have {followers}" }] }) });
+  const ask = async (f, ms = 1600) => { const n = said().length; await f(); await sleep(ms); return said().slice(n); };
+  assert.deepEqual(await ask(() => chat("!followage")), ["@Ann: you follow since 1 year 1 month"]);
+  assert.deepEqual(await ask(() => chat("!followers")), ["We have 321"]);
+  assert.deepEqual(await ask(() => chat("!setgame THE FINALS")), [], "not for viewers");
+  assert.deepEqual(await ask(() => chat("!setgame THE FINALS", ["moderator"])), ["The game is now: THE FINALS"]);
+  assert.deepEqual(JSON.parse(calls.find((c) => c.at === "PATCH api.twitch.tv/helix/channels").body), { game_id: "9" });
+  assert.equal(calls.find((c) => c.at === "PATCH api.twitch.tv/helix/channels").auth, "Bearer user-kian", "with the streamer's own permission");
+  assert.deepEqual(await ask(() => twitch("channel.follow", { user_name: "Zoe" })), ["Hi Zoe"]);
+  assert.deepEqual(await ask(async () => { for (const t of ["KEKW", "KEKW KEKW", "KEKW", "nice"]) await chat(t); }), ["3x KEKW combo"]);
+  assert.deepEqual(await ask(() => chat("Cheer100", [], { cheer: { bits: 100 } })), ["Thank you for the 100 bits, Ann!"]);
+  assert.deepEqual(await ask(() => twitch("channel.chat.notification", { notice_type: "resub", chatter_user_name: "Bo", resub: { cumulative_months: 7 } })), ["Thank you for 7 months, Bo!"]);
+  assert.match((await ask(() => twitch("channel.hype_train.begin", { level: 1, progress: 50, goal: 200 })))[0], /Level 1, 25%/);
+  await twitch("stream.offline", {});
+  await twitch("channel.update", { title: "New one", category_name: "Chess" });
+  assert.deepEqual(await ask(() => twitch("stream.online", { started_at: new Date().toISOString() })), ["kian is live: New one"]);
+  badTwitchDelete = false;
+  await chat("!vanish"); await sleep(400);
+  assert.equal(JSON.parse(calls.filter((c) => c.at === "POST api.twitch.tv/helix/moderation/bans").at(-1).body).data.duration, 1);
+});
+test("YouTube", async () => {
+  await login("youtube", "me", "/api/login/youtube?add");
+  assert.match((await (await web("/api/join/youtube", { method: "POST" })).json()).error, /not set up yet/);
+  assert.match(decodeURIComponent(await login("youtube", "me", "/api/setup/youtube", "b")), /not the bot: Kian \(UCkian\)/);
+  assert.equal(await login("youtube", "bot", "/api/setup/youtube", "b"), `${SITE}/dashboard/#bot`);
+  assert.equal((await (await web("/api/join/youtube", { method: "POST" })).json()).error, undefined);
+  await sleep(6500); // finds the stream, then reads the chat for the first time (old lines are not answered)
+  const written = () => calls.filter((c) => c.at === "POST www.googleapis.com/youtube/v3/liveChat/messages").map((c) => [JSON.parse(c.body).snippet.textMessageDetails.messageText, c.auth]);
+  assert.deepEqual(written().at(-1), ["Kian is live: YT stream", "Bearer g-bot"]);
+  const n = written().length;
+  yt = [{ id: "1", snippet: { type: "textMessageEvent", textMessageDetails: { messageText: "!title" } }, authorDetails: { channelId: "UCx", displayName: "@Tom" } }, { id: "2", snippet: { type: "textMessageEvent", displayMessage: "!game" }, authorDetails: { channelId: "UCbot", displayName: "bot" } }, { id: "3", snippet: { type: "superChatEvent", superChatDetails: { amountDisplayString: "5,00 EUR" } }, authorDetails: { channelId: "UCy", displayName: "@Eva" } }];
+  await sleep(14000);
+  assert.deepEqual(written().slice(n).map((w) => w[0]), ["YT stream", "Thank you for the 5,00 EUR, Eva!"]);
+  assert.equal(JSON.stringify(await me()).includes("g-"), false);
+  await web("/api/leave/youtube", { method: "POST" });
+});
 test("full, too much, gone", async () => {
+  await login("kick", "x", "/api/login/kick?add");
+  await login("twitch", "third", "/api/login/twitch", "f");
+  await web("/api/join/twitch", { method: "POST" }, "f");
   await login("twitch", "other", "/api/login/twitch", "e");
   assert.match((await (await web("/api/join/twitch", { method: "POST" }, "e")).json()).error, /full/);
   for (let i = 0; i < 250; i++) await chat(`line ${i}`);

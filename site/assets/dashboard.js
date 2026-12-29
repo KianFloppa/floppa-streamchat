@@ -1,7 +1,7 @@
 // The dashboard: reads /api/me, shows it, sends changes back. Everything from outside is set as plain text.
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
-const NAMES = { twitch: "Twitch", kick: "Kick" };
+const NAMES = { twitch: "Twitch", kick: "Kick", youtube: "YouTube" };
 let data = null;
 
 function problem(text) { $("problem").textContent = text; $("problem").hidden = !text; if (text) $("problem").scrollIntoView({ block: "nearest" }); }
@@ -24,11 +24,11 @@ const changed = () => { $("save").hidden = false; $("saved").textContent = "Not 
 function places() {
   const box = $("places");
   box.replaceChildren();
-  for (const p of ["twitch", "kick"]) {
+  for (const p of Object.keys(NAMES)) {
     const c = data.chats[p], row = el("div", { className: "place" }, el("span", { className: "who", textContent: c ? `${NAMES[p]}: ${c.name}` : NAMES[p] }));
     if (!c) row.append(el("span", { className: "state", textContent: "not connected" }), el("a", { className: "small-btn", href: `/api/login/${p}?add`, textContent: `Connect ${NAMES[p]}` }));
     else {
-      const state = !c.on ? "FloppaBot is not in this chat" : c.paused ? "Resting until midnight UTC: too many messages today" : c.live ? "FloppaBot is here, you're live" : "FloppaBot is here";
+      const state = !c.on ? "FloppaBot is not in this chat" : c.paused ? "Resting until midnight UTC: too many messages today" : c.live ? "FloppaBot is here, you're live" : p === "youtube" ? "FloppaBot comes when you go live" : "FloppaBot is here";
       const act = async (what) => { const v = await call("POST", `${what}/${p}`); data.chats = v.chats; places(); };
       row.append(el("span", { className: "state", textContent: state }), c.on ? button("Leave", () => act("leave")) : button("Join my channel", () => act("join"), true));
       if (c.problem) row.append(el("span", { className: "bad", textContent: c.problem }), el("a", { className: "small-btn", href: `/api/login/${p}?add`, textContent: "Log in again" }));
@@ -48,14 +48,16 @@ function command(c = { name: "", text: "", wait: 5, mods: false }) {
   row.read = () => ({ name: name.value, text: text.value, wait: Number(wait.value), mods: mods.checked });
   return row;
 }
-function repeat(r = { text: "", minutes: 15 }) {
+function repeat(r = { text: "", minutes: 15, where: "" }) {
   const text = el("input", { className: "field", value: r.text, placeholder: "Follow me on TikTok too: ...", maxLength: 400, ariaLabel: "Message" });
   const minutes = el("input", { className: "field num", type: "number", min: 5, max: 240, value: r.minutes });
-  const row = el("div", { className: "item rep" }, text, el("label", {}, "every ", minutes, " min"), button("Remove", () => { row.remove(); changed(); }));
-  row.read = () => ({ text: text.value, minutes: Number(minutes.value) });
+  const where = el("select", { className: "field where", ariaLabel: "Where" }, ...[["", "All chats"], ...Object.entries(NAMES)].map(([value, t]) => el("option", { value, textContent: t })));
+  where.value = r.where;
+  const row = el("div", { className: "item rep" }, text, el("label", {}, "every ", minutes, " min ", where), button("Remove", () => { row.remove(); changed(); }));
+  row.read = () => ({ text: text.value, minutes: Number(minutes.value), where: where.value });
   return row;
 }
-const CHECKS = ["builtIn", "noLinks", "noCaps"], TEXTS = ["subText", "giftText", "raidText"];
+const CHECKS = ["builtIn", "noLinks", "noCaps", "hype", "polls", "watch"], TEXTS = ["followText", "subText", "resubText", "giftText", "cheerText", "raidText", "liveText"];
 function fields() {
   const s = data.settings;
   $("commands").replaceChildren(...s.commands.map(command));
@@ -63,6 +65,7 @@ function fields() {
   for (const k of CHECKS) $(k).checked = s[k];
   for (const k of TEXTS) $(k).value = s[k];
   $("words").value = s.words.join(", ");
+  $("combo").value = s.combo;
   if (![...$("timeout").options].some((o) => o.value === String(s.timeout))) $("timeout").append(el("option", { value: s.timeout, textContent: `Delete it and time out for ${s.timeout} seconds` }));
   $("timeout").value = String(s.timeout);
   $("save").hidden = true;
@@ -73,7 +76,7 @@ function show(v) {
   if (v) { places(); fields(); }
 }
 async function save() {
-  const s = { v: data.settings.v, commands: [...$("commands").children].map((r) => r.read()), repeats: [...$("repeats").children].map((r) => r.read()), words: $("words").value.split(","), timeout: Number($("timeout").value) };
+  const s = { v: data.settings.v, commands: [...$("commands").children].map((r) => r.read()), repeats: [...$("repeats").children].map((r) => r.read()), words: $("words").value.split(","), timeout: Number($("timeout").value), combo: Number($("combo").value) };
   if (s.commands.some((c) => !!c.name.trim() !== !!c.text.trim())) throw new Error("A command needs a name and an answer.");
   for (const k of CHECKS) s[k] = $(k).checked;
   for (const k of TEXTS) s[k] = $(k).value;

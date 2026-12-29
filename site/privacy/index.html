@@ -9,7 +9,7 @@
 <link rel="canonical" href="https://floppabot.pages.dev/privacy/">
 <meta name="theme-color" content="#1a1d21">
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
-<link rel="stylesheet" href="/assets/site.css?v=e2b0963031">
+<link rel="stylesheet" href="/assets/site.css?v=10922a628d">
 <link rel="stylesheet" href="/assets/kf-footer.css?v=08cb78d0fd">
 
 </head>
@@ -20,16 +20,17 @@
 <div class="wrap narrow prose">
 <h1>Privacy</h1>
 <p>Who is responsible: see the <a href="https://mein.online-impressum.de/kianfloppa/" rel="noopener">legal imprint</a>.</p>
-<h2>What is stored when you add the bot</h2><ul><li>Your Twitch or Kick name and user ID, and the title, category and start time of your current stream.</li><li>Your settings: commands and how often they were used, repeating messages, filter words and texts.</li><li>For Kick: the access keys that Kick gives the bot for your channel. For Twitch no key of yours is stored.</li><li>How many chat messages came in today, as a number.</li></ul>
+<h2>What is stored when you add the bot</h2><ul><li>Your Twitch, Kick or YouTube name and user ID, and the title, category and start time of your current stream.</li><li>Your settings: commands and how often they were used, repeating messages, filter words and texts.</li><li>The access keys that Twitch, Kick and Google give the bot for your channel. They never leave the server.</li><li>Only if you turn on !watchtime: the Twitch IDs of the people in your chat and how many minutes they watched. Turning it off deletes them.</li><li>How many chat messages came in today, as a number.</li></ul>
 <p>The legal basis is that the bot can't do what you asked for without it (Art. 6(1)(b) GDPR).</p>
-<h2>Chat messages</h2><p>Twitch and Kick send every message of your chat to the bot. It looks at it, answers if needed, and forgets it. Messages of viewers are not stored. In its working memory, never on a disk, the bot knows for a short time who it thanked and who may post a link. The legal basis is the streamer's interest in a chat without spam (Art. 6(1)(f) GDPR).</p>
+<h2>Chat messages</h2><p>The bot gets every message of your chat from Twitch, Kick and YouTube. It looks at it, answers if needed, and forgets it. Messages of viewers are not stored. In its working memory, never on a disk, the bot knows for a short time who it thanked and who may post a link. The legal basis is the streamer's interest in a chat without spam (Art. 6(1)(f) GDPR).</p>
+<h2>YouTube</h2><p>For YouTube the bot uses YouTube API Services. With your permission (read only) it asks whether you are live and reads the chat of your live stream. The information from Google is used only for the functions of the bot, never sold, never used for ads or for training AI, and seen by no human. The use of information received from Google APIs follows the <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Google API Services User Data Policy</a>, including the Limited Use requirements. <a href="https://www.youtube.com/t/terms" rel="noopener">YouTube Terms of Service</a>, <a href="https://policies.google.com/privacy" rel="noopener">Google Privacy Policy</a>. You can take the permission away at <a href="https://myaccount.google.com/connections" rel="noopener">myaccount.google.com/connections</a>.</p>
 <h2>Cookies</h2><p>Only two, both needed for the login: one for the login itself (10 minutes) and one that keeps you logged in (30 days). No ads, no tracking.</p>
 <h2>Where it runs</h2><p>On servers of Cloudflare, Inc. (USA), which processes the data for this site and keeps technical logs with IP addresses for a short time. Cloudflare takes part in the EU-US Data Privacy Framework.</p>
-<h2>Delete it</h2><p>"Delete everything" on the dashboard removes all of it right away. You can also take the permission away in the settings of Twitch or Kick; the bot then leaves by itself on Twitch.</p>
+<h2>Delete it</h2><p>"Delete everything" on the dashboard removes all of it right away. You can also take the permission away in the settings of Twitch, Kick or Google; the bot then leaves by itself on Twitch.</p>
 <h2>Your rights</h2><p>You can ask what is stored about you, have it corrected or deleted, object, and complain to a data protection authority. My email address is in the imprint.</p>
 </div>
 </main>
-<footer class="foot"><div class="wrap"><div id="kf-footer" data-by="Made by" data-links="Legal imprint|https://mein.online-impressum.de/kianfloppa/;Privacy|/privacy/" data-note="Not affiliated with Twitch or Kick."></div></div></footer>
+<footer class="foot"><div class="wrap"><div id="kf-footer" data-by="Made by" data-links="Legal imprint|https://mein.online-impressum.de/kianfloppa/;Privacy|/privacy/" data-note="Not affiliated with Twitch, Kick or YouTube."></div></div></footer>
 <script src="/assets/kf-footer.js?v=a810d26e81" defer></script>
 </body>
 </html>
