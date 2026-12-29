@@ -98,6 +98,8 @@ pub struct Shared<'a> {
     pub logged_in: bool,
     /// logged in with Kick (kick_login.rs): Kick chats get a message box
     pub kick_logged_in: bool,
+    /// timeouts, bans and deleting are allowed on Kick
+    pub kick_mod: bool,
     /// logged in with YouTube: YouTube chats get a message box
     pub yt_logged_in: bool,
     pub mod_in: &'a dyn Fn(&str) -> bool,
@@ -621,6 +623,10 @@ impl Split {
                         actions.push(SplitAction::Delete(m.clone()));
                         ui.close();
                     }
+                }
+                if m.source.platform == Platform::Kick && !m.server_id.is_empty() && sh.kick_mod && ui.button("Delete message").clicked() {
+                    actions.push(SplitAction::Delete(m.clone()));
+                    ui.close();
                 }
                 if !m.display_name.is_empty() && ui.button("Open usercard").clicked() {
                     actions.push(SplitAction::UserCard(m.clone()));

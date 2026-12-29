@@ -1421,6 +1421,7 @@ impl App {
                 pause_on_hover: self.settings.pause_on_hover,
                 logged_in: self.settings.account.is_some(),
                 kick_logged_in: !self.settings.kick_token.is_empty(),
+                kick_mod: self.settings.kick_mod,
                 yt_logged_in: !self.settings.yt_token.is_empty(),
                 mod_in: &mod_in,
                 my_login: &my_login,
@@ -1564,6 +1565,10 @@ impl App {
             SplitAction::Mod { channel, cmd } => self.mod_cmd(&channel, cmd),
             SplitAction::Activity => self.activity_open = true,
             SplitAction::Rewards(channel) => self.open_rewards(channel),
+            SplitAction::Delete(m) if m.source.platform == Platform::Kick => {
+                let id = m.server_id.clone();
+                self.kick_mod(ctx, "Message deleted", move |c| crate::kick_login::delete_message(c, &id));
+            }
             SplitAction::Delete(m) => {
                 let room = self.store.room_ids.read().unwrap().get(&m.source.name).cloned();
                 if let Some(room) = room {
@@ -1953,26 +1958,7 @@ impl App {
         if title.is_empty() || title.starts_with("Restricted user") {
             return;
         }
-        let l = title.to_lowercase();
-        let kind = if l.contains("raid") {
-            "raid"
-        } else if l.contains("gift") {
-            "gift"
-        } else if l.contains("cheer") || l.contains(" bits") {
-            "bits"
-        } else if l.contains("super chat") || l.contains("super sticker") {
-            "superchat"
-        } else if l.contains("member") {
-            "member"
-        } else if l.contains("subscri") || l.contains("tier ") || l.contains("prime") {
-            "sub"
-        } else if l.contains("follow") {
-            "follow"
-        } else if matches!(m.highlight, Highlight::Paid(_)) {
-            "paid"
-        } else {
-            "event"
-        };
+        let kind = event_kind(m);
         let hex = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
         let name = if m.display_name.is_empty() { m.user_login.clone() } else { m.display_name.clone() };
         let json = serde_json::json!({
@@ -2088,6 +2074,12 @@ impl App {
 
     fn usercard_ui(&mut self, ctx: &egui::Context) {
         let style = self.style(false);
+        // timeouts and bans on Kick: allowed at the login, or a button that asks for it
+        let kick = !self.settings.kick_token.is_empty() && self.usercard.as_ref().is_some_and(|c| c.msg.source.platform == Platform::Kick && !c.msg.user_id.is_empty());
+        let kick_login = if kick { self.finished_login(crate::kick_login::Provider::Kick) } else { Default::default() };
+        let kick_ok = kick && self.settings.kick_mod;
+        let kick_me = self.settings.kick_login.to_lowercase();
+        let (mut kick_do, mut kick_allow): (Option<crate::kick_login::Mod>, bool) = (None, false);
         let Some(card) = &mut self.usercard else { return };
         let mut open = true;
         let msg = card.msg.clone();
@@ -2168,6 +2160,34 @@ impl App {
                         }
                     }
                 });
+                let login = msg.user_login.to_lowercase();
+                if kick && login != msg.source.name.to_lowercase() && login != kick_me && name.to_lowercase() != kick_me {
+                    use crate::kick_login::{Login, Mod};
+                    ui.horizontal_wrapped(|ui| {
+                        if kick_ok {
+                            ui.label(egui::RichText::new("Moderate:").color(THEME.system));
+                            for (label, secs) in [("1m", 60), ("10m", 600), ("1h", 3600), ("1d", 86400)] {
+                                if ui.button(format!("Timeout {label}")).clicked() {
+                                    kick_do = Some(Mod::Timeout(secs));
+                                }
+                            }
+                            if ui.button(egui::RichText::new("Ban").color(Color32::from_rgb(0xFF, 0x70, 0x70))).clicked() {
+                                kick_do = Some(Mod::Ban);
+                            }
+                            if ui.button("Unban").clicked() {
+                                kick_do = Some(Mod::Unban);
+                            }
+                        } else if matches!(kick_login, Login::Waiting) {
+                            ui.spinner();
+                            ui.label(egui::RichText::new("Finish the login in your browser").color(THEME.system));
+                        } else {
+                            kick_allow = ui.button("Allow timeouts and bans...").on_hover_text("Opens Kick's login once more. It works in your own channel and where you are a moderator.").clicked();
+                            if let Login::Failed(e) = &kick_login {
+                                ui.label(egui::RichText::new(e).size(11.5).color(Color32::from_rgb(0xFF, 0x80, 0x80)));
+                            }
+                        }
+                    });
+                }
                 if target_is_me && (is_mod || is_owner) {
                     ui.label(egui::RichText::new(if is_owner { "This is you, the owner of this channel." } else { "This is you." }).color(THEME.system));
                 } else if target_is_owner && is_mod {
@@ -2241,6 +2261,13 @@ impl App {
         }
         if let Some(cmd) = extra {
             self.mod_cmd(&msg.source.name, cmd);
+        }
+        if kick_allow {
+            crate::kick_login::start(crate::kick_login::Provider::Kick, true, self.kick_login.clone(), ctx.clone());
+        }
+        if let (Some(what), Ok(user)) = (kick_do, msg.user_id.parse::<u64>()) {
+            let slug = msg.source.name.clone();
+            self.kick_mod(ctx, "Done", move |c| crate::kick_login::moderate(c, &slug, user, &what));
         }
         if moderation.is_some() || unban {
             let room = self.store.room_ids.read().unwrap().get(&msg.source.name).cloned();
@@ -3227,6 +3254,7 @@ impl App {
             refresh: self.settings.kick_refresh.clone(),
             expires: self.settings.kick_expires,
             login: self.settings.kick_login.clone(),
+            moderate: self.settings.kick_mod,
         }
     }
 
@@ -3235,6 +3263,7 @@ impl App {
         self.settings.kick_refresh = c.refresh.clone();
         self.settings.kick_expires = c.expires;
         self.settings.kick_login = c.login.clone();
+        self.settings.kick_mod = c.moderate;
     }
 
     fn yt_creds(&self) -> crate::kick_login::Creds {
@@ -3243,6 +3272,7 @@ impl App {
             refresh: self.settings.yt_refresh.clone(),
             expires: self.settings.yt_expires,
             login: self.settings.yt_login.clone(),
+            moderate: false,
         }
     }
 
@@ -3253,8 +3283,8 @@ impl App {
         self.settings.yt_login = c.login.clone();
     }
 
-    /// Log in / log out buttons for Kick and YouTube (inside their cards).
-    fn oauth_account(&mut self, ui: &mut Ui, p: crate::kick_login::Provider) {
+    /// Takes over a login that the browser has finished; says where it stands
+    fn finished_login(&mut self, p: crate::kick_login::Provider) -> crate::kick_login::Login {
         use crate::kick_login::{Login, Provider};
         let slot = if p == Provider::Kick { self.kick_login.clone() } else { self.yt_login.clone() };
         let login = slot.lock().map(|l| l.clone()).unwrap_or_default();
@@ -3265,6 +3295,32 @@ impl App {
                 *l = Login::Idle;
             }
         }
+        login
+    }
+
+    /// A Kick moderation request in the background; new tokens and the answer come back as events
+    fn kick_mod(&self, ctx: &egui::Context, done: &'static str, work: impl FnOnce(&crate::kick_login::Creds) -> Result<Option<crate::kick_login::Creds>, String> + Send + 'static) {
+        let (creds, tx, c) = (self.kick_creds(), self.tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let text = match work(&creds) {
+                Ok(fresh) => {
+                    if let Some(f) = fresh {
+                        let _ = tx.send(Event::KickCreds(f));
+                    }
+                    done.to_string()
+                }
+                Err(e) => e,
+            };
+            let _ = tx.send(Event::Toast(text));
+            c.request_repaint();
+        });
+    }
+
+    /// Log in / log out buttons for Kick and YouTube (inside their cards).
+    fn oauth_account(&mut self, ui: &mut Ui, p: crate::kick_login::Provider) {
+        use crate::kick_login::{Login, Provider};
+        let slot = if p == Provider::Kick { self.kick_login.clone() } else { self.yt_login.clone() };
+        let login = self.finished_login(p);
         let logged_in = if p == Provider::Kick { !self.settings.kick_token.is_empty() } else { !self.settings.yt_token.is_empty() };
         if logged_in {
             if ui.button("Log out").clicked() {
@@ -3276,7 +3332,7 @@ impl App {
         ui.horizontal(|ui| {
             let waiting = matches!(login, Login::Waiting);
             if ui.add_enabled(!waiting, egui::Button::new(format!("Log in with {}", p.name()))).clicked() {
-                crate::kick_login::start(p, slot.clone(), ui.ctx().clone());
+                crate::kick_login::start(p, false, slot.clone(), ui.ctx().clone());
             }
             if waiting {
                 ui.spinner();
@@ -3957,4 +4013,28 @@ fn reward_row(ui: &mut Ui, r: &crate::twitch::rewards::Reward, w: &mut RewardsWi
             });
         }
     });
+}
+
+/// What a sub, raid, gift ... is, from its text
+fn event_kind(m: &crate::model::Message) -> &'static str {
+    let l = m.system_text.as_deref().unwrap_or("").to_lowercase();
+    if l.contains("raid") {
+        "raid"
+    } else if l.contains("gift") {
+        "gift"
+    } else if l.contains("cheer") || l.contains(" bits") {
+        "bits"
+    } else if l.contains("super chat") || l.contains("super sticker") {
+        "superchat"
+    } else if l.contains("member") {
+        "member"
+    } else if l.contains("subscri") || l.contains("tier ") || l.contains("prime") {
+        "sub"
+    } else if l.contains("follow") {
+        "follow"
+    } else if matches!(m.highlight, Highlight::Paid(_)) {
+        "paid"
+    } else {
+        "event"
+    }
 }

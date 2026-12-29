@@ -19,6 +19,9 @@ site's Pages Functions (`functions/api/kick/`), which are the only place that kn
 The tokens are kept only in the app's settings.json, or in the browser's localStorage for the web version. Sending
 goes straight from the app or browser to api.kick.com (its CORS is open). Scopes asked: `user:read chat:write`.
 
+Timeouts, bans and deleting messages (0.5.39, app only): the user card's "Allow timeouts and bans" logs in once more with `mod=1`, which adds
+`moderation:ban moderation:chat_message:manage`. Kick counts timeouts in minutes (1 to 10,080).
+
 In the app: Settings, Accounts, Kick account. A split with a Kick chat gets a message box; with Twitch and Kick in one
 split, the platform icon in front of the message box switches where it sends (replying to a Kick message switches to
 Kick by itself). The web version works the same way (Settings, Kick account).
@@ -26,7 +29,8 @@ Kick by itself). The web version works the same way (Settings, Kick account).
 ## Setup (once, by Kian)
 
 1. kick.com/settings/developer: create an app (done 2026-12-17: "FloppaStreamChat" on Kian's account; Kick allows no spaces in the name), redirect URL
-   `https://floppastreamchat.pages.dev/api/kick/callback`, scopes "Read user information" and "Write to Chat feed".
+   `https://floppastreamchat.pages.dev/api/kick/callback`, scopes "Read user information" and "Write to Chat feed". For moderation also the two moderation
+   scopes (banning users, deleting messages).
 2. Put its Client ID into `wrangler.toml` (`KICK_CLIENT_ID`).
 3. Cloudflare dashboard, Pages project floppastreamchat, Settings, Variables and Secrets: add the secret
    `KICK_CLIENT_SECRET` (type it in there yourself; it never goes into the repo or a chat).

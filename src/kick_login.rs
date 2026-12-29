@@ -45,6 +45,8 @@ pub struct Creds {
     /// Unix seconds when `token` stops working
     pub expires: u64,
     pub login: String,
+    /// Kick only: timeouts, bans and deleting messages were allowed at the login
+    pub moderate: bool,
 }
 
 #[derive(Clone, Default)]
@@ -72,14 +74,16 @@ fn creds_from(v: &serde_json::Value, login: &str) -> Option<Creds> {
         refresh: v["refresh"].as_str().unwrap_or("").to_string(),
         expires: v["expires"].as_u64().unwrap_or(0),
         login: v["login"].as_str().filter(|l| !l.is_empty()).unwrap_or(login).to_string(),
+        moderate: v["scope"].as_str().is_some_and(|s| s.contains("moderation:ban")),
     })
 }
 
 /// Opens Kick's login in the browser and waits for the result in the background
-pub fn start(p: Provider, slot: Arc<Mutex<Login>>, ctx: egui::Context) {
+/// moderate: asks for timeouts and bans too (Kick only)
+pub fn start(p: Provider, moderate: bool, slot: Arc<Mutex<Login>>, ctx: egui::Context) {
     set(&slot, Login::Waiting);
     std::thread::spawn(move || {
-        let v = match crate::net::get_json(&format!("{}/start?from=app", p.site()), &[]) {
+        let v = match crate::net::get_json(&format!("{}/start?from=app{}", p.site(), if moderate { "&mod=1" } else { "" }), &[]) {
             Ok(v) => v,
             Err(e) => {
                 let msg = if e.contains("503") { format!("Log in with {} is not set up on the Floppa StreamChat server yet.", p.name()) } else { format!("Could not reach floppastreamchat.pages.dev ({e})") };
@@ -144,7 +148,9 @@ pub fn refresh(p: Provider, c: &Creds) -> Result<Creds, String> {
     if status != 200 {
         return Err(format!("{0} login ran out, log in with {0} again ({1})", p.name(), v["error"].as_str().unwrap_or("")));
     }
-    creds_from(&v, &c.login).ok_or_else(|| format!("{} sent no token", p.name()))
+    let mut n = creds_from(&v, &c.login).ok_or_else(|| format!("{} sent no token", p.name()))?;
+    n.moderate |= c.moderate && v["scope"].as_str().unwrap_or("").is_empty();
+    Ok(n)
 }
 
 /// Kick user id of a channel (the chat API wants the broadcaster's id), cached
@@ -181,25 +187,63 @@ fn official_broadcaster_id(slug: &str, token: &str) -> Result<u64, String> {
 
 /// Sends a chat message as the logged-in account. Returns new tokens when they had to be refreshed first.
 pub fn send(creds: &Creds, slug: &str, text: &str, reply_to: Option<&str>) -> Result<Option<Creds>, String> {
+    ask(creds, "the message", "POST", "chat", Some(slug), |id| {
+        let mut body = serde_json::json!({ "type": "user", "content": text, "broadcaster_user_id": id });
+        if let Some(r) = reply_to.filter(|r| !r.is_empty()) {
+            body["reply_to_message_id"] = serde_json::Value::from(r);
+        }
+        body
+    })
+}
+
+pub enum Mod {
+    /// seconds, as the buttons say it
+    Timeout(u32),
+    Ban,
+    Unban,
+}
+
+/// Kick counts timeouts in whole minutes, from 1 to 10,080 (7 days)
+fn minutes(secs: u32) -> u32 {
+    secs.div_ceil(60).clamp(1, 10_080)
+}
+
+/// Times a user out, bans or unbans them (POST / DELETE /public/v1/moderation/bans, scope moderation:ban)
+pub fn moderate(creds: &Creds, slug: &str, user: u64, what: &Mod) -> Result<Option<Creds>, String> {
+    let how = if matches!(what, Mod::Unban) { "DELETE" } else { "POST" };
+    ask(creds, "that. Are you a moderator there?", how, "moderation/bans", Some(slug), |id| {
+        let mut body = serde_json::json!({ "broadcaster_user_id": id, "user_id": user });
+        if let Mod::Timeout(secs) = what {
+            body["duration"] = minutes(*secs).into();
+        }
+        body
+    })
+}
+
+/// Deletes one message (scope moderation:chat_message:manage)
+pub fn delete_message(creds: &Creds, message: &str) -> Result<Option<Creds>, String> {
+    ask(creds, "that. Are you a moderator there?", "DELETE", &format!("chat/{}", crate::net::urlenc(message)), None, |_| serde_json::Value::Null)
+}
+
+/// One request to Kick's API as the logged-in account; `slug`: the channel whose id the body needs
+fn ask(creds: &Creds, what: &str, how: &str, path: &str, slug: Option<&str>, body: impl Fn(u64) -> serde_json::Value) -> Result<Option<Creds>, String> {
     let mut fresh = None;
     let mut c = creds.clone();
     if c.expires != 0 && c.expires < now() + 60 {
         c = refresh(Provider::Kick, &c)?;
         fresh = Some(c.clone());
     }
-    let id = broadcaster_id(slug, &c.token)?;
-    let mut body = serde_json::json!({ "type": "user", "content": text, "broadcaster_user_id": id });
-    if let Some(r) = reply_to.filter(|r| !r.is_empty()) {
-        body["reply_to_message_id"] = serde_json::Value::from(r);
-    }
+    let id = slug.map_or(Ok(0), |s| broadcaster_id(s, &c.token))?;
+    let body = body(id);
+    let url = format!("https://api.kick.com/public/v1/{path}");
     for attempt in 0..2 {
-        let mut r = crate::net::agent()
-            .post("https://api.kick.com/public/v1/chat")
-            .header("Authorization", &format!("Bearer {}", c.token))
-            .header("Content-Type", "application/json")
-            .header("Accept", "application/json")
-            .send(body.to_string().as_bytes())
-            .map_err(|e| e.to_string())?;
+        let (auth, a) = (format!("Bearer {}", c.token), crate::net::agent());
+        let r = match (how, body.is_null()) {
+            ("DELETE", true) => a.delete(&url).header("Authorization", &auth).header("Accept", "application/json").call(),
+            ("DELETE", false) => a.delete(&url).force_send_body().header("Authorization", &auth).header("Content-Type", "application/json").header("Accept", "application/json").send(body.to_string().as_bytes()),
+            _ => a.post(&url).header("Authorization", &auth).header("Content-Type", "application/json").header("Accept", "application/json").send(body.to_string().as_bytes()),
+        };
+        let mut r = r.map_err(|e| e.to_string())?;
         let status = r.status().as_u16();
         let text = r.body_mut().read_to_string().unwrap_or_default();
         if (200..300).contains(&status) {
@@ -212,12 +256,12 @@ pub fn send(creds: &Creds, slug: &str, text: &str, reply_to: Option<&str>) -> Re
         }
         let why = serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|v| v["message"].as_str().map(String::from)).unwrap_or_default();
         return Err(match status {
-            401 | 403 => format!("Kick did not allow the message{}", if why.is_empty() { String::new() } else { format!(" ({why})") }),
-            429 => "Kick: too many messages, wait a moment".into(),
+            401 | 403 => format!("Kick did not allow {what}{}", if why.is_empty() { String::new() } else { format!(" ({why})") }),
+            429 => "Kick: too many requests, wait a moment".into(),
             _ => format!("Kick answered {status}{}", if why.is_empty() { String::new() } else { format!(" ({why})") }),
         });
     }
-    Err("Kick did not take the message".into())
+    Err(format!("Kick did not take {what}"))
 }
 
 /// YouTube: the live chat id of a live video (videos.list, 1 quota unit), cached per video
@@ -293,4 +337,18 @@ pub fn send_youtube(creds: &Creds, video: &str, text: &str) -> Result<Option<Cre
         });
     }
     Err("YouTube did not take the message".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn kick_counts_in_minutes() {
+        assert_eq!([60, 600, 3600, 86400, 1, 61, 9_999_999].map(minutes), [1, 10, 60, 1440, 1, 2, 10_080]);
+    }
+    #[test]
+    fn what_was_allowed() {
+        let c = |scope: &str| creds_from(&serde_json::json!({"token": "t", "login": "Kian", "scope": scope}), "").unwrap().moderate;
+        assert!(c("user:read chat:write moderation:ban moderation:chat_message:manage") && !c("user:read chat:write") && !c(""));
+    }
 }
