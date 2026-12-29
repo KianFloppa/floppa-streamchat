@@ -186,7 +186,8 @@ export class Channel extends DurableObject {
       try {
         if (q.platform === "kick") await P.kickSay(await this.kickToken(c), q.text);
         else { const t = await this.main().twitch(); await P.twitchSay(this.env, t.token, c.id, t.bot.id, q.text); }
-      } catch (e) { await this.trouble(c, `Writing in the chat didn't work: ${e.message}`); }
+        if (c.problem?.startsWith("Writing")) await this.trouble(c, "");
+      } catch (e) { await this.trouble(c, `Writing in the chat didn't work: ${e.message}${q.platform === "twitch" ? ` Type /mod ${this.env.BOT_LOGIN} in your chat.` : ""}`); }
     }
   }
 
