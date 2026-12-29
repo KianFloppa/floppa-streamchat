@@ -1,15 +1,15 @@
 {
-  "version": "0.5.36",
-  "sha256": "14a29614d50c4cf4613321bda92ce22d460db9f483e71f6e16434adc3a152595",
+  "version": "0.5.37",
+  "sha256": "d1977192bc372ccfe9974c5e211baf3a4e60b713ef15665b4d74a1c88a2c67b7",
   "file": "FloppaStreamChat.exe",
-  "notes": "0.5.36: Linux: the window is drawn without the graphics card. In our test, with 30 moving emotes and three messages a second, it takes 32 MB of memory instead of 144 MB and 3 % of one processor core, and none of the graphics card's memory. It looks the same",
+  "notes": "0.5.37: Linux: animations in further windows (chat, activity feed) keep moving without stopping halfway",
   "date": "2026-12-29",
   "linux": {
     "file": "FloppaStreamChat-linux-x86_64",
-    "sha256": "8ef2adac0f015566e599622a7b339fa908245d586b5b957491d9cddaf963aa1b"
+    "sha256": "1fc742bc75967ef56bb51130a5f9044262df014e80bc84c72843966789400acc"
   },
   "android": {
     "file": "FloppaStreamChat.apk",
-    "sha256": "9cb3c006389521d9f4e6554b7d1b0489692893511f9bba1d805ac5082342433d"
+    "sha256": "789ea59c923d10f9ffe22a8722dc044c94328b993187acef17cba7a803799095"
   }
 }
