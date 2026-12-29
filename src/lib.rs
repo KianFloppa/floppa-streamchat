@@ -18,6 +18,7 @@ mod overlay;
 mod net;
 mod platform;
 mod settings;
+mod bot;
 mod split;
 mod toast;
 mod tray;

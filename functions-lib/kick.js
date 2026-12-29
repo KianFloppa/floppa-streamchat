@@ -4,6 +4,8 @@
 // one "Log in with Instagram" uses) under keys starting with "k", for at most 10 minutes.
 export const REDIRECT = "https://floppastreamchat.pages.dev/api/kick/callback";
 export const SCOPES = "user:read chat:write";
+// asked only after "Allow timeouts and bans" in the app, so the normal login never depends on them
+export const MOD_SCOPES = SCOPES + " moderation:ban moderation:chat_message:manage";
 export const STATE = /^[0-9a-f]{64}$/;
 
 export const json = (v, status = 200) =>

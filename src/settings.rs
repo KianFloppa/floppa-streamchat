@@ -168,6 +168,9 @@ pub struct Settings {
     pub kick_expires: u64,
     #[serde(default)]
     pub kick_login: String,
+    /// timeouts and bans were allowed at the Kick login
+    #[serde(default)]
+    pub kick_mod: bool,
     /// "Log in with YouTube" (kick_login.rs, Provider::YouTube): Google tokens for sending to YouTube live chats.
     #[serde(default)]
     pub yt_token: String,
@@ -177,6 +180,10 @@ pub struct Settings {
     pub yt_expires: u64,
     #[serde(default)]
     pub yt_login: String,
+
+    /// FloppaBot (bot.rs)
+    #[serde(default)]
+    pub bot: crate::bot::BotSettings,
 
     pub window_size: Option<[f32; 2]>,
     /// Windows: window rectangle in screen pixels [x, y, width, height].
@@ -252,10 +259,12 @@ impl Default for Settings {
             kick_refresh: String::new(),
             kick_expires: 0,
             kick_login: String::new(),
+            kick_mod: false,
             yt_token: String::new(),
             yt_refresh: String::new(),
             yt_expires: 0,
             yt_login: String::new(),
+            bot: Default::default(),
             window_size: None,
             window_rect_px: None,
             window_pos: None,

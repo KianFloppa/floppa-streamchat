@@ -85,6 +85,7 @@ enum Page {
     Behavior,
     Overlay,
     Instagram,
+    Bot,
     About,
 }
 
@@ -108,6 +109,10 @@ pub struct App {
     kick_login: std::sync::Arc<std::sync::Mutex<crate::kick_login::Login>>,
     /// "Log in with YouTube" in the browser (kick_login.rs, Provider::YouTube)
     yt_login: std::sync::Arc<std::sync::Mutex<crate::kick_login::Login>>,
+    /// FloppaBot, what it knows about the stream (asked in the background) and when that was asked
+    bot: crate::bot::Bot,
+    bot_stream: Arc<std::sync::Mutex<Option<crate::bot::Stream>>>,
+    bot_asked: Option<std::time::Instant>,
     overlay: crate::overlay::Overlay,
     overlay_error: Option<String>,
     scope_hint_shown: bool,
@@ -247,6 +252,9 @@ impl App {
             ig_login: Default::default(),
             kick_login: Default::default(),
             yt_login: Default::default(),
+            bot: Default::default(),
+            bot_stream: Default::default(),
+            bot_asked: None,
             overlay: crate::overlay::Overlay::default(),
             overlay_error: None,
             scope_hint_shown: false,
@@ -557,6 +565,230 @@ impl App {
         self.toast = Some((text.into(), ctx.input(|i| i.time) + 5.0));
     }
 
+    // ------------------------------------------------------------ FloppaBot
+
+    fn bot_hears(&mut self, ctx: &egui::Context, m: &crate::model::Message) {
+        if !self.settings.bot.on || m.kind == crate::model::Kind::System || (chrono::Local::now() - m.time).num_seconds() > 30 {
+            return;
+        }
+        if m.system_text.is_some() && !matches!(m.highlight, Highlight::None | Highlight::Mention | Highlight::FirstMessage) {
+            self.bot_event(m);
+        }
+        let user = m.display_name.split(" (").next().unwrap_or("");
+        let line = crate::bot::Line { source: &m.source, id: &m.server_id, user: if user.is_empty() { &m.user_login } else { user }, user_id: &m.user_id, text: &m.text, rank: crate::bot::rank(m) };
+        let what = self.bot.hear(&mut self.settings.bot, &line, std::time::Instant::now());
+        self.bot_do(ctx, what);
+    }
+
+    fn bot_event(&mut self, m: &crate::model::Message) {
+        if (chrono::Local::now() - m.time).num_seconds() > 30 || matches!(m.action, Some(crate::model::MsgAction::Automod { .. })) || m.system_text.as_deref().is_none_or(|t| t.starts_with("Restricted user")) {
+            return;
+        }
+        let name = if m.display_name.is_empty() { &m.user_login } else { &m.display_name };
+        self.bot.event(&self.settings.bot, &m.source, event_kind(m), name, std::time::Instant::now());
+    }
+
+    fn bot_tick(&mut self, ctx: &egui::Context) {
+        use std::time::{Duration, Instant};
+        if !self.settings.bot.on {
+            return;
+        }
+        // title, game and start of the stream: from the ticked Twitch channel, once a minute
+        let twitch = self.settings.bot.chats.iter().find(|c| c.platform == Platform::Twitch).map(|c| c.name.clone());
+        if let Some(login) = twitch.filter(|_| self.settings.account.is_some() && self.bot_asked.is_none_or(|t| t.elapsed() > Duration::from_secs(60))) {
+            self.bot_asked = Some(Instant::now());
+            let (store, slot) = (self.store.clone(), self.bot_stream.clone());
+            std::thread::spawn(move || {
+                if let Ok(v) = api::helix_call(&store, "GET", &format!("streams?user_login={}", crate::net::urlenc(&login)), None) {
+                    let s = &v["data"][0];
+                    let t = |k: &str| s[k].as_str().unwrap_or("").to_string();
+                    *slot.lock().unwrap() = Some(crate::bot::Stream { title: t("title"), game: t("game_name"), since: chrono::DateTime::parse_from_rfc3339(&t("started_at")).ok().map(|d| d.to_utc()) });
+                }
+            });
+        }
+        if let Some(s) = self.bot_stream.lock().unwrap().take() {
+            self.bot.stream = s;
+        }
+        let live: Vec<Source> = self.settings.bot.chats.iter().filter(|c| match c.platform {
+            Platform::Twitch => self.bot.stream.since.is_some(),
+            _ => self.statuses.get(*c).is_some_and(|s| s.1),
+        }).cloned().collect();
+        let what = self.bot.tick(&self.settings.bot, &live, &chrono::Local::now().format("%F").to_string(), Instant::now());
+        self.bot_do(ctx, what);
+        let next = if self.bot.waiting() { 1 } else { 15 };
+        ctx.request_repaint_after(Duration::from_secs(next));
+    }
+
+    /// Does what the bot decided
+    fn bot_do(&mut self, ctx: &egui::Context, what: Vec<crate::bot::Do>) {
+        use crate::bot::Do;
+        for d in what {
+            match d {
+                Do::Save => self.mark_dirty(),
+                Do::Say(to, text) => match to.platform {
+                    Platform::Twitch if self.settings.account.is_some() => self.twitch.send(&to.name, &text, None),
+                    Platform::Kick | Platform::YouTube => {
+                        let kick = to.platform == Platform::Kick;
+                        if if kick { self.settings.kick_token.is_empty() } else { self.settings.yt_token.is_empty() } {
+                            continue;
+                        }
+                        let video = self.store.yt_live_video.read().unwrap().get(&to.name).cloned();
+                        let (creds, tx) = (if kick { self.kick_creds() } else { self.yt_creds() }, self.tx.clone());
+                        std::thread::spawn(move || {
+                            let r = if kick { crate::kick_login::send(&creds, &to.name, &text, None) } else if let Some(v) = video { crate::kick_login::send_youtube(&creds, &v, &text) } else { return };
+                            match r {
+                                Ok(Some(f)) => { let _ = tx.send(if kick { Event::KickCreds(f) } else { Event::YtCreds(f) }); }
+                                Ok(None) => {}
+                                Err(e) => crate::log::log(format!("FloppaBot, {}: {e}", to.platform.name())),
+                            }
+                        });
+                    }
+                    _ => {}
+                },
+                Do::Remove { source, message, user, timeout } => match source.platform {
+                    Platform::Twitch => {
+                        let Some(room) = self.store.room_ids.read().unwrap().get(&source.name).cloned() else { continue };
+                        let store = self.store.clone();
+                        std::thread::spawn(move || {
+                            let r = if timeout > 0 { api::ban(&store, &room, &user, Some(timeout)) } else { api::delete_message(&store, &room, &message) };
+                            if let Err(e) = r {
+                                crate::log::log(format!("FloppaBot, Twitch: {e}"));
+                            }
+                        });
+                    }
+                    Platform::Kick if self.settings.kick_mod => {
+                        let id = user.parse::<u64>().unwrap_or(0);
+                        self.kick_mod(ctx, "", move |c| {
+                            if timeout > 0 && id > 0 { crate::kick_login::moderate(c, &source.name, id, &crate::kick_login::Mod::Timeout(timeout)) } else { crate::kick_login::delete_message(c, &message) }
+                        });
+                    }
+                    _ => {}
+                },
+            }
+        }
+    }
+
+    fn page_bot(&mut self, ui: &mut Ui) {
+        // what has a fixed width fits next to its button, or the button goes on the next line
+        let w = (ui.available_width() - 12.0).clamp(120.0, 380.0);
+        let grey = |t: &str| egui::RichText::new(t).color(THEME.system).size(12.0);
+        ui.checkbox(&mut self.settings.bot.on, egui::RichText::new("FloppaBot on").strong());
+        ui.label(grey("Answers commands and looks after your chat while this app is open. It writes with the accounts you're logged in with."));
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new("Works in these chats").strong());
+        let mut all: Vec<Source> = self.settings.bot.chats.clone();
+        for s in self.tabs.iter().flat_map(|t| t.splits.iter()).flat_map(|s| s.sources.iter()) {
+            if matches!(s.platform, Platform::Twitch | Platform::Kick | Platform::YouTube) && !all.contains(s) {
+                all.push(s.clone());
+            }
+        }
+        all.sort_by_key(|s| (s.platform.tag(), s.name.clone()));
+        if all.is_empty() {
+            ui.label(grey("Add your own chat to a tab first."));
+        }
+        for s in &all {
+            let mut on = self.settings.bot.chats.contains(s);
+            let logged_in = match s.platform {
+                Platform::Twitch => self.settings.account.is_some(),
+                Platform::Kick => !self.settings.kick_token.is_empty(),
+                _ => !self.settings.yt_token.is_empty(),
+            };
+            ui.horizontal_wrapped(|ui| {
+                crate::split::platform_mark_ui(ui, &self.images, s.platform, 14.0, self.settings.platform_icons);
+                if ui.checkbox(&mut on, s.label()).changed() {
+                    if on { self.settings.bot.chats.push(s.clone()) } else { self.settings.bot.chats.retain(|c| c != s) }
+                }
+                if on && !logged_in {
+                    ui.label(egui::RichText::new(format!("log in with {} first", s.platform.name())).size(12.0).color(Color32::from_rgb(0xFF, 0xB0, 0x40)));
+                }
+            });
+        }
+        ui.label(grey("Only tick your own chats, or ones where you're allowed to run a bot."));
+        let b = &mut self.settings.bot;
+        ui.add_space(10.0);
+        ui.label(egui::RichText::new("Commands").strong());
+        let mut gone = None;
+        for (i, c) in b.commands.iter_mut().enumerate() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("!");
+                ui.add(egui::TextEdit::singleline(&mut c.name).hint_text("discord").desired_width(75.0));
+                ui.add(egui::TextEdit::singleline(&mut c.text).hint_text("what it answers").desired_width(w - 105.0));
+                ui.checkbox(&mut c.mods_only, "Mods");
+                if ui.small_button("Remove").clicked() {
+                    gone = Some(i);
+                }
+            });
+        }
+        if let Some(i) = gone {
+            b.commands.remove(i);
+        }
+        if ui.button("Add command").clicked() {
+            b.commands.push(Default::default());
+        }
+        ui.label(grey("Can stand in a text: {user} {touser} {args} {count} {channel} {title} {game} {uptime}"));
+        ui.checkbox(&mut b.built_in, "Ready-made commands");
+        ui.label(grey("For all: !uptime !title !game !commands. For mods: !so name, !permit name, !addcom !name text, !editcom, !delcom. Title, game and uptime come from Twitch."));
+        ui.add_space(10.0);
+        ui.label(egui::RichText::new("Repeating messages").strong());
+        let mut gone = None;
+        for (i, r) in b.repeats.iter_mut().enumerate() {
+            ui.horizontal_wrapped(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut r.text).hint_text("Follow me on ...").desired_width(w - 12.0));
+                ui.label("every");
+                ui.add(egui::DragValue::new(&mut r.minutes).range(5..=240).suffix(" min"));
+                if ui.small_button("Remove").clicked() {
+                    gone = Some(i);
+                }
+            });
+        }
+        if let Some(i) = gone {
+            b.repeats.remove(i);
+        }
+        if ui.button("Add message").clicked() {
+            b.repeats.push(Default::default());
+        }
+        ui.label(grey("Only while you're live and somebody is chatting. Not on YouTube."));
+        ui.add_space(10.0);
+        ui.label(egui::RichText::new("Spam filter (Twitch and Kick)").strong());
+        ui.checkbox(&mut b.no_links, "Remove links");
+        ui.checkbox(&mut b.no_caps, "Remove messages in capital letters");
+        let mut words = b.words.join(", ");
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Blocked words");
+            if ui.add(egui::TextEdit::singleline(&mut words).hint_text("word, another one").desired_width(w - 110.0)).changed() {
+                b.words = words.split(',').map(|w| w.trim_start().to_string()).collect();
+                if b.words.iter().all(|w| w.is_empty()) {
+                    b.words.clear();
+                }
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Then");
+            for (secs, label) in [(0, "only delete"), (60, "1 min timeout"), (600, "10 min timeout")] {
+                ui.radio_value(&mut b.timeout, secs, label);
+            }
+        });
+        ui.label(grey("Mods and VIPs can write everything."));
+        let kick = b.chats.iter().any(|c| c.platform == Platform::Kick);
+        if kick && !self.settings.kick_token.is_empty() && !self.settings.kick_mod {
+            use crate::kick_login::{Login, Provider};
+            let login = self.finished_login(Provider::Kick);
+            if ui.add_enabled(!matches!(login, Login::Waiting), egui::Button::new("Allow timeouts and bans on Kick...")).clicked() {
+                crate::kick_login::start(Provider::Kick, true, self.kick_login.clone(), ui.ctx().clone());
+            }
+            if let Login::Failed(e) = &login {
+                ui.label(egui::RichText::new(e).size(11.5).color(Color32::from_rgb(0xFF, 0x80, 0x80)));
+            }
+        }
+        let b = &mut self.settings.bot;
+        ui.add_space(10.0);
+        ui.label(egui::RichText::new("Thank you messages").strong());
+        ui.checkbox(&mut b.thank_subs, "For subs and gifted subs");
+        ui.checkbox(&mut b.thank_raids, "For raids, with their channel");
+        ui.add_space(6.0);
+        ui.label(grey(&format!("On YouTube the bot writes at most {} messages a day, because YouTube only allows few.", crate::bot::YOUTUBE_A_DAY)));
+    }
+
     // ------------------------------------------------------------ events
 
     fn pump(&mut self, ctx: &egui::Context) {
@@ -570,6 +802,7 @@ impl App {
         while let Ok(ev) = self.rx.try_recv() {
             match ev {
                 Event::Activity(m) => {
+                    self.bot_event(&m);
                     self.send_alert(&m);
                     self.push_activity(m)
                 }
@@ -606,6 +839,7 @@ impl App {
                     }
                 }
                 Event::Message(m) => {
+                    self.bot_hears(ctx, &m);
                     if m.system_text.is_some() && !matches!(m.highlight, crate::model::Highlight::None | crate::model::Highlight::Mention | crate::model::Highlight::FirstMessage) {
                         self.push_activity(m.clone());
                         if matches!(m.highlight, Highlight::Notice | Highlight::Paid(_)) {
@@ -1421,6 +1655,7 @@ impl App {
                 pause_on_hover: self.settings.pause_on_hover,
                 logged_in: self.settings.account.is_some(),
                 kick_logged_in: !self.settings.kick_token.is_empty(),
+                kick_mod: self.settings.kick_mod,
                 yt_logged_in: !self.settings.yt_token.is_empty(),
                 mod_in: &mod_in,
                 my_login: &my_login,
@@ -1564,6 +1799,10 @@ impl App {
             SplitAction::Mod { channel, cmd } => self.mod_cmd(&channel, cmd),
             SplitAction::Activity => self.activity_open = true,
             SplitAction::Rewards(channel) => self.open_rewards(channel),
+            SplitAction::Delete(m) if m.source.platform == Platform::Kick => {
+                let id = m.server_id.clone();
+                self.kick_mod(ctx, "Message deleted", move |c| crate::kick_login::delete_message(c, &id));
+            }
             SplitAction::Delete(m) => {
                 let room = self.store.room_ids.read().unwrap().get(&m.source.name).cloned();
                 if let Some(room) = room {
@@ -1953,26 +2192,7 @@ impl App {
         if title.is_empty() || title.starts_with("Restricted user") {
             return;
         }
-        let l = title.to_lowercase();
-        let kind = if l.contains("raid") {
-            "raid"
-        } else if l.contains("gift") {
-            "gift"
-        } else if l.contains("cheer") || l.contains(" bits") {
-            "bits"
-        } else if l.contains("super chat") || l.contains("super sticker") {
-            "superchat"
-        } else if l.contains("member") {
-            "member"
-        } else if l.contains("subscri") || l.contains("tier ") || l.contains("prime") {
-            "sub"
-        } else if l.contains("follow") {
-            "follow"
-        } else if matches!(m.highlight, Highlight::Paid(_)) {
-            "paid"
-        } else {
-            "event"
-        };
+        let kind = event_kind(m);
         let hex = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
         let name = if m.display_name.is_empty() { m.user_login.clone() } else { m.display_name.clone() };
         let json = serde_json::json!({
@@ -2088,6 +2308,12 @@ impl App {
 
     fn usercard_ui(&mut self, ctx: &egui::Context) {
         let style = self.style(false);
+        // timeouts and bans on Kick: allowed at the login, or a button that asks for it
+        let kick = !self.settings.kick_token.is_empty() && self.usercard.as_ref().is_some_and(|c| c.msg.source.platform == Platform::Kick && !c.msg.user_id.is_empty());
+        let kick_login = if kick { self.finished_login(crate::kick_login::Provider::Kick) } else { Default::default() };
+        let kick_ok = kick && self.settings.kick_mod;
+        let kick_me = self.settings.kick_login.to_lowercase();
+        let (mut kick_do, mut kick_allow): (Option<crate::kick_login::Mod>, bool) = (None, false);
         let Some(card) = &mut self.usercard else { return };
         let mut open = true;
         let msg = card.msg.clone();
@@ -2168,6 +2394,34 @@ impl App {
                         }
                     }
                 });
+                let login = msg.user_login.to_lowercase();
+                if kick && login != msg.source.name.to_lowercase() && login != kick_me && name.to_lowercase() != kick_me {
+                    use crate::kick_login::{Login, Mod};
+                    ui.horizontal_wrapped(|ui| {
+                        if kick_ok {
+                            ui.label(egui::RichText::new("Moderate:").color(THEME.system));
+                            for (label, secs) in [("1m", 60), ("10m", 600), ("1h", 3600), ("1d", 86400)] {
+                                if ui.button(format!("Timeout {label}")).clicked() {
+                                    kick_do = Some(Mod::Timeout(secs));
+                                }
+                            }
+                            if ui.button(egui::RichText::new("Ban").color(Color32::from_rgb(0xFF, 0x70, 0x70))).clicked() {
+                                kick_do = Some(Mod::Ban);
+                            }
+                            if ui.button("Unban").clicked() {
+                                kick_do = Some(Mod::Unban);
+                            }
+                        } else if matches!(kick_login, Login::Waiting) {
+                            ui.spinner();
+                            ui.label(egui::RichText::new("Finish the login in your browser").color(THEME.system));
+                        } else {
+                            kick_allow = ui.button("Allow timeouts and bans...").on_hover_text("Opens Kick's login once more. It works in your own channel and where you are a moderator.").clicked();
+                            if let Login::Failed(e) = &kick_login {
+                                ui.label(egui::RichText::new(e).size(11.5).color(Color32::from_rgb(0xFF, 0x80, 0x80)));
+                            }
+                        }
+                    });
+                }
                 if target_is_me && (is_mod || is_owner) {
                     ui.label(egui::RichText::new(if is_owner { "This is you, the owner of this channel." } else { "This is you." }).color(THEME.system));
                 } else if target_is_owner && is_mod {
@@ -2241,6 +2495,13 @@ impl App {
         }
         if let Some(cmd) = extra {
             self.mod_cmd(&msg.source.name, cmd);
+        }
+        if kick_allow {
+            crate::kick_login::start(crate::kick_login::Provider::Kick, true, self.kick_login.clone(), ctx.clone());
+        }
+        if let (Some(what), Ok(user)) = (kick_do, msg.user_id.parse::<u64>()) {
+            let slug = msg.source.name.clone();
+            self.kick_mod(ctx, "Done", move |c| crate::kick_login::moderate(c, &slug, user, &what));
         }
         if moderation.is_some() || unban {
             let room = self.store.room_ids.read().unwrap().get(&msg.source.name).cloned();
@@ -2506,6 +2767,7 @@ impl App {
                             (Page::Behavior, "Behavior"),
                             (Page::Overlay, "OBS overlay"),
                             (Page::Instagram, "TikTok & Instagram"),
+                            (Page::Bot, "FloppaBot"),
                             (Page::About, "About"),
                         ] {
                             if p == Page::Overlay && cfg!(target_os = "android") {
@@ -2526,6 +2788,7 @@ impl App {
                             Page::Behavior => self.page_behavior(ui),
                             Page::Overlay => self.page_overlay(ui),
                             Page::Instagram => self.page_instagram(ui),
+                            Page::Bot => self.page_bot(ui),
                             Page::About => self.page_about(ui),
                         });
                     });
@@ -3227,6 +3490,7 @@ impl App {
             refresh: self.settings.kick_refresh.clone(),
             expires: self.settings.kick_expires,
             login: self.settings.kick_login.clone(),
+            moderate: self.settings.kick_mod,
         }
     }
 
@@ -3235,6 +3499,7 @@ impl App {
         self.settings.kick_refresh = c.refresh.clone();
         self.settings.kick_expires = c.expires;
         self.settings.kick_login = c.login.clone();
+        self.settings.kick_mod = c.moderate;
     }
 
     fn yt_creds(&self) -> crate::kick_login::Creds {
@@ -3243,6 +3508,7 @@ impl App {
             refresh: self.settings.yt_refresh.clone(),
             expires: self.settings.yt_expires,
             login: self.settings.yt_login.clone(),
+            moderate: false,
         }
     }
 
@@ -3253,8 +3519,8 @@ impl App {
         self.settings.yt_login = c.login.clone();
     }
 
-    /// Log in / log out buttons for Kick and YouTube (inside their cards).
-    fn oauth_account(&mut self, ui: &mut Ui, p: crate::kick_login::Provider) {
+    /// Takes over a login that the browser has finished; says where it stands
+    fn finished_login(&mut self, p: crate::kick_login::Provider) -> crate::kick_login::Login {
         use crate::kick_login::{Login, Provider};
         let slot = if p == Provider::Kick { self.kick_login.clone() } else { self.yt_login.clone() };
         let login = slot.lock().map(|l| l.clone()).unwrap_or_default();
@@ -3265,6 +3531,38 @@ impl App {
                 *l = Login::Idle;
             }
         }
+        login
+    }
+
+    /// A Kick moderation request in the background; new tokens and the answer come back as events
+    fn kick_mod(&self, ctx: &egui::Context, done: &'static str, work: impl FnOnce(&crate::kick_login::Creds) -> Result<Option<crate::kick_login::Creds>, String> + Send + 'static) {
+        let (creds, tx, c) = (self.kick_creds(), self.tx.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let text = match work(&creds) {
+                Ok(fresh) => {
+                    if let Some(f) = fresh {
+                        let _ = tx.send(Event::KickCreds(f));
+                    }
+                    done.to_string()
+                }
+                Err(e) => e,
+            };
+            if done.is_empty() {
+                if !text.is_empty() {
+                    crate::log::log(format!("FloppaBot, Kick: {text}"));
+                }
+            } else {
+                let _ = tx.send(Event::Toast(text));
+            }
+            c.request_repaint();
+        });
+    }
+
+    /// Log in / log out buttons for Kick and YouTube (inside their cards).
+    fn oauth_account(&mut self, ui: &mut Ui, p: crate::kick_login::Provider) {
+        use crate::kick_login::{Login, Provider};
+        let slot = if p == Provider::Kick { self.kick_login.clone() } else { self.yt_login.clone() };
+        let login = self.finished_login(p);
         let logged_in = if p == Provider::Kick { !self.settings.kick_token.is_empty() } else { !self.settings.yt_token.is_empty() };
         if logged_in {
             if ui.button("Log out").clicked() {
@@ -3276,7 +3574,7 @@ impl App {
         ui.horizontal(|ui| {
             let waiting = matches!(login, Login::Waiting);
             if ui.add_enabled(!waiting, egui::Button::new(format!("Log in with {}", p.name()))).clicked() {
-                crate::kick_login::start(p, slot.clone(), ui.ctx().clone());
+                crate::kick_login::start(p, false, slot.clone(), ui.ctx().clone());
             }
             if waiting {
                 ui.spinner();
@@ -3569,6 +3867,7 @@ impl eframe::App for App {
             });
         }
         self.pump(ctx);
+        self.bot_tick(ctx);
         self.sync_overlay(ctx);
         self.wheel_zoom(ctx);
         self.poll_live(ctx);
@@ -3957,4 +4256,28 @@ fn reward_row(ui: &mut Ui, r: &crate::twitch::rewards::Reward, w: &mut RewardsWi
             });
         }
     });
+}
+
+/// What a sub, raid, gift ... is, from its text
+fn event_kind(m: &crate::model::Message) -> &'static str {
+    let l = m.system_text.as_deref().unwrap_or("").to_lowercase();
+    if l.contains("raid") {
+        "raid"
+    } else if l.contains("gift") {
+        "gift"
+    } else if l.contains("cheer") || l.contains(" bits") {
+        "bits"
+    } else if l.contains("super chat") || l.contains("super sticker") {
+        "superchat"
+    } else if l.contains("member") {
+        "member"
+    } else if l.contains("subscri") || l.contains("tier ") || l.contains("prime") {
+        "sub"
+    } else if l.contains("follow") {
+        "follow"
+    } else if matches!(m.highlight, Highlight::Paid(_)) {
+        "paid"
+    } else {
+        "event"
+    }
 }
