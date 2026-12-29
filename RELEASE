@@ -1,1 +1,1 @@
-0.5.34: Doesn't look for updates or download them by itself while you play or stream. Check for updates in the settings always works
+0.5.35: Asks once whether it may update itself. Until you answer it doesn't look for updates. With a no it never does

@@ -94,6 +94,8 @@ pub struct App {
     store: Arc<Store>,
     images: Arc<Images>,
     twitch: Twitch,
+    /// the background check may look for updates
+    may_update: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// One reader thread per YouTube / Kick / TikTok chat; dropping it stops the thread.
     readers: HashMap<Source, Box<dyn std::any::Any>>,
     /// Euler key the running TikTok readers use; a changed key restarts them.
@@ -231,12 +233,14 @@ impl App {
         }
         let images = Images::new(&ctx, crate::settings::cache_dir());
         let twitch = Twitch::start(store.clone(), tx.clone(), ctx.clone());
-        crate::update::start_checker(tx.clone(), ctx.clone());
+        let may_update = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        crate::update::start_checker(tx.clone(), ctx.clone(), may_update.clone());
         let mut app = App {
             ctx: ctx.clone(),
             store,
             images,
             twitch,
+            may_update,
             readers: HashMap::new(),
             applied_euler_key: settings.euler_api_key.clone(),
             applied_ig_token: settings.ig_token.clone(),
@@ -1775,6 +1779,40 @@ impl App {
         }
         if ui.link("Open settings folder").clicked() {
             let _ = crate::platform::open_url(crate::settings::config_dir());
+        }
+    }
+
+    /// The first start: may the app update itself? Until it is answered nothing is looked for. Android asks before every install itself.
+    fn ask_updates(&mut self, ctx: &egui::Context) {
+        let s = &self.settings;
+        self.may_update.store(s.auto_update && (s.updates_asked || cfg!(target_os = "android")), std::sync::atomic::Ordering::Relaxed);
+        if s.updates_asked || !s.auto_update || self.dialog.is_some() || cfg!(target_os = "android") {
+            return;
+        }
+        let mut answer = None;
+        egui::Modal::new(egui::Id::unique("ask-updates")).show(ctx, |ui| {
+            ui.set_width(430.0);
+            ui.label(egui::RichText::new("Allow automatic updates?").size(18.0).strong());
+            ui.add_space(6.0);
+            ui.label("Yes: Floppa StreamChat looks for a new version at the start and every 30 minutes. It installs only when the app starts, never while you play or stream.");
+            ui.add_space(4.0);
+            ui.label("No: it never looks. You click Check for updates on the About page and decide.");
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new("Every update is checked before it replaces anything. You can change this any time in the settings, Behavior.").color(THEME.system).size(12.0));
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui.button(egui::RichText::new("Yes, update automatically").strong()).clicked() {
+                    answer = Some(true);
+                }
+                if ui.button("No, I update myself").clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+        if let Some(yes) = answer {
+            self.settings.auto_update = yes;
+            self.settings.updates_asked = true;
+            self.mark_dirty();
         }
     }
 
@@ -3397,8 +3435,10 @@ impl App {
         if ui.checkbox(&mut s.load_recent_messages, "Load recent Twitch messages when opening a channel").changed() {
             self.store.load_history.store(s.load_recent_messages, std::sync::atomic::Ordering::Relaxed);
         }
-        ui.checkbox(&mut s.auto_update, "Install updates automatically when the app starts");
-        ui.label(egui::RichText::new("While the app is running it never restarts by itself; new versions show an Update now bar.").color(THEME.system).size(12.0));
+        if ui.checkbox(&mut s.auto_update, "Update automatically").changed() {
+            s.updates_asked = true;
+        }
+        ui.label(egui::RichText::new("Looks at the start and every 30 minutes, and installs at the start. While the app is running it never restarts by itself. Off: it never looks.").color(THEME.system).size(12.0));
         ui.add_space(8.0);
         ui.label(egui::RichText::new("Shortcuts").strong());
         for (k, v) in [
@@ -3538,6 +3578,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.frames_drawn += 1;
+        self.ask_updates(&ctx);
         #[cfg(target_os = "linux")]
         if self.frames_drawn == 1 && self.settings.tray_icon {
             self.tray = crate::tray::create(ctx.clone(), 0);

@@ -5,7 +5,7 @@
 //! started, and the old copy is deleted on the next start.
 //!
 //! A chat app should never restart by itself in the middle of a stream, so updates install
-//! automatically only right after the app starts. Later checks (every 30 minutes) only show an
+//! automatically only right after the app starts, and only after a yes to "Allow automatic updates?". Later checks (every 30 minutes) only show an
 //! "Update now" bar.
 
 use crate::model::Event;
@@ -103,13 +103,19 @@ fn playing_or_streaming() -> bool {
 }
 
 /// Background checker: right away, then every 30 minutes. Not while somebody plays or streams: then it asks again after 5 minutes.
-pub fn start_checker(tx: Sender<Event>, ctx: egui::Context) {
+/// `allowed`: only while the person wants automatic updates.
+pub fn start_checker(tx: Sender<Event>, ctx: egui::Context, allowed: std::sync::Arc<std::sync::atomic::AtomicBool>) {
     std::thread::Builder::new()
         .name("update-check".into())
         .spawn(move || {
             cleanup_old();
             let mut first = true;
             loop {
+                if !allowed.load(std::sync::atomic::Ordering::Relaxed) {
+                    // not answered yet, or no: only the button looks
+                    std::thread::sleep(Duration::from_secs(2));
+                    continue;
+                }
                 if playing_or_streaming() {
                     first = false; // never a restart by itself in the middle of something
                     std::thread::sleep(Duration::from_secs(5 * 60));

@@ -112,6 +112,8 @@ pub struct Settings {
     pub flash_taskbar: bool,
     pub notify_live: bool,
     pub auto_update: bool,
+    /// "Allow automatic updates?" was answered; until then nothing is looked for
+    pub updates_asked: bool,
     pub always_on_top: bool,
 
     // OBS overlay
@@ -225,6 +227,7 @@ impl Default for Settings {
             flash_taskbar: true,
             notify_live: true,
             auto_update: true,
+            updates_asked: false,
             always_on_top: false,
             overlay_enabled: true,
             overlay_same: true,

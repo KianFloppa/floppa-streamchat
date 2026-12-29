@@ -2,7 +2,7 @@
 
 Twitch, **YouTube, Kick, TikTok and Instagram** live chat in one window, in the style of [Chatterino](https://chatterino.com), written in Rust.
 
-**Download: https://floppastreamchat.pages.dev** (Windows 10/11: one `.exe`, no installer, no admin rights. Linux x86-64: one file built against glibc 2.28, X11 and Wayland, adds itself to the app menu. Android 8+: an APK for 64-bit phones. All of them update themselves).
+**Download: https://floppastreamchat.pages.dev** (Windows 10/11: one `.exe`, no installer, no admin rights. Linux x86-64: one file built against glibc 2.28, X11 and Wayland, adds itself to the app menu. Android 8+: an APK for 64-bit phones. All of them can update themselves, if you allow it).
 
 ## Features
 
