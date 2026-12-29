@@ -15,6 +15,8 @@ Streamers log in on the website and press "Join my channel". MIT license.
 4. The secrets `TWITCH_CLIENT_SECRET` and `KICK_CLIENT_SECRET` in the Cloudflare dashboard (Worker `floppabot-api`, Settings, Variables and Secrets).
 5. Open `https://floppabot.pages.dev/api/setup` and log in with the bot's Twitch account.
 
+The site is built by Cloudflare Pages from the branch `floppabot-server` of the floppa-streamchat repo on every push (until there is a repo of its own). The server is uploaded separately.
+
 ## Limits
 
 Every chat message is a request, and Cloudflare's free plan has 100,000 a day for all sites of the account together. So at most 30 chats, 15,000 messages a day per streamer and 50,000 for all; then a chat rests until midnight UTC (`server/wrangler.jsonc`).
