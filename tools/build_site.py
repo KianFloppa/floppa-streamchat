@@ -18,14 +18,14 @@ def page(path, title, text, body, script=""):
 {'' if LAUNCHED and path not in ('/dashboard/', '/404.html') else '<meta name="robots" content="noindex">'}
 <link rel="canonical" href="https://floppabot.pages.dev{path}">
 <meta name="theme-color" content="#1a1d21">
-<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="icon" type="image/svg+xml" href="/icon.svg?v=2">
 <link rel="stylesheet" href="{v('site.css')}">
 <link rel="stylesheet" href="{v('kf-footer.css')}">
 {f'<script src="{v(script)}" defer></script>' if script else ''}
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top"><div class="wrap"><a class="brand" href="/"><img src="/icon.svg" alt="" width="32" height="32">FLOPPA<span>BOT</span></a><nav aria-label="Main">{nav}</nav></div></header>
+<header class="top"><div class="wrap"><a class="brand" href="/"><img src="/icon.svg?v=2" alt="" width="32" height="32">FLOPPA<span>BOT</span></a><nav aria-label="Main">{nav}</nav></div></header>
 <main id="main">
 {body}
 </main>
