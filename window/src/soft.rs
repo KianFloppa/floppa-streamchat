@@ -459,9 +459,10 @@ struct Sheet {
 /// How the picture gets onto the screen
 enum Screen {
     Wayland(Memory),
-    /// the older kind of desktop, or an app that needs it
+    /// the older kind of desktop, or an app that needs it. `keeps`: it runs inside a Wayland desktop (Xwayland), where a window that is
+    /// covered loses nothing. Elsewhere it does, and winit doesn't always tell (it takes that and our own wish for a picture as one)
     #[cfg(feature = "x11")]
-    X11 { to: softbuffer::Surface<winit::event_loop::OwnedDisplayHandle, Arc<Window>>, has: Vec<Shows>, size: [usize; 2] },
+    X11 { to: softbuffer::Surface<winit::event_loop::OwnedDisplayHandle, Arc<Window>>, has: Vec<Shows>, size: [usize; 2], keeps: bool },
 }
 
 impl Screen {
@@ -471,7 +472,7 @@ impl Screen {
             #[cfg(feature = "x11")]
             RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_) => {
                 let of = softbuffer::Context::new(el.owned_display_handle()).map_err(|e| e.to_string())?;
-                Ok(Screen::X11 { to: softbuffer::Surface::new(&of, w.clone()).map_err(|e| e.to_string())?, has: Vec::new(), size: [0, 0] })
+                Ok(Screen::X11 { to: softbuffer::Surface::new(&of, w.clone()).map_err(|e| e.to_string())?, has: Vec::new(), size: [0, 0], keeps: std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty()) })
             }
             _ => {
                 let _ = el;
@@ -480,13 +481,13 @@ impl Screen {
         }
     }
 
-    /// `again`: the desktop asked for it, it lost the last one
+    /// `again`: the desktop asked for it, it lost the last one.
     fn show(&mut self, w: &Window, p: &Painter, pictures: &Pictures, again: bool) -> Result<(), Error> {
         let _ = again;
         match self {
             Screen::Wayland(s) => s.show(w, p, pictures),
             #[cfg(feature = "x11")]
-            Screen::X11 { to, has, size } => {
+            Screen::X11 { to, has, size, keeps } => {
                 let side = |n: usize| std::num::NonZeroU32::new(n as u32).unwrap_or(std::num::NonZeroU32::MIN);
                 if *size != p.size {
                     to.resize(side(p.size[0]), side(p.size[1])).map_err(|e| e.to_string())?;
@@ -500,9 +501,17 @@ impl Screen {
                 if px.age() != 1 {
                     has.clear();
                 }
+                // all of it when what was on the screen before can be lost there (minimized, covered). Otherwise only what is
+                // different: the desktop has to put together anew everything it gets, also next to a game
+                let parts: Vec<softbuffer::Rect> = if again || !*keeps || has.is_empty() {
+                    vec![softbuffer::Rect { x: 0, y: 0, width: side(p.size[0]), height: side(p.size[1]) }]
+                } else {
+                    differ(has, &p.shows, p.size[0].div_ceil(TILE))
+                        .map(|[x, y, wide]| softbuffer::Rect { x: x as u32, y: y as u32, width: side(wide.min(p.size[0] - x)), height: side(TILE.min(p.size[1] - y)) })
+                        .collect()
+                };
                 p.paint(pictures, &mut px, has);
-                // all of it: what was on the screen before can be lost there (minimized, covered)
-                px.present().map_err(|e| e.to_string())?;
+                px.present_with_damage(&parts).map_err(|e| e.to_string())?;
                 Ok(())
             }
         }
@@ -657,6 +666,8 @@ struct Windows {
     old: Vec<TextureId>,
     /// the desktop wants to have all pictures again
     again: bool,
+    /// a window was hidden, came back or changed its size: the next picture has to be a whole one
+    lost: bool,
     failed: Option<Error>,
 }
 type Shared = Rc<RefCell<Windows>>;
@@ -804,7 +815,11 @@ impl<A: App, F: FnOnce(&Context, &Window) -> Result<A, Error>> Run<A, F> {
     fn draw(&mut self, el: &ActiveEventLoop) -> Result<(), Error> {
         let Some(app) = &mut self.app else { return Ok(()) };
         (self.next, self.late, self.last, self.used) = (None, None, Instant::now(), false);
-        let mut now = self.windows.borrow_mut().input(&self.ctx, ViewportId::ROOT);
+        let mut now = {
+            let mut w = self.windows.borrow_mut();
+            w.again |= std::mem::take(&mut w.lost);
+            w.input(&self.ctx, ViewportId::ROOT)
+        };
         if let Some(mut k) = self.kept.take() {
             k.append(now);
             now = k;
@@ -916,7 +931,7 @@ impl<A: App, F: FnOnce(&Context, &Window) -> Result<A, Error>> ApplicationHandle
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, e: WindowEvent) {
         match &e {
             // the further windows are drawn together with the app's own: one picture answers all of them
-            WindowEvent::RedrawRequested if !self.asked && self.drawn.elapsed() < Duration::from_millis(3) => return,
+            WindowEvent::RedrawRequested if !self.asked && self.drawn.elapsed() < Duration::from_millis(3) && !self.windows.borrow().lost => return,
             WindowEvent::RedrawRequested => {
                 self.windows.borrow_mut().again = !std::mem::take(&mut self.asked);
                 self.asks |= self.ctx.cumulative_pass_nr() > 0;
@@ -931,6 +946,7 @@ impl<A: App, F: FnOnce(&Context, &Window) -> Result<A, Error>> ApplicationHandle
             _ => {}
         }
         let mut w = self.windows.borrow_mut();
+        w.lost |= matches!(e, WindowEvent::Occluded(_) | WindowEvent::Resized(_));
         let Some((which, o)) = w.all.iter_mut().find(|(_, o)| o.window.id() == id) else { return };
         match &e {
             WindowEvent::CloseRequested => o.info.events.push(egui::ViewportEvent::Close),

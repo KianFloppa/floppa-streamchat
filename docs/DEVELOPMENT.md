@@ -47,6 +47,7 @@ A Chatterino-style chat app in Rust (egui/eframe, glow renderer) that shows Twit
 
 - No emoji or symbol glyphs in the UI; draw icons with the painter.
 - Never put a busy loop or a timer that repaints continuously: everything that needs a redraw calls `images::repaint_on_tick` (or `request_repaint` for one-off events).
+- While a game runs on FloppaOS (`platform::game_runs`) and the window isn't used, the tick is 100 ms and emotes move on every second one. With the tray icon on (X11 inside Wayland) only what is different goes to the screen (`window/src/soft.rs`), as in a Wayland window.
 - Never block the UI thread on the network.
 - The app must never restart itself while running (only at start).
 - Public texts: say "game projects and content".

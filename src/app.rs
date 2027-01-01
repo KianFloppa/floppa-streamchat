@@ -3600,7 +3600,8 @@ impl eframe::App for App {
                 self.toast(ctx, "New: your sub emotes and moderator tools. Log out and log in once in Settings, Accounts to allow them.");
             }
         }
-        crate::images::set_background(self.settings.slow_background && !ctx.input(|i| i.focused));
+        let slow = self.settings.slow_background && !ctx.input(|i| i.focused);
+        crate::images::set_background(slow, slow && crate::platform::game_runs());
         if std::env::var_os("FLOPPA_DEBUG").is_some() {
             DEBUG_FRAMES.with(|f| {
                 let (n, t) = f.get();

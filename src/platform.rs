@@ -45,6 +45,40 @@ pub fn play_highlight_sound() {
     }
 }
 
+/// Does a game run? FloppaOS' Game Mode writes it down (and keeps it in memory, no disk is touched). Looked up every 4 seconds
+/// at most, and only when the window is drawn anyway. Everywhere else: no.
+pub fn game_runs() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use std::time::{Duration, Instant};
+        static LAST: std::sync::Mutex<Option<(Instant, bool)>> = std::sync::Mutex::new(None);
+        let Ok(mut last) = LAST.lock() else { return false };
+        match *last {
+            Some((at, runs)) if at.elapsed() < Duration::from_secs(4) => runs,
+            _ => {
+                let runs = std::fs::read_to_string("/run/floppaos-gamemode/status").is_ok_and(|t| names_a_game(&t));
+                *last = Some((Instant::now(), runs));
+                runs
+            }
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+/// {"game":"THE FINALS",...} while one runs, {"game":null,...} otherwise
+#[cfg(target_os = "linux")]
+fn names_a_game(status: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(status).is_ok_and(|s| s["game"].as_str().is_some_and(|g| !g.is_empty()))
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn reads_game_mode() {
+    assert!(names_a_game("{\"game\":\"THE FINALS\",\"since\":1}\n"));
+    assert!(!names_a_game("{\"game\":null,\"since\":0}\n") && !names_a_game("") && !names_a_game("{}") && !names_a_game("{\"game\":\"\"}"));
+}
+
 /// Linux: add a menu entry and icon for the app (once, or after it moved), so it shows up in the
 /// desktop's app launcher like an installed program.
 #[cfg(target_os = "linux")]

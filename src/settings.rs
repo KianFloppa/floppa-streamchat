@@ -92,7 +92,7 @@ pub struct Settings {
     /// Optional Twitch look: cheer images, gift bombs as one line, colored sub / bits / raid notices.
     #[serde(default)]
     pub twitch_style: bool,
-    /// Animations at 12.5 fps instead of 25 while the window isn't focused (less GPU while gaming).
+    /// Animations at 12.5 fps instead of 25 while the window isn't focused, 5 while a game runs on FloppaOS (less GPU while gaming).
     #[serde(default = "yes")]
     pub slow_background: bool,
     pub separator_lines: bool,

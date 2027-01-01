@@ -20,10 +20,19 @@ use std::time::{Duration, Instant, SystemTime};
 /// second (and not at all when nothing changes).
 /// Shared repaint tick: 40 ms (25 fps) normally, 80 ms (12.5 fps) while the window is in the
 /// background and "slower animations in the background" is on, so chat takes less GPU from games.
+/// While a game runs then: 100 ms for the chat, and emotes move on every second one (5 fps).
 static TICK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(40);
+/// Emotes move on every n-th tick.
+static STEP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-pub fn set_background(slow: bool) {
-    TICK.store(if slow { 80 } else { 40 }, std::sync::atomic::Ordering::Relaxed);
+pub fn set_background(slow: bool, game: bool) {
+    let (tick, step) = match (slow, game) {
+        (true, true) => (100, 2),
+        (true, false) => (80, 1),
+        _ => (40, 1),
+    };
+    TICK.store(tick, std::sync::atomic::Ordering::Relaxed);
+    STEP.store(step, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn tick_ms() -> u64 {
@@ -74,7 +83,7 @@ impl Frames {
         let left = self.ends_ms[idx].saturating_sub(pos);
         let now = clock_ms();
         let due = now + left.max(5);
-        let t = tick_ms();
+        let t = tick_ms() * STEP.load(std::sync::atomic::Ordering::Relaxed);
         let tick = due.div_ceil(t) * t;
         (&self.frames[idx], Some(Duration::from_millis((tick - now).max(1))))
     }
@@ -298,4 +307,37 @@ pub fn frames_for_overlay(url: &str) -> Option<Vec<u8>> {
         out.extend_from_slice(img.as_raw());
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How often one fast emote (30 ms a picture) asks for a new picture in two seconds
+    fn pictures(frames: &Frames) -> usize {
+        let (start, mut n) = (Instant::now(), 0);
+        while start.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(frames.frame_at(clock_ms() as f64 / 1000.0).1.unwrap());
+            n += 1;
+        }
+        n
+    }
+
+    #[test]
+    fn emotes_slow_down_for_a_game() {
+        let ctx = Context::default();
+        let still = || ctx.load_texture("x", ColorImage::filled([1, 1], egui::Color32::WHITE), TextureOptions::LINEAR);
+        let f = Frames { frames: (0..8).map(|_| still()).collect(), last_used: Default::default(), ends_ms: (1..=8).map(|n| n * 30).collect(), size_px: Vec2::ONE };
+        set_background(true, false);
+        let before = pictures(&f);
+        set_background(true, true);
+        let game = pictures(&f);
+        // a new message never waits longer than one tick
+        let wait = until_tick();
+        set_background(false, true);
+        let used = pictures(&f);
+        eprintln!("pictures in 2 s: background {before}, game {game}, in use {used}");
+        assert!(game <= 11 && before > 20 && used > 40, "{before} {game} {used}");
+        assert!(wait <= Duration::from_millis(105));
+    }
 }
