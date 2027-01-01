@@ -38,7 +38,7 @@ def page(path, title, text, body, script=""):
 <main id="main">
 {body}
 </main>
-<footer class="foot"><div class="wrap"><div id="kf-footer" data-by="Made by" data-links="Legal imprint|https://mein.online-impressum.de/kianfloppa/;Privacy|/privacy/" data-note="Not affiliated with Twitch, Kick or YouTube."></div></div></footer>
+<footer class="foot"><div class="wrap"><div id="kf-footer" data-by="Made by" data-links="Privacy|/privacy/" data-note="Not affiliated with Twitch, Kick or YouTube."></div></div></footer>
 <script src="{v('kf-footer.js')}" defer></script>
 </body>
 </html>
