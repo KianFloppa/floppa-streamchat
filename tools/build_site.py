@@ -28,7 +28,6 @@ SRC = ROOT / "tools" / "site"
 HOST = "https://floppastreamchat.pages.dev"
 STUDIO = "https://floppastudio.pages.dev"   # Kian's streaming app, linked both ways
 GITHUB = "https://github.com/KianFloppa/floppa-streamchat"
-PATREON = "https://www.patreon.com/c/kianfloppa"
 IMPRINT = "https://mein.online-impressum.de/kianfloppa/"
 CONTACT = "https://floppaland.com/contact/"
 DISCORD = "https://discord.gg/eMkAEEGpPB"
@@ -92,7 +91,7 @@ def header(path):
 
 
 FOOTER = f"""<footer class="foot"><div class="wrap">
-<div id="kf-footer" data-by="Made by" data-links="Legal imprint|{IMPRINT};Privacy|/privacy/;Terms|/legal/;Limitations|/limitations/;Floppa Studio|{STUDIO};Source code|{GITHUB}" data-note="Only official download: floppastreamchat.pages.dev. Not affiliated with Twitch, YouTube, Kick or TikTok."></div>
+<div id="kf-footer" data-by="Made by" data-links="Privacy|/privacy/;Terms|/legal/;Limitations|/limitations/;Floppa Studio|{STUDIO};Source code|{GITHUB}" data-note="Only official download: floppastreamchat.pages.dev. Not affiliated with Twitch, YouTube, Kick or TikTok."></div>
 </div></footer>
 <script src="/assets/kf-footer.js?v={asset_v('kf-footer.js')}" defer></script>"""   # 2026-12-14 (Kian): the short shared footer; the other sites are one click away through @KianFloppa
 
@@ -224,10 +223,6 @@ def home():
 <a class="fact" href="/features/#emotes"><b>Every emote</b><span>Twitch, BetterTTV, FrankerFaceZ and 7TV, animated and overlay emotes included, plus YouTube, Kick and TikTok emotes.</span></a>
 <a class="fact" href="/features/#overlay"><b>Chat overlay for OBS</b><span>Show the merged chat of every platform on your stream. Same look and link options as ChatIS, built in.</span></a>
 <a class="fact" href="/features/#light"><b>Light on your PC</b><span>It only redraws when chat changes, at most 25 times a second, and only emotes you can see move.</span></a>
-</div></div>
-<div class="wrap"><div class="support">
-<p><b>Free, no ads, no account.</b> Made by KianFloppa. Support on Patreon means more time for Floppa StreamChat and my other game projects and content.</p>
-<a class="btn-line" href="{PATREON}" rel="noopener">Support on Patreon</a>
 </div></div>"""
     page("/", "Floppa StreamChat: Twitch, YouTube, Kick and TikTok chat in one window",
          SHORT, main, ld=[SITE_LD, APP_LD],
@@ -308,7 +303,6 @@ def download():
 <p>The app's own updater checks the same value before it installs an update.</p>
 </details>
 <p class="small">How to log in to Twitch, add YouTube, Kick and TikTok chat and use the shortcuts is on the <a href="/help/">help page</a>. Every version is in the <a href="/patch-notes/">patch notes</a>.</p>
-<p class="small">Floppa StreamChat is free. If it helps you, you can <a href="{PATREON}" rel="noopener">support it on Patreon</a>.</p>
 </div>"""
     page("/download/", "Download – Floppa StreamChat",
          f"Download Floppa StreamChat {VER} for Windows, free and open source, and what to click when your browser or SmartScreen warns you.",
